@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Edge, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { ChatHeader, MessageInput, MessageList } from '@/components/chat';
 import { Loading } from '@/components/common';
@@ -25,6 +26,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || 'user-me';
 
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setIsKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const {
     partner,
     messages,
@@ -38,8 +50,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     refreshMessages,
   } = useMessages(userId, currentUserId);
 
+  const safeEdges: Edge[] = isKeyboardVisible
+    ? ['top', 'left', 'right']
+    : ['top', 'bottom', 'left', 'right'];
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.safeArea} edges={safeEdges}>
       {/* 1-to-1 Chat Header */}
       <ChatHeader user={partner} onClearChat={clearConversation} />
 

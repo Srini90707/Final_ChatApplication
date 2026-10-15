@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "chat.com",
+      "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
       "usesCleartextTraffic": true,
       "permissions": [

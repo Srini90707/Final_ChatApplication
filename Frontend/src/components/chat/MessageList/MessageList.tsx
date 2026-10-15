@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { FlatList, View } from 'react-native';
+import { FlatList, Keyboard, View } from 'react-native';
 import { EmptyState } from '@/components/common';
 import { Message, User } from '@/types/chat';
 import { TimelineItem, buildTimelineItems } from '@/utils/messageUtils';
@@ -41,6 +41,15 @@ export const MessageList: React.FC<MessageListProps> = ({
       return () => clearTimeout(timer);
     }
   }, [timelineItems.length, isTyping]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 50);
+    });
+    return () => showSub.remove();
+  }, []);
 
   if (messages.length === 0) {
     return (
