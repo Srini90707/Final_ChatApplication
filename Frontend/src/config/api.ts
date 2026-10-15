@@ -1,5 +1,14 @@
+// Local development URL (commented out)
+// export const API_BASE = 'http://192.168.88.3:8085';
+// export const WS_URL = 'ws://192.168.88.3:8085/ws';
+
+// Production Cloud URL
+export const API_BASE = "https://srinichat.duckdns.org";
+export const WS_URL   = "wss://srinichat.duckdns.org/ws";
+
 export const API_CONFIG = {
-  BASE_URL: process.env.EXPO_PUBLIC_API_URL || 'http://192.168.88.6:8085',
+  // BASE_URL: process.env.EXPO_PUBLIC_API_URL || 'http://192.168.88.3:8085',
+  BASE_URL: process.env.EXPO_PUBLIC_API_URL || API_BASE,
   TIMEOUT_MS: 15000,
   MOCK_AUTH: false,
   MOCK_OTP_CODE: '123456',

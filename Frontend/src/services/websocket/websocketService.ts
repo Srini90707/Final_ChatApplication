@@ -33,6 +33,7 @@ class WebSocketService {
   private typingListeners: Set<TypingCallback> = new Set();
   private statusListeners: Set<StatusChangeCallback> = new Set();
   private messageStatusListeners: Set<MessageStatusCallback> = new Set();
+  private callListeners: Set<(payload: any) => void> = new Set();
   private activeRoomSubscriptions: Map<string, MessageCallback> = new Map();
   private processedMessageIds: Set<string> = new Set();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,6 +150,7 @@ class WebSocketService {
         // 1. Subscribe to private user queues
         this.safeSend('SUBSCRIBE\nid:sub-messages\ndestination:/user/queue/messages\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-typing\ndestination:/user/queue/typing\n\n\0');
+        this.safeSend('SUBSCRIBE\nid:sub-call\ndestination:/user/queue/call\n\n\0');
 
         // 2. Resubscribe to all active room topics
         this.activeRoomSubscriptions.forEach((_, roomId) => {
@@ -209,6 +211,10 @@ class WebSocketService {
           } else if (data.isTyping !== undefined && data.userId) {
             this.typingListeners.forEach((fn) => {
               try { fn({ userId: data.userId, isTyping: data.isTyping }); } catch {}
+            });
+          } else if (data.type && typeof data.type === 'string' && data.type.startsWith('CALL_')) {
+            this.callListeners.forEach((fn) => {
+              try { fn(data); } catch {}
             });
           }
         } catch {
@@ -358,6 +364,18 @@ class WebSocketService {
 
   emitMessageStatus(messageId: string, status: MessageStatus): void {
     this.messageStatusListeners.forEach((fn) => fn({ messageId, status }));
+  }
+
+  sendCallSignal(signal: unknown): void {
+    const payload = JSON.stringify(signal);
+    this.safeSend(`SEND\ndestination:/app/call.signal\ncontent-type:application/json\n\n${payload}\0`);
+  }
+
+  subscribeToCall(callback: (payload: any) => void): () => void {
+    this.callListeners.add(callback);
+    return () => {
+      this.callListeners.delete(callback);
+    };
   }
 }
 

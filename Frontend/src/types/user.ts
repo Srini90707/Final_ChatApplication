@@ -3,6 +3,7 @@ export interface User {
   name: string;
   mobileNumber?: string;
   avatar?: string;
+  profileImage?: string;
   about?: string;
   isOnline: boolean;
   isTyping?: boolean;
@@ -16,6 +17,7 @@ export interface UserSearchResult {
   name: string;
   mobileNumber: string;
   avatar?: string;
+  profileImage?: string;
   about?: string;
   isOnline: boolean;
 }

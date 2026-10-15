@@ -30,6 +30,10 @@ export const createStyles = (theme: Theme) =>
       ...theme.typography.subtitle,
       color: theme.colors.textPrimary,
     },
+    callButton: {
+      padding: theme.spacing.sm,
+      marginRight: 4,
+    },
     moreButton: {
       padding: theme.spacing.sm,
     },

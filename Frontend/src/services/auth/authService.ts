@@ -145,7 +145,8 @@ class AuthService {
 
       const exists = await authApi.checkUserExists(mobileNumber);
       if (exists) {
-        const response = await authApi.loginUser(mobileNumber);
+        const pushToken = await notificationService.getOrFetchToken(mobileNumber);
+        const response = await authApi.loginUser(mobileNumber, pushToken);
         await storageService.saveAuthSession(
           response.accessToken,
           response.user,
@@ -380,9 +381,11 @@ class AuthService {
       return authResponse;
     }
 
+    const pushToken = await notificationService.getOrFetchToken(mobileNumber);
     const response = await authApi.verifyLoginOtp({
       mobileNumber,
       otp: otpCheck.value,
+      fcmToken: pushToken,
     });
 
     await storageService.saveAuthSession(

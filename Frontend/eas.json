@@ -15,7 +15,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.88.6:8085"
+        "EXPO_PUBLIC_API_URL": "https://srinichat.duckdns.org",
+        "REACT_NATIVE_ARCHITECTURES": "arm64-v8a,armeabi-v7a"
       }
     },
     "production": {
@@ -24,7 +25,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.88.6:8085"
+        "EXPO_PUBLIC_API_URL": "https://srinichat.duckdns.org",
+        "REACT_NATIVE_ARCHITECTURES": "arm64-v8a,armeabi-v7a"
       }
     }
   },

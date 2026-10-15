@@ -4,5 +4,8 @@ export * from './MessageBubble/MessageBubble';
 export * from './MessageInput/MessageInput';
 export * from './MessageList/MessageList';
 export * from './TypingIndicator/TypingIndicator';
+export * from './ConversationItem/ConversationItem';
+export * from './ConversationSearchBar/ConversationSearchBar';
+export * from './EmptyChatsState/EmptyChatsState';
 export * from './UserListItem/UserListItem';
 export * from './UserSearchItem/UserSearchItem';

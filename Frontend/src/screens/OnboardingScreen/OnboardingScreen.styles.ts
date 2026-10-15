@@ -1,0 +1,117 @@
+import { StyleSheet } from 'react-native';
+import { theme as defaultTheme, Theme } from '@/theme';
+
+export const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.isDark ? '#0B1120' : '#F7F9FE',
+    },
+    slideItem: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.isDark ? '#0B1120' : '#F7F9FE',
+      overflow: 'hidden',
+    },
+    image: {
+      width: '100%',
+      height: '100%',
+    },
+    headerOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      zIndex: 20,
+    },
+    skipBtn: {
+      paddingHorizontal: 16,
+      paddingVertical: 7,
+      borderRadius: 18,
+      backgroundColor: theme.isDark ? 'rgba(25, 38, 70, 0.75)' : 'rgba(255, 255, 255, 0.85)',
+      borderWidth: 1,
+      borderColor: theme.isDark ? 'rgba(35, 53, 92, 0.6)' : 'rgba(216, 233, 253, 0.8)',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.08,
+      shadowRadius: 4,
+      elevation: 2,
+    },
+    skipBtnText: {
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: '#2675E8',
+      letterSpacing: 0.2,
+    },
+    footerOverlay: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      paddingHorizontal: 24,
+      paddingBottom: 28,
+      paddingTop: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      zIndex: 20,
+    },
+    paginationDots: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    dot: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: theme.isDark ? 'rgba(38, 117, 232, 0.3)' : '#D8E9FD',
+    },
+    dotInactive: {
+      width: 8,
+    },
+    dotActive: {
+      width: 24,
+      backgroundColor: '#2675E8',
+    },
+    nextBtn: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: '#2675E8',
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: '#2675E8',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.35,
+      shadowRadius: 8,
+      elevation: 5,
+    },
+    startBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: '#2675E8',
+      paddingHorizontal: 24,
+      paddingVertical: 14,
+      borderRadius: 25,
+      shadowColor: '#2675E8',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.38,
+      shadowRadius: 10,
+      elevation: 6,
+    },
+    startBtnText: {
+      fontSize: 15.5,
+      fontWeight: '800',
+      color: '#FFFFFF',
+      letterSpacing: 0.3,
+    },
+  });
+
+export const styles = createStyles(defaultTheme);

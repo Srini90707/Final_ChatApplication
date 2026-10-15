@@ -1,10 +1,19 @@
 import { storageService } from '@/services/storage/storageService';
 import { logger } from '@/utils/logger';
 
-export const DEFAULT_BACKEND_HOST = '192.168.88.6';
-export const DEFAULT_BACKEND_PORT = 8085;
-export const DEFAULT_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
+// Local development configuration (commented out)
+// export const DEFAULT_BACKEND_HOST = '192.168.88.3';
+// export const DEFAULT_BACKEND_PORT = 8085;
+// export const DEFAULT_BASE_URL =
+//   process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
+
+// Production Cloud URL
+export const API_BASE = "https://srinichat.duckdns.org";
+export const WS_URL   = "wss://srinichat.duckdns.org/ws";
+
+export const DEFAULT_BACKEND_HOST = 'srinichat.duckdns.org';
+export const DEFAULT_BACKEND_PORT = 443;
+export const DEFAULT_BASE_URL = process.env.EXPO_PUBLIC_API_URL || API_BASE;
 export const SERVER_STORAGE_KEY = 'chat_app_server_url';
 export const EXPO_METRO_PORT = 8081;
 
@@ -80,6 +89,9 @@ class ServerConfigService {
    * Returns the WebSocket URL corresponding to the active Base URL
    */
   getWsUrl(): string {
+    if (this.activeBaseUrl === API_BASE || this.activeBaseUrl === DEFAULT_BASE_URL) {
+      return WS_URL;
+    }
     const clean = this.activeBaseUrl.replace(/\/+$/, '');
     return clean.replace(/^http/, 'ws') + '/ws';
   }

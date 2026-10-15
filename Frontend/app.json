@@ -16,7 +16,10 @@
       "usesCleartextTraffic": true,
       "permissions": [
         "INTERNET",
-        "ACCESS_NETWORK_STATE"
+        "ACCESS_NETWORK_STATE",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#1E70EB",
@@ -50,7 +53,10 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class io.agora.** { *; }\n-dontwarn io.agora.**"
           }
         }
       ]
@@ -62,9 +68,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "6390c828-06c6-431a-a912-b8283a0e06ca"
+        "projectId": "c13ec517-5ad7-4cdc-bc45-ba9c4e6cc603"
       }
     },
-    "owner": "vasreddy"
+    "owner": "reddynaru"
   }
 }

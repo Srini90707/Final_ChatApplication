@@ -40,6 +40,11 @@ Thumbs.db
 .factorypath
 **/.factorypath
 
-# Firebase Service Account Credentials (blocked by GitHub Push Protection)
-*serviceAccountKey*.json*
-**/*serviceAccountKey*.json*
+# Secrets
+.env
+**/.env
+serviceAccountKey*.json*
+**/serviceAccountKey*.json*
+# Archives
+*.zip
+**/*.zip

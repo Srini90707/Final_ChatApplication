@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Loading } from '@/components/common';
 import { useAuth } from '@/hooks/useAuth';
+import { storageService } from '@/services/storage/storageService';
 import { Theme, useThemedStyles } from '@/theme';
 
 const createStyles = (theme: Theme) =>
@@ -25,7 +26,15 @@ export default function IndexRoute() {
       if (isAuthenticated) {
         router.replace('/(main)');
       } else {
-        router.replace('/(auth)/register');
+        storageService.isOnboardingCompleted().then((completed) => {
+          if (completed) {
+            router.replace('/(auth)/register');
+          } else {
+            router.replace('/(auth)/onboarding');
+          }
+        }).catch(() => {
+          router.replace('/(auth)/onboarding');
+        });
       }
     }
   }, [isAuthenticated, isLoading, router]);

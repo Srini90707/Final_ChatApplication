@@ -99,6 +99,7 @@ class AuthApi {
         id: res.user.number,
         name: res.user.name,
         mobileNumber: res.user.number,
+        profileImage: res.user.profileImage,
         isOnline: true,
         unreadCount: 0,
       },
@@ -142,8 +143,8 @@ class AuthApi {
     };
   }
 
-  async verifyLoginOtp(data: VerifyLoginOtpRequest): Promise<AuthResponse> {
-    return this.loginUser(data.mobileNumber);
+  async verifyLoginOtp(data: VerifyLoginOtpRequest & { fcmToken?: string | null }): Promise<AuthResponse> {
+    return this.loginUser(data.mobileNumber, data.fcmToken);
   }
 
   async resendOtp(mobileNumber: string): Promise<SendOtpResponse> {

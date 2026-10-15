@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import type { IRtcEngine } from 'react-native-agora';
+import { useAuth } from '@/hooks/useAuth';
+import { callService, CallSignalPayload } from '@/services/call/callService';
+import { notificationService } from '@/services/notification/notificationService';
+import { requestCallPermissions } from '@/utils/callPermissions';
+
+// Gracefully attempt to load Agora RTC native module (available only in native builds / APK)
+let createAgoraRtcEngineFn: (() => IRtcEngine) | null = null;
+let ChannelProfileTypeEnum = { ChannelProfileCommunication: 0 };
+let ClientRoleTypeEnum = { ClientRoleBroadcaster: 1 };
+let isAgoraSupported = false;
+
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const agoraModule = require('react-native-agora');
+  if (agoraModule && typeof agoraModule.createAgoraRtcEngine === 'function') {
+    createAgoraRtcEngineFn = agoraModule.createAgoraRtcEngine;
+    ChannelProfileTypeEnum = agoraModule.ChannelProfileType || ChannelProfileTypeEnum;
+    ClientRoleTypeEnum = agoraModule.ClientRoleType || ClientRoleTypeEnum;
+    isAgoraSupported = true;
+  }
+} catch {
+  // In Expo Go, native Agora C++ modules are not linked.
+  isAgoraSupported = false;
+}
+
+export type CallState = 'IDLE' | 'CALLING' | 'INCOMING' | 'CONNECTED';
+
+export function useVoiceCall() {
+  const { user: currentUser } = useAuth();
+  const [callState, setCallState] = useState<CallState>('IDLE');
+  const [activeCall, setActiveCall] = useState<CallSignalPayload | null>(null);
+  const [callDuration, setCallDuration] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+
+  const agoraEngineRef = useRef<IRtcEngine | null>(null);
+
+  // 1. Leave and Clean Up Channel
+  const leaveAgoraChannel = useCallback(() => {
+    if (agoraEngineRef.current) {
+      agoraEngineRef.current.leaveChannel();
+    }
+  }, []);
+
+  // 2. Clean up call state
+  const cleanupCall = useCallback(() => {
+    leaveAgoraChannel();
+    setCallState('IDLE');
+    setActiveCall(null);
+    setCallDuration(0);
+    setIsMuted(false);
+    setIsSpeakerOn(true);
+  }, [leaveAgoraChannel]);
+
+  // Ref to invoke cleanup inside Agora event callbacks
+  const cleanupCallRef = useRef(cleanupCall);
+  useEffect(() => {
+    cleanupCallRef.current = cleanupCall;
+  }, [cleanupCall]);
+
+  // 3. Initialize Agora RTC Engine
+  const setupAgora = useCallback(async (appId: string) => {
+    if (!isAgoraSupported || !createAgoraRtcEngineFn) {
+      console.warn('[Agora] Native module not available. Voice calling requires native build/APK.');
+      return;
+    }
+    if (agoraEngineRef.current) return;
+
+    try {
+      const engine = createAgoraRtcEngineFn();
+      engine.initialize({ appId });
+      agoraEngineRef.current = engine;
+
+      engine.enableAudio();
+      engine.setChannelProfile(ChannelProfileTypeEnum.ChannelProfileCommunication);
+      engine.enableLocalAudio(true);
+      engine.setEnableSpeakerphone(true);
+      engine.muteLocalAudioStream(false);
+      engine.muteAllRemoteAudioStreams(false);
+      engine.adjustRecordingSignalVolume(100);
+      engine.adjustPlaybackSignalVolume(100);
+
+      // Event: Remote user joined the call room -> CONNECTED
+      engine.registerEventHandler({
+        onJoinChannelSuccess: (connection, elapsed) => {
+          console.log('[Agora] Successfully joined channel:', connection.channelId, 'localUid:', connection.localUid, 'elapsed:', elapsed);
+          engine.muteLocalAudioStream(false);
+          engine.muteAllRemoteAudioStreams(false);
+        },
+        onUserJoined: (_connection, remoteUid) => {
+          console.log('[Agora] Remote user joined channel:', remoteUid);
+          setCallState('CONNECTED');
+          engine.muteLocalAudioStream(false);
+          engine.muteAllRemoteAudioStreams(false);
+        },
+        onUserOffline: (_connection, remoteUid, reason) => {
+          console.log('[Agora] Remote user offline:', remoteUid, 'reason:', reason);
+          cleanupCallRef.current();
+        },
+        onAudioPublishStateChanged: (channel, oldState, newState, elapseSinceLastState) => {
+          console.log('[Agora] Audio publish state:', channel, 'new:', newState, 'elapsed:', elapseSinceLastState);
+        },
+        onError: (err, msg) => {
+          console.warn('[Agora Error]:', err, msg);
+        },
+      });
+    } catch (e) {
+      console.warn('Failed to initialize Agora RTC engine', e);
+    }
+  }, []);
+
+  // 4. Join the Agora Audio Channel
+  const joinAgoraChannel = useCallback(
+    async (token: string, channelName: string) => {
+      try {
+        if (!agoraEngineRef.current) return;
+
+        console.log('[Agora] Joining channel:', channelName, 'with token length:', token?.length);
+        const engine = agoraEngineRef.current;
+        engine.enableAudio();
+        engine.enableLocalAudio(true);
+        engine.muteLocalAudioStream(false);
+        engine.muteAllRemoteAudioStreams(false);
+
+        const joinCode = engine.joinChannel(token, channelName, 0, {
+          clientRoleType: ClientRoleTypeEnum.ClientRoleBroadcaster,
+          publishMicrophoneTrack: true,
+          autoSubscribeAudio: true,
+          enableAudioRecordingOrPlayout: true,
+        });
+        console.log('[Agora] joinChannel returned code:', joinCode);
+      } catch (err) {
+        console.warn('Error joining Agora voice channel:', err);
+      }
+    },
+    []
+  );
+
+  // 5. Listen for Call Signals (Both via live WebSocket and Push Notifications)
+  useEffect(() => {
+    // 5a. WebSocket incoming signal
+    const unsubscribeWs = callService.subscribeToCallSignals((signal) => {
+      console.log('[useVoiceCall] WebSocket call signal received:', signal.type);
+      switch (signal.type) {
+        case 'CALL_OFFER':
+          setActiveCall(signal);
+          setCallState('INCOMING');
+          break;
+
+        case 'CALL_ANSWER':
+          setCallState('CONNECTED');
+          break;
+
+        case 'CALL_REJECT':
+        case 'CALL_END':
+          cleanupCall();
+          break;
+
+        default:
+          break;
+      }
+    });
+
+    // 5b. Push notification incoming call (received in foreground or tapped by user)
+    const unsubscribePush = notificationService.addCallNotificationListener((pushCall) => {
+      console.log('[useVoiceCall] Push notification incoming call received:', pushCall);
+      setActiveCall({
+        type: 'CALL_OFFER',
+        callerId: pushCall.callerId,
+        callerName: pushCall.callerName,
+        receiverId: pushCall.receiverId,
+        channelName: pushCall.channelName,
+        agoraAppId: pushCall.agoraAppId,
+        agoraToken: pushCall.agoraToken,
+        callType: pushCall.callType || 'VOICE',
+      });
+      setCallState('INCOMING');
+    });
+
+    return () => {
+      unsubscribeWs();
+      unsubscribePush?.();
+    };
+  }, [cleanupCall]);
+
+  // 6. Timer for Call Duration
+  useEffect(() => {
+    if (callState !== 'CONNECTED') return;
+
+    const interval = setInterval(() => {
+      setCallDuration((prev) => prev + 1);
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [callState]);
+
+  // Action: Start Outgoing Call
+  const startCall = useCallback(
+    async (receiverId: string, receiverName?: string) => {
+      if (!isAgoraSupported) {
+        Alert.alert(
+          'Voice Calls in Native Build Only',
+          'Voice calling requires native Agora modules which are not supported in Expo Go. Please run the native build (APK) using "npx expo run:android" or install the generated APK.'
+        );
+        return;
+      }
+
+      if (!receiverId) {
+        Alert.alert('Call Error', 'Receiver ID is missing.');
+        return;
+      }
+
+      // Check & request runtime microphone permission
+      const hasPermission = await requestCallPermissions(true);
+      if (!hasPermission) {
+        return;
+      }
+
+      const callerId = currentUser?.id || currentUser?.mobileNumber;
+
+      try {
+        setCallState('CALLING');
+        setIsSpeakerOn(true);
+        setIsMuted(false);
+        const callData = await callService.initiateCall(receiverId, 'VOICE', callerId);
+        setActiveCall({ ...callData, receiverName });
+
+        // Initialize Agora and join room
+        await setupAgora(callData.agoraAppId);
+        await joinAgoraChannel(callData.agoraToken, callData.channelName);
+      } catch (err: unknown) {
+        console.warn('Failed to initiate call:', err);
+        cleanupCall();
+        const errorMessage = (err as Error)?.message || 'Could not initiate call. Please check server connection.';
+        Alert.alert('Call Failed', errorMessage);
+      }
+    },
+    [currentUser, setupAgora, joinAgoraChannel, cleanupCall]
+  );
+
+  // Action: Accept Incoming Call
+  const acceptCall = useCallback(async () => {
+    if (!activeCall) return;
+
+    if (!isAgoraSupported) {
+      Alert.alert(
+        'Voice Calls in Native Build Only',
+        'Voice calling requires native Agora modules which are not supported in Expo Go. Please run the native build (APK).'
+      );
+      cleanupCall();
+      return;
+    }
+
+    // Check & request runtime microphone permission
+    const hasPermission = await requestCallPermissions(true);
+    if (!hasPermission) {
+      return;
+    }
+
+    try {
+      setIsSpeakerOn(true);
+      setIsMuted(false);
+      // 1. Tell caller we accepted
+      callService.sendCallSignal({
+        ...activeCall,
+        type: 'CALL_ANSWER',
+      });
+
+      // 2. Join the Agora room
+      await setupAgora(activeCall.agoraAppId);
+      await joinAgoraChannel(activeCall.agoraToken, activeCall.channelName);
+      setCallState('CONNECTED');
+    } catch (err) {
+      console.warn('Failed to accept call:', err);
+      cleanupCall();
+    }
+  }, [activeCall, setupAgora, joinAgoraChannel, cleanupCall]);
+
+  // Action: Reject Incoming Call
+  const rejectCall = useCallback(() => {
+    if (activeCall) {
+      callService.sendCallSignal({
+        ...activeCall,
+        type: 'CALL_REJECT',
+      });
+    }
+    cleanupCall();
+  }, [activeCall, cleanupCall]);
+
+  // Action: Hang Up / End Call
+  const endCall = useCallback(() => {
+    if (activeCall) {
+      callService.sendCallSignal({
+        ...activeCall,
+        type: 'CALL_END',
+      });
+    }
+    cleanupCall();
+  }, [activeCall, cleanupCall]);
+
+  // Action: Toggle Microphone Mute
+  const toggleMute = useCallback(() => {
+    if (agoraEngineRef.current) {
+      const nextMuted = !isMuted;
+      agoraEngineRef.current.muteLocalAudioStream(nextMuted);
+      setIsMuted(nextMuted);
+    }
+  }, [isMuted]);
+
+  // Action: Toggle Speakerphone
+  const toggleSpeaker = useCallback(() => {
+    if (agoraEngineRef.current) {
+      const nextSpeaker = !isSpeakerOn;
+      agoraEngineRef.current.setEnableSpeakerphone(nextSpeaker);
+      setIsSpeakerOn(nextSpeaker);
+    }
+  }, [isSpeakerOn]);
+
+  return {
+    callState,
+    activeCall,
+    callDuration,
+    isMuted,
+    isSpeakerOn,
+    startCall,
+    acceptCall,
+    rejectCall,
+    endCall,
+    toggleMute,
+    toggleSpeaker,
+  };
+}

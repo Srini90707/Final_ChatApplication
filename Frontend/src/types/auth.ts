@@ -36,6 +36,7 @@ export interface AuthResponse {
 export interface BackendUserDto {
   number: string;
   name: string;
+  profileImage?: string;
 }
 
 export interface BackendAuthResponseDto {

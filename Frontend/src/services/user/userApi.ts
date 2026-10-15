@@ -38,7 +38,7 @@ class UserApi {
     }
 
     try {
-      const result = await apiClient.get<{ number: string; name?: string }>(
+      const result = await apiClient.get<{ number: string; name?: string; profileImage?: string }>(
         USER_ENDPOINTS.SEARCH_BY_MOBILE,
         {
           params: { mobile: normalized },
@@ -48,6 +48,7 @@ class UserApi {
         id: result.number,
         name: result.name || result.number,
         mobileNumber: result.number,
+        profileImage: result.profileImage,
         isOnline: false,
       };
     } catch (err: unknown) {
@@ -70,13 +71,14 @@ class UserApi {
     }
 
     try {
-      const result = await apiClient.get<{ number: string; name?: string }>(
+      const result = await apiClient.get<{ number: string; name?: string; profileImage?: string }>(
         `${USER_ENDPOINTS.GET_USER_BY_NUMBER}/${encodeURIComponent(userId)}`
       );
       return {
         id: result.number,
         name: result.name || result.number,
         mobileNumber: result.number,
+        profileImage: result.profileImage,
         isOnline: false,
         unreadCount: 0,
       };

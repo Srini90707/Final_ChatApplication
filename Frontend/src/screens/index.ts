@@ -2,6 +2,7 @@ export * from './ChatScreen/ChatScreen';
 export * from './EditProfileScreen/EditProfileScreen';
 export * from './LoginScreen/LoginScreen';
 export * from './NewChatScreen/NewChatScreen';
+export * from './OnboardingScreen/OnboardingScreen';
 export * from './ProfileScreen/ProfileScreen';
 export * from './RegisterScreen/RegisterScreen';
 export * from './UsersScreen/UsersScreen';

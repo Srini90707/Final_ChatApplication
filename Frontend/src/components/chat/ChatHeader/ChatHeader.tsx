@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, StatusIndicator } from '@/components/common';
+import { useCall } from '@/context/CallContext';
 import { useTheme, useThemedStyles } from '@/theme';
 import { User } from '@/types/chat';
 import { createStyles } from './ChatHeader.styles';
@@ -23,6 +24,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({ user, onClearChat }) => 
   const router = useRouter();
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const { startCall } = useCall();
 
   const handleOptionsPress = () => {
     const options = ['View Contact Info', 'Clear Chat History', 'Cancel'];
@@ -106,6 +108,21 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({ user, onClearChat }) => 
           <StatusIndicator isOnline={!!user?.isOnline} showText size={8} />
         </View>
       </View>
+
+      <TouchableOpacity
+        style={styles.callButton}
+        onPress={() => {
+          if (user?.id) {
+            startCall(user.id, user.name);
+          }
+        }}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        activeOpacity={0.7}
+        accessibilityLabel="Voice Call"
+        accessibilityRole="button"
+      >
+        <Ionicons name="call" size={20} color="#2675E8" />
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.moreButton}

@@ -36,6 +36,10 @@ class ChatApi {
           id: u.number,
           name: u.name,
           mobileNumber: u.number,
+          profileImage: u.profileImage,
+          avatar: u.profileImage
+            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+            : undefined,
           isOnline: true,
           unreadCount: 0,
         }));
@@ -58,6 +62,10 @@ class ChatApi {
         id: u.number,
         name: u.name,
         mobileNumber: u.number,
+        profileImage: u.profileImage,
+        avatar: u.profileImage
+          ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+          : undefined,
         isOnline: true,
         unreadCount: 0,
       };

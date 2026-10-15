@@ -159,6 +159,21 @@ class StorageService {
   async clearServerUrl(): Promise<void> {
     await this.deleteItem(STORAGE_KEYS.SERVER_URL);
   }
+
+  /**
+   * Persists whether the user has seen the onboarding flow
+   */
+  async setOnboardingCompleted(completed = true): Promise<void> {
+    await this.setItem('chat_app_onboarding_completed', completed ? 'true' : 'false');
+  }
+
+  /**
+   * Checks if onboarding was completed
+   */
+  async isOnboardingCompleted(): Promise<boolean> {
+    const val = await this.getItem('chat_app_onboarding_completed');
+    return val === 'true';
+  }
 }
 
 export const storageService = new StorageService();

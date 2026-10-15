@@ -80,7 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!isMounted) return;
         if (session && session.token && session.user) {
           websocketService.connect(session.user.id);
-          notificationService.registerForPushNotificationsAsync(session.user.mobileNumber || session.user.id);
+          notificationService.getOrFetchToken(session.user.mobileNumber || session.user.id);
           setAuthState({
             isAuthenticated: true,
             isLoading: false,
@@ -114,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
-    notificationService.registerForPushNotificationsAsync(user.mobileNumber || user.id);
+    await notificationService.getOrFetchToken(user.mobileNumber || user.id);
     setAuthState({
       isAuthenticated: true,
       isLoading: false,
@@ -125,7 +125,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
-    notificationService.registerForPushNotificationsAsync(user.mobileNumber || user.id);
+    await notificationService.getOrFetchToken(user.mobileNumber || user.id);
     setAuthState({
       isAuthenticated: true,
       isLoading: false,

@@ -7,8 +7,10 @@ import {
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
+import { CallProvider } from '@/context/CallContext';
 import { notificationService } from '@/services/notification/notificationService';
 import { AppThemeProvider, useTheme } from '@/theme';
+import { requestCallPermissions } from '@/utils/callPermissions';
 
 function AppNavigation() {
   const { isDark } = useTheme();
@@ -16,6 +18,13 @@ function AppNavigation() {
   useEffect(() => {
     // Pre-initialize push notifications so device token is ready before auth
     notificationService.registerForPushNotificationsAsync();
+
+    // Sequence microphone permission request cleanly after initial screen render
+    const timer = setTimeout(() => {
+      requestCallPermissions(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
   }, []);
 
   return (
@@ -34,7 +43,9 @@ export default function RootLayout() {
   return (
     <AppThemeProvider>
       <AuthProvider>
-        <AppNavigation />
+        <CallProvider>
+          <AppNavigation />
+        </CallProvider>
       </AuthProvider>
     </AppThemeProvider>
   );
