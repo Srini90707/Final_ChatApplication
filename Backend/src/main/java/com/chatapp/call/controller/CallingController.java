@@ -104,7 +104,8 @@ public class CallingController {
                     receiverPhone,
                     channelName,
                     agoraTokenService.getAppId(),
-                    receiverToken
+                    receiverToken,
+                    incomingCallSignal.getCallType()
             );
         } catch (Exception e) {
             log.warn("Could not send background call push notification: {}", e.getMessage());

@@ -35,12 +35,26 @@ export function useVoiceCall() {
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [isVideoMuted, setIsVideoMuted] = useState(false);
+  const [isFrontCamera, setIsFrontCamera] = useState(true);
+  const [remoteUid, setRemoteUid] = useState<number | null>(null);
 
   const agoraEngineRef = useRef<IRtcEngine | null>(null);
+
+  const isVideoRef = useRef(false);
+  useEffect(() => {
+    isVideoRef.current = activeCall?.callType === 'VIDEO';
+  }, [activeCall?.callType]);
 
   // 1. Leave and Clean Up Channel
   const leaveAgoraChannel = useCallback(() => {
     if (agoraEngineRef.current) {
+      try {
+        agoraEngineRef.current.stopPreview();
+        agoraEngineRef.current.disableVideo();
+      } catch {
+        // Safe ignore
+      }
       agoraEngineRef.current.leaveChannel();
     }
   }, []);
@@ -53,6 +67,9 @@ export function useVoiceCall() {
     setCallDuration(0);
     setIsMuted(false);
     setIsSpeakerOn(true);
+    setIsVideoMuted(false);
+    setIsFrontCamera(true);
+    setRemoteUid(null);
   }, [leaveAgoraChannel]);
 
   // Ref to invoke cleanup inside Agora event callbacks
@@ -62,17 +79,21 @@ export function useVoiceCall() {
   }, [cleanupCall]);
 
   // 3. Initialize Agora RTC Engine
-  const setupAgora = useCallback(async (appId: string) => {
+  const setupAgora = useCallback(async (appId: string, isVideo: boolean = false) => {
+    isVideoRef.current = isVideo;
+
     if (!isAgoraSupported || !createAgoraRtcEngineFn) {
-      console.warn('[Agora] Native module not available. Voice calling requires native build/APK.');
+      console.warn('[Agora] Native module not available. Calling requires native build/APK.');
       return;
     }
-    if (agoraEngineRef.current) return;
 
     try {
-      const engine = createAgoraRtcEngineFn();
-      engine.initialize({ appId });
-      agoraEngineRef.current = engine;
+      let engine = agoraEngineRef.current;
+      if (!engine) {
+        engine = createAgoraRtcEngineFn();
+        engine.initialize({ appId });
+        agoraEngineRef.current = engine;
+      }
 
       engine.enableAudio();
       engine.setChannelProfile(ChannelProfileTypeEnum.ChannelProfileCommunication);
@@ -83,25 +104,47 @@ export function useVoiceCall() {
       engine.adjustRecordingSignalVolume(100);
       engine.adjustPlaybackSignalVolume(100);
 
-      // Event: Remote user joined the call room -> CONNECTED
+      if (isVideo) {
+        engine.enableVideo();
+        engine.startPreview();
+        engine.enableLocalVideo(true);
+        engine.muteLocalVideoStream(false);
+        engine.muteAllRemoteVideoStreams(false);
+      } else {
+        try {
+          engine.stopPreview();
+          engine.disableVideo();
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      // Event handlers
       engine.registerEventHandler({
         onJoinChannelSuccess: (connection, elapsed) => {
           console.log('[Agora] Successfully joined channel:', connection.channelId, 'localUid:', connection.localUid, 'elapsed:', elapsed);
-          engine.muteLocalAudioStream(false);
-          engine.muteAllRemoteAudioStreams(false);
+          engine?.muteLocalAudioStream(false);
+          engine?.muteAllRemoteAudioStreams(false);
+          if (isVideoRef.current) {
+            engine?.enableLocalVideo(true);
+            engine?.muteLocalVideoStream(false);
+            engine?.muteAllRemoteVideoStreams(false);
+          }
         },
-        onUserJoined: (_connection, remoteUid) => {
-          console.log('[Agora] Remote user joined channel:', remoteUid);
+        onUserJoined: (_connection, uid) => {
+          console.log('[Agora] Remote user joined channel:', uid);
+          setRemoteUid(uid);
           setCallState('CONNECTED');
-          engine.muteLocalAudioStream(false);
-          engine.muteAllRemoteAudioStreams(false);
+          engine?.muteLocalAudioStream(false);
+          engine?.muteAllRemoteAudioStreams(false);
+          if (isVideoRef.current) {
+            engine?.muteAllRemoteVideoStreams(false);
+          }
         },
-        onUserOffline: (_connection, remoteUid, reason) => {
-          console.log('[Agora] Remote user offline:', remoteUid, 'reason:', reason);
+        onUserOffline: (_connection, uid, reason) => {
+          console.log('[Agora] Remote user offline:', uid, 'reason:', reason);
+          setRemoteUid(null);
           cleanupCallRef.current();
-        },
-        onAudioPublishStateChanged: (channel, oldState, newState, elapseSinceLastState) => {
-          console.log('[Agora] Audio publish state:', channel, 'new:', newState, 'elapsed:', elapseSinceLastState);
         },
         onError: (err, msg) => {
           console.warn('[Agora Error]:', err, msg);
@@ -112,28 +155,38 @@ export function useVoiceCall() {
     }
   }, []);
 
-  // 4. Join the Agora Audio Channel
+  // 4. Join the Agora Audio/Video Channel
   const joinAgoraChannel = useCallback(
-    async (token: string, channelName: string) => {
+    async (token: string, channelName: string, isVideo: boolean = false) => {
       try {
         if (!agoraEngineRef.current) return;
 
-        console.log('[Agora] Joining channel:', channelName, 'with token length:', token?.length);
+        console.log('[Agora] Joining channel:', channelName, 'isVideo:', isVideo, 'with token length:', token?.length);
         const engine = agoraEngineRef.current;
         engine.enableAudio();
         engine.enableLocalAudio(true);
         engine.muteLocalAudioStream(false);
         engine.muteAllRemoteAudioStreams(false);
 
+        if (isVideo) {
+          engine.enableVideo();
+          engine.startPreview();
+          engine.enableLocalVideo(true);
+          engine.muteLocalVideoStream(false);
+          engine.muteAllRemoteVideoStreams(false);
+        }
+
         const joinCode = engine.joinChannel(token, channelName, 0, {
           clientRoleType: ClientRoleTypeEnum.ClientRoleBroadcaster,
           publishMicrophoneTrack: true,
           autoSubscribeAudio: true,
           enableAudioRecordingOrPlayout: true,
+          publishCameraTrack: isVideo,
+          autoSubscribeVideo: isVideo,
         });
         console.log('[Agora] joinChannel returned code:', joinCode);
       } catch (err) {
-        console.warn('Error joining Agora voice channel:', err);
+        console.warn('Error joining Agora channel:', err);
       }
     },
     []
@@ -143,7 +196,7 @@ export function useVoiceCall() {
   useEffect(() => {
     // 5a. WebSocket incoming signal
     const unsubscribeWs = callService.subscribeToCallSignals((signal) => {
-      console.log('[useVoiceCall] WebSocket call signal received:', signal.type);
+      console.log('[useVoiceCall] WebSocket call signal received:', signal.type, signal.callType);
       switch (signal.type) {
         case 'CALL_OFFER':
           setActiveCall(signal);
@@ -201,11 +254,11 @@ export function useVoiceCall() {
 
   // Action: Start Outgoing Call
   const startCall = useCallback(
-    async (receiverId: string, receiverName?: string) => {
+    async (receiverId: string, receiverName?: string, callType: 'VOICE' | 'VIDEO' = 'VOICE') => {
       if (!isAgoraSupported) {
         Alert.alert(
-          'Voice Calls in Native Build Only',
-          'Voice calling requires native Agora modules which are not supported in Expo Go. Please run the native build (APK) using "npx expo run:android" or install the generated APK.'
+          'Calling in Native Build Only',
+          'Voice and video calling require native Agora modules which are not supported in Expo Go. Please run the native build (APK) or install the generated APK.'
         );
         return;
       }
@@ -215,8 +268,10 @@ export function useVoiceCall() {
         return;
       }
 
-      // Check & request runtime microphone permission
-      const hasPermission = await requestCallPermissions(true);
+      const isVideo = callType === 'VIDEO';
+
+      // Check & request runtime permissions (Mic always, Camera for video calls)
+      const hasPermission = await requestCallPermissions(true, isVideo);
       if (!hasPermission) {
         return;
       }
@@ -227,12 +282,15 @@ export function useVoiceCall() {
         setCallState('CALLING');
         setIsSpeakerOn(true);
         setIsMuted(false);
-        const callData = await callService.initiateCall(receiverId, 'VOICE', callerId);
-        setActiveCall({ ...callData, receiverName });
+        setIsVideoMuted(false);
+        setRemoteUid(null);
+
+        const callData = await callService.initiateCall(receiverId, callType, callerId);
+        setActiveCall({ ...callData, receiverName, callType });
 
         // Initialize Agora and join room
-        await setupAgora(callData.agoraAppId);
-        await joinAgoraChannel(callData.agoraToken, callData.channelName);
+        await setupAgora(callData.agoraAppId, isVideo);
+        await joinAgoraChannel(callData.agoraToken, callData.channelName, isVideo);
       } catch (err: unknown) {
         console.warn('Failed to initiate call:', err);
         cleanupCall();
@@ -249,15 +307,17 @@ export function useVoiceCall() {
 
     if (!isAgoraSupported) {
       Alert.alert(
-        'Voice Calls in Native Build Only',
-        'Voice calling requires native Agora modules which are not supported in Expo Go. Please run the native build (APK).'
+        'Calling in Native Build Only',
+        'Voice and video calling require native Agora modules which are not supported in Expo Go. Please run the native build (APK).'
       );
       cleanupCall();
       return;
     }
 
-    // Check & request runtime microphone permission
-    const hasPermission = await requestCallPermissions(true);
+    const isVideo = activeCall.callType === 'VIDEO';
+
+    // Check & request runtime permissions
+    const hasPermission = await requestCallPermissions(true, isVideo);
     if (!hasPermission) {
       return;
     }
@@ -265,6 +325,8 @@ export function useVoiceCall() {
     try {
       setIsSpeakerOn(true);
       setIsMuted(false);
+      setIsVideoMuted(false);
+
       // 1. Tell caller we accepted
       callService.sendCallSignal({
         ...activeCall,
@@ -272,8 +334,8 @@ export function useVoiceCall() {
       });
 
       // 2. Join the Agora room
-      await setupAgora(activeCall.agoraAppId);
-      await joinAgoraChannel(activeCall.agoraToken, activeCall.channelName);
+      await setupAgora(activeCall.agoraAppId, isVideo);
+      await joinAgoraChannel(activeCall.agoraToken, activeCall.channelName, isVideo);
       setCallState('CONNECTED');
     } catch (err) {
       console.warn('Failed to accept call:', err);
@@ -321,17 +383,39 @@ export function useVoiceCall() {
     }
   }, [isSpeakerOn]);
 
+  // Action: Switch Camera (Front <-> Back)
+  const switchCamera = useCallback(() => {
+    if (agoraEngineRef.current) {
+      agoraEngineRef.current.switchCamera();
+      setIsFrontCamera((prev) => !prev);
+    }
+  }, []);
+
+  // Action: Toggle Local Video Stream Mute (Camera ON / OFF)
+  const toggleVideoMute = useCallback(() => {
+    if (agoraEngineRef.current) {
+      const nextMuted = !isVideoMuted;
+      agoraEngineRef.current.muteLocalVideoStream(nextMuted);
+      setIsVideoMuted(nextMuted);
+    }
+  }, [isVideoMuted]);
+
   return {
     callState,
     activeCall,
     callDuration,
     isMuted,
     isSpeakerOn,
+    isVideoMuted,
+    isFrontCamera,
+    remoteUid,
     startCall,
     acceptCall,
     rejectCall,
     endCall,
     toggleMute,
     toggleSpeaker,
+    switchCamera,
+    toggleVideoMute,
   };
 }

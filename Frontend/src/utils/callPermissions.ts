@@ -1,38 +1,35 @@
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
 
 /**
- * Checks and requests microphone and bluetooth permissions required for audio calling on Android.
+ * Checks and requests microphone and camera permissions required for calling on Android.
  * @param showAlertOnDenial If true, displays an alert explaining why permission is required when user denies.
- * @returns Promise<boolean> - true if microphone permission is granted, false otherwise.
+ * @param isVideoCall If true, requests both camera and microphone permissions.
+ * @returns Promise<boolean> - true if required permissions are granted, false otherwise.
  */
-export async function requestCallPermissions(showAlertOnDenial: boolean = true): Promise<boolean> {
+export async function requestCallPermissions(
+  showAlertOnDenial: boolean = true,
+  isVideoCall: boolean = false
+): Promise<boolean> {
   if (Platform.OS !== 'android') {
     return true;
   }
 
   try {
-    const hasAudio = await PermissionsAndroid.check(
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
-    );
+    const permissionsToRequest: (typeof PermissionsAndroid.PERMISSIONS[keyof typeof PermissionsAndroid.PERMISSIONS])[] = [
+      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+    ];
 
-    if (hasAudio) {
-      return true;
+    if (isVideoCall) {
+      permissionsToRequest.push(PermissionsAndroid.PERMISSIONS.CAMERA);
     }
 
-    const status = await PermissionsAndroid.request(
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-      {
-        title: 'Microphone Permission',
-        message: 'ChatApp requires microphone access so other callers can hear your voice.',
-        buttonPositive: 'Allow',
-        buttonNegative: 'Deny',
-      }
-    );
+    const statuses = await PermissionsAndroid.requestMultiple(permissionsToRequest);
 
-    const recordAudioGranted = status === PermissionsAndroid.RESULTS.GRANTED;
+    const audioGranted = statuses[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === PermissionsAndroid.RESULTS.GRANTED;
+    const cameraGranted = !isVideoCall || statuses[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED;
 
     // Request Bluetooth Connect on Android 12+ (API 31+) if microphone was granted
-    if (recordAudioGranted && Platform.Version >= 31 && PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT) {
+    if (audioGranted && Platform.Version >= 31 && PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT) {
       try {
         const hasBt = await PermissionsAndroid.check(
           PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT
@@ -45,17 +42,26 @@ export async function requestCallPermissions(showAlertOnDenial: boolean = true):
       }
     }
 
-    if (!recordAudioGranted && showAlertOnDenial) {
+    const allGranted = audioGranted && cameraGranted;
+
+    if (!allGranted && showAlertOnDenial) {
+      const missing = !audioGranted && !cameraGranted
+        ? 'Microphone and Camera'
+        : !audioGranted
+        ? 'Microphone'
+        : 'Camera';
+
       Alert.alert(
-        'Microphone Permission Required',
-        'ChatApp requires microphone access so other callers can hear your voice. Please enable microphone permission in device settings.',
+        `${missing} Permission Required`,
+        `ChatApp requires ${missing.toLowerCase()} access to proceed with this call. Please enable permissions in device settings.`,
         [{ text: 'OK' }]
       );
     }
 
-    return recordAudioGranted;
+    return allGranted;
   } catch (error) {
-    console.warn('[callPermissions] Error requesting microphone permissions:', error);
+    console.warn('[callPermissions] Error requesting call permissions:', error);
     return false;
   }
 }
+

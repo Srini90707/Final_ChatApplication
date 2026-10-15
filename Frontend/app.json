@@ -18,6 +18,7 @@
         "INTERNET",
         "ACCESS_NETWORK_STATE",
         "RECORD_AUDIO",
+        "CAMERA",
         "MODIFY_AUDIO_SETTINGS",
         "BLUETOOTH_CONNECT"
       ],

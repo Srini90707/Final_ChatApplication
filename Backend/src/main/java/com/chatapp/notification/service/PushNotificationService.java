@@ -178,13 +178,17 @@ public class PushNotificationService {
      * Send incoming call push notification to the recipient's registered device.
      */
     public void sendCallNotification(String callerNumber, String receiverNumber, String channelName) {
-        sendCallNotification(callerNumber, receiverNumber, channelName, "", "");
+        sendCallNotification(callerNumber, receiverNumber, channelName, "", "", "VOICE");
+    }
+
+    public void sendCallNotification(String callerNumber, String receiverNumber, String channelName, String agoraAppId, String agoraToken) {
+        sendCallNotification(callerNumber, receiverNumber, channelName, agoraAppId, agoraToken, "VOICE");
     }
 
     /**
      * Send incoming call push notification to the recipient's registered device with complete Agora credentials.
      */
-    public void sendCallNotification(String callerNumber, String receiverNumber, String channelName, String agoraAppId, String agoraToken) {
+    public void sendCallNotification(String callerNumber, String receiverNumber, String channelName, String agoraAppId, String agoraToken, String callType) {
         if (receiverNumber == null || receiverNumber.isBlank()) {
             return;
         }
@@ -208,8 +212,9 @@ public class PushNotificationService {
             callerName = senderOpt.get().getName();
         }
 
-        String title = "Incoming Voice Call";
-        String body = callerName + " is calling you...";
+        boolean isVideo = "VIDEO".equalsIgnoreCase(callType);
+        String title = isVideo ? "Incoming Video Call" : "Incoming Voice Call";
+        String body = callerName + " is calling you" + (isVideo ? " (video)" : "") + "...";
 
         if (FirebaseApp.getApps().isEmpty()) {
             log.info("[FCM DEV SIMULATION] Call notification to {}: [{}] - {}", receiverNumber, title, body);
@@ -237,7 +242,8 @@ public class PushNotificationService {
                     .setToken(fcmToken)
                     .setNotification(notification)
                     .setAndroidConfig(androidConfig)
-                    .putData("type", "VOICE_CALL")
+                    .putData("type", isVideo ? "VIDEO_CALL" : "VOICE_CALL")
+                    .putData("callType", isVideo ? "VIDEO" : "VOICE")
                     .putData("channelName", channelName != null ? channelName : "")
                     .putData("callerId", callerNumber != null ? callerNumber : "")
                     .putData("callerName", callerName)

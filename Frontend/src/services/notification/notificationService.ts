@@ -333,13 +333,14 @@ class NotificationService {
     const handleCallData = (data: Record<string, unknown> | undefined) => {
       if (!data) return;
       const type = data.type as string | undefined;
-      if (type === 'VOICE_CALL' || type === 'CALL_OFFER' || type === 'call') {
+      if (type === 'VOICE_CALL' || type === 'VIDEO_CALL' || type === 'CALL_OFFER' || type === 'call') {
         const callerId = (data.callerId as string) || '';
         const receiverId = (data.receiverId as string) || '';
         const channelName = (data.channelName as string) || '';
         const agoraAppId = (data.agoraAppId as string) || '';
         const agoraToken = (data.agoraToken as string) || '';
         const callerName = (data.callerName as string) || callerId;
+        const callType = (data.callType as 'VOICE' | 'VIDEO') || (type === 'VIDEO_CALL' ? 'VIDEO' : 'VOICE');
 
         if (channelName && agoraAppId && agoraToken) {
           callback({
@@ -349,7 +350,7 @@ class NotificationService {
             channelName,
             agoraAppId,
             agoraToken,
-            callType: (data.callType as 'VOICE' | 'VIDEO') || 'VOICE',
+            callType,
           });
         }
       }

@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CallSignalPayload } from '@/services/call/callService';
 import { useThemedStyles } from '@/theme';
+import { AgoraVideoView } from './AgoraVideoView';
 import { createStyles } from './CallModal.styles';
 
 export interface CallModalProps {
@@ -19,11 +20,16 @@ export interface CallModalProps {
   callDuration: number;
   isMuted: boolean;
   isSpeakerOn: boolean;
+  isVideoMuted?: boolean;
+  isFrontCamera?: boolean;
+  remoteUid?: number | null;
   onAccept: () => void;
   onReject: () => void;
   onEndCall: () => void;
   onToggleMute: () => void;
   onToggleSpeaker: () => void;
+  onSwitchCamera?: () => void;
+  onToggleVideoMute?: () => void;
 }
 
 const formatDuration = (seconds: number): string => {
@@ -39,16 +45,22 @@ export const CallModal: React.FC<CallModalProps> = ({
   callDuration,
   isMuted,
   isSpeakerOn,
+  isVideoMuted = false,
+  isFrontCamera = true,
+  remoteUid = null,
   onAccept,
   onReject,
   onEndCall,
   onToggleMute,
   onToggleSpeaker,
+  onSwitchCamera,
+  onToggleVideoMute,
 }) => {
   const styles = useThemedStyles(createStyles);
 
   if (!visible || callState === 'IDLE') return null;
 
+  const isVideo = activeCall?.callType === 'VIDEO';
   const isIncoming = callState === 'INCOMING';
   const isCalling = callState === 'CALLING';
   const isConnected = callState === 'CONNECTED';
@@ -58,17 +70,265 @@ export const CallModal: React.FC<CallModalProps> = ({
     : activeCall?.receiverName || activeCall?.receiverId || 'Calling...';
 
   const displaySubtitle = isIncoming
-    ? activeCall?.callerId || 'Incoming voice call'
-    : activeCall?.receiverId || 'Voice call';
+    ? activeCall?.callerId || (isVideo ? 'Incoming video call' : 'Incoming voice call')
+    : activeCall?.receiverId || (isVideo ? 'Video call' : 'Voice call');
 
   const initials = displayName.substring(0, 2).toUpperCase();
 
+  // 1. CONNECTED VIDEO CALL VIEW
+  if (isVideo && isConnected) {
+    return (
+      <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
+        <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+        <View style={styles.videoContainer}>
+          {/* Main Remote Video or Connecting Placeholder */}
+          {remoteUid !== null && remoteUid !== undefined ? (
+            <AgoraVideoView
+              uid={remoteUid}
+              renderMode={1}
+              style={styles.fullScreenVideo}
+            />
+          ) : (
+            <View style={styles.remoteVideoPlaceholder}>
+              <View style={styles.avatarPulseRing}>
+                <View style={styles.avatarInnerRing}>
+                  <View style={styles.avatarPlaceholder}>
+                    <Text style={styles.avatarInitials}>{initials}</Text>
+                  </View>
+                </View>
+              </View>
+              <Text style={styles.callerName}>{displayName}</Text>
+              <Text style={styles.remotePlaceholderText}>
+                Connecting video stream...
+              </Text>
+            </View>
+          )}
+
+          {/* Picture-in-Picture Local User Camera Stream */}
+          <TouchableOpacity
+            style={styles.pipContainer}
+            onPress={onSwitchCamera}
+            activeOpacity={0.9}
+            accessibilityLabel="Tap to switch camera"
+          >
+            {!isVideoMuted ? (
+              <AgoraVideoView
+                uid={0}
+                zOrderMediaOverlay={true}
+                renderMode={1}
+                style={styles.pipVideo}
+              />
+            ) : (
+              <View style={styles.pipMutedPlaceholder}>
+                <Ionicons name="videocam-off" size={24} color="#94A3B8" />
+                <Text style={styles.pipMutedText}>Camera Off</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          {/* Top Bar Overlay */}
+          <SafeAreaView style={styles.videoTopOverlay} edges={['top']}>
+            <View style={styles.videoHeaderPill}>
+              <Text style={styles.videoCallerName} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <View style={styles.videoTimerBadge}>
+                <Text style={styles.videoTimerText}>{formatDuration(callDuration)}</Text>
+              </View>
+            </View>
+          </SafeAreaView>
+
+          {/* Bottom Floating Control Bar */}
+          <SafeAreaView style={styles.videoControlsOverlay} edges={['bottom']}>
+            <View style={styles.videoControlsRow}>
+              {/* Flip Camera */}
+              <TouchableOpacity
+                style={styles.videoControlBtn}
+                onPress={onSwitchCamera}
+                activeOpacity={0.75}
+                accessibilityLabel="Switch Camera"
+              >
+                <Ionicons name="camera-reverse" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              {/* Toggle Video Stream (Camera On / Off) */}
+              <TouchableOpacity
+                style={[
+                  styles.videoControlBtn,
+                  isVideoMuted && styles.videoControlBtnAlert,
+                ]}
+                onPress={onToggleVideoMute}
+                activeOpacity={0.75}
+                accessibilityLabel="Toggle Camera"
+              >
+                <Ionicons
+                  name={isVideoMuted ? 'videocam-off' : 'videocam'}
+                  size={24}
+                  color={isVideoMuted ? '#EF4444' : '#FFFFFF'}
+                />
+              </TouchableOpacity>
+
+              {/* Toggle Microphone Mute */}
+              <TouchableOpacity
+                style={[
+                  styles.videoControlBtn,
+                  isMuted && styles.videoControlBtnAlert,
+                ]}
+                onPress={onToggleMute}
+                activeOpacity={0.75}
+                accessibilityLabel="Toggle Microphone"
+              >
+                <Ionicons
+                  name={isMuted ? 'mic-off' : 'mic'}
+                  size={24}
+                  color={isMuted ? '#EF4444' : '#FFFFFF'}
+                />
+              </TouchableOpacity>
+
+              {/* Toggle Speakerphone */}
+              <TouchableOpacity
+                style={[
+                  styles.videoControlBtn,
+                  isSpeakerOn && styles.videoControlBtnActive,
+                ]}
+                onPress={onToggleSpeaker}
+                activeOpacity={0.75}
+                accessibilityLabel="Toggle Speaker"
+              >
+                <Ionicons
+                  name={isSpeakerOn ? 'volume-high' : 'volume-medium'}
+                  size={24}
+                  color="#FFFFFF"
+                />
+              </TouchableOpacity>
+
+              {/* End Call */}
+              <TouchableOpacity
+                style={styles.videoHangupBtn}
+                onPress={onEndCall}
+                activeOpacity={0.8}
+                accessibilityLabel="End Video Call"
+              >
+                <Ionicons
+                  name="call"
+                  size={28}
+                  color="#FFFFFF"
+                  style={{ transform: [{ rotate: '135deg' }] }}
+                />
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
+    );
+  }
+
+  // 2. OUTGOING VIDEO CALL (CALLING / RINGING PREVIEW)
+  if (isVideo && isCalling) {
+    return (
+      <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+        <StatusBar barStyle="light-content" backgroundColor="#0B1120" />
+        <View style={styles.videoContainer}>
+          {/* Local Camera Preview in background */}
+          {!isVideoMuted && (
+            <AgoraVideoView
+              uid={0}
+              renderMode={1}
+              style={styles.fullScreenVideo}
+            />
+          )}
+
+          <SafeAreaView
+            style={[
+              styles.modalOverlay,
+              { backgroundColor: isVideoMuted ? 'rgba(11, 17, 32, 0.96)' : 'rgba(11, 17, 32, 0.65)' },
+            ]}
+          >
+            {/* Top Status */}
+            <View style={styles.topSection}>
+              <View style={styles.callTypeBadge}>
+                <Ionicons name="videocam" size={14} color="#3B82F6" />
+                <Text style={styles.callTypeBadgeText}>Video Call</Text>
+              </View>
+              <Text style={styles.statusText}>Ringing...</Text>
+            </View>
+
+            {/* Center: Recipient details */}
+            <View style={styles.centerSection}>
+              <View style={styles.avatarPulseRing}>
+                <View style={styles.avatarInnerRing}>
+                  <View style={styles.avatarPlaceholder}>
+                    <Text style={styles.avatarInitials}>{initials}</Text>
+                  </View>
+                </View>
+              </View>
+              <Text style={styles.callerName} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={styles.callerId}>{displaySubtitle}</Text>
+            </View>
+
+            {/* Bottom Controls: Flip Camera & Cancel */}
+            <View style={styles.controlsSection}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 24, marginBottom: 16 }}>
+                <TouchableOpacity
+                  style={styles.controlBtn}
+                  onPress={onSwitchCamera}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Switch Camera"
+                >
+                  <Ionicons name="camera-reverse" size={24} color="#FFFFFF" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.controlBtn, isVideoMuted && styles.videoControlBtnAlert]}
+                  onPress={onToggleVideoMute}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Toggle Camera"
+                >
+                  <Ionicons name={isVideoMuted ? 'videocam-off' : 'videocam'} size={24} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={styles.hangupBtn}
+                onPress={onEndCall}
+                activeOpacity={0.8}
+                accessibilityLabel="Cancel Call"
+              >
+                <Ionicons
+                  name="call"
+                  size={32}
+                  color="#FFFFFF"
+                  style={{ transform: [{ rotate: '135deg' }] }}
+                />
+              </TouchableOpacity>
+              <Text style={styles.actionLabel}>Cancel</Text>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
+    );
+  }
+
+  // 3. VOICE CALL OR INCOMING CALL VIEW
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
       <StatusBar barStyle="light-content" backgroundColor="#0B1120" />
       <SafeAreaView style={styles.modalOverlay}>
-        {/* Top Section: Status & Duration */}
+        {/* Top Section: Call Type Badge & Status */}
         <View style={styles.topSection}>
+          <View style={styles.callTypeBadge}>
+            <Ionicons
+              name={isVideo ? 'videocam' : 'call'}
+              size={14}
+              color="#3B82F6"
+            />
+            <Text style={styles.callTypeBadgeText}>
+              {isVideo ? 'Video Call' : 'Voice Call'}
+            </Text>
+          </View>
+
           <Text
             style={[
               styles.statusText,
@@ -76,7 +336,9 @@ export const CallModal: React.FC<CallModalProps> = ({
             ]}
           >
             {isIncoming
-              ? 'Incoming Voice Call'
+              ? isVideo
+                ? 'Incoming Video Call'
+                : 'Incoming Voice Call'
               : isCalling
               ? 'Ringing...'
               : 'Call in Progress'}
@@ -115,7 +377,12 @@ export const CallModal: React.FC<CallModalProps> = ({
                   activeOpacity={0.8}
                   accessibilityLabel="Decline Call"
                 >
-                  <Ionicons name="call" size={32} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
+                  <Ionicons
+                    name="call"
+                    size={32}
+                    color="#FFFFFF"
+                    style={{ transform: [{ rotate: '135deg' }] }}
+                  />
                 </TouchableOpacity>
                 <Text style={styles.actionLabel}>Decline</Text>
               </View>
@@ -127,13 +394,17 @@ export const CallModal: React.FC<CallModalProps> = ({
                   activeOpacity={0.8}
                   accessibilityLabel="Accept Call"
                 >
-                  <Ionicons name="call" size={32} color="#FFFFFF" />
+                  <Ionicons
+                    name={isVideo ? 'videocam' : 'call'}
+                    size={32}
+                    color="#FFFFFF"
+                  />
                 </TouchableOpacity>
                 <Text style={styles.actionLabel}>Accept</Text>
               </View>
             </View>
           ) : (
-            /* Active Call / Calling Controls */
+            /* Active Voice Call Controls */
             <>
               {isConnected && (
                 <View style={styles.inCallControls}>
@@ -182,7 +453,12 @@ export const CallModal: React.FC<CallModalProps> = ({
                 activeOpacity={0.8}
                 accessibilityLabel="End Call"
               >
-                <Ionicons name="call" size={32} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
+                <Ionicons
+                  name="call"
+                  size={32}
+                  color="#FFFFFF"
+                  style={{ transform: [{ rotate: '135deg' }] }}
+                />
               </TouchableOpacity>
               <Text style={styles.actionLabel}>
                 {isCalling ? 'Cancel' : 'End Call'}

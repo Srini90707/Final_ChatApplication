@@ -9,35 +9,45 @@ interface CallContextType {
   callDuration: number;
   isMuted: boolean;
   isSpeakerOn: boolean;
-  startCall: (receiverId: string, receiverName?: string) => Promise<void>;
+  isVideoMuted: boolean;
+  isFrontCamera: boolean;
+  remoteUid: number | null;
+  startCall: (receiverId: string, receiverName?: string, callType?: 'VOICE' | 'VIDEO') => Promise<void>;
   acceptCall: () => Promise<void>;
   rejectCall: () => void;
   endCall: () => void;
   toggleMute: () => void;
   toggleSpeaker: () => void;
+  switchCamera: () => void;
+  toggleVideoMute: () => void;
 }
 
 const CallContext = createContext<CallContextType | undefined>(undefined);
 
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const voiceCall = useVoiceCall();
+  const call = useVoiceCall();
 
   return (
-    <CallContext.Provider value={voiceCall}>
+    <CallContext.Provider value={call}>
       {children}
       {/* Global Call UI Overlay (Accessible across all screens) */}
       <CallModal
-        visible={voiceCall.callState !== 'IDLE'}
-        callState={voiceCall.callState}
-        activeCall={voiceCall.activeCall}
-        callDuration={voiceCall.callDuration}
-        isMuted={voiceCall.isMuted}
-        isSpeakerOn={voiceCall.isSpeakerOn}
-        onAccept={voiceCall.acceptCall}
-        onReject={voiceCall.rejectCall}
-        onEndCall={voiceCall.endCall}
-        onToggleMute={voiceCall.toggleMute}
-        onToggleSpeaker={voiceCall.toggleSpeaker}
+        visible={call.callState !== 'IDLE'}
+        callState={call.callState}
+        activeCall={call.activeCall}
+        callDuration={call.callDuration}
+        isMuted={call.isMuted}
+        isSpeakerOn={call.isSpeakerOn}
+        isVideoMuted={call.isVideoMuted}
+        isFrontCamera={call.isFrontCamera}
+        remoteUid={call.remoteUid}
+        onAccept={call.acceptCall}
+        onReject={call.rejectCall}
+        onEndCall={call.endCall}
+        onToggleMute={call.toggleMute}
+        onToggleSpeaker={call.toggleSpeaker}
+        onSwitchCamera={call.switchCamera}
+        onToggleVideoMute={call.toggleVideoMute}
       />
     </CallContext.Provider>
   );

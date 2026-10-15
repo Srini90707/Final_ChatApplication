@@ -113,7 +113,22 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({ user, onClearChat }) => 
         style={styles.callButton}
         onPress={() => {
           if (user?.id) {
-            startCall(user.id, user.name);
+            startCall(user.id, user.name, 'VIDEO');
+          }
+        }}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        activeOpacity={0.7}
+        accessibilityLabel="Video Call"
+        accessibilityRole="button"
+      >
+        <Ionicons name="videocam" size={22} color="#2675E8" />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.callButton}
+        onPress={() => {
+          if (user?.id) {
+            startCall(user.id, user.name, 'VOICE');
           }
         }}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
