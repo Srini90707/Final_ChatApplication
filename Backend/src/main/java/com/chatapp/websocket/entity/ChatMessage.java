@@ -3,11 +3,14 @@ package com.chatapp.websocket.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "chat_messages")
+@Table(name = "chat_messages", indexes = {
+    @Index(name = "idx_chat_messages_group", columnList = "group_id")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -22,8 +25,11 @@ public class ChatMessage {
     @Column(name = "sender_id", nullable = false, length = 20)
     private String senderId;
 
-    @Column(name = "receiver_id", nullable = false, length = 20)
+    @Column(name = "receiver_id", length = 20)
     private String receiverId;
+
+    @Column(name = "group_id", length = 36)
+    private String groupId;
 
     @Column(name = "content", nullable = false, columnDefinition = "TEXT")
     private String content;
@@ -47,4 +53,20 @@ public class ChatMessage {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @Column(name = "is_edited")
+    @Builder.Default
+    private Boolean isEdited = false;
+
+    @Column(name = "is_deleted")
+    @Builder.Default
+    private Boolean isDeleted = false;
+
+    @Column(name = "deleted_by_users", columnDefinition = "TEXT")
+    @Builder.Default
+    private String deletedByUsers = "";
 }

@@ -4,7 +4,6 @@ import {
   Platform,
   ScrollView,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -70,17 +69,17 @@ export const RegisterScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.formContainer}>
+          <View style={styles.contentContainer}>
             <AuthHeader
               showLogo
-              title="Welcome to Chat 👋"
+              title="Welcome to Chat"
               subtitle="Enter your mobile number to get started"
               onLogoLongPress={() => setShowServerConfig(true)}
             />
@@ -91,38 +90,31 @@ export const RegisterScreen: React.FC = () => {
               onAction={isConnectivityError ? () => setShowServerConfig(true) : undefined}
             />
 
-            <PhoneInput
-              value={mobileNumber}
-              onChangeText={(val) => {
-                setMobileNumber(val);
-                if (error) setError(null);
-              }}
-              label="Mobile Number"
-              placeholder="Enter mobile number"
-              disabled={loading}
-            />
+            <View style={styles.inputWrapper}>
+              <PhoneInput
+                value={mobileNumber}
+                onChangeText={(val) => {
+                  setMobileNumber(val);
+                  if (error) setError(null);
+                }}
+                label="Mobile Number"
+                placeholder="Enter mobile number"
+                disabled={loading}
+              />
+            </View>
 
-            <AuthButton
-              title="Continue"
-              onPress={handleContinue}
-              loading={loading}
-              disabled={!isFormValid}
-            />
+            <View style={styles.buttonWrapper}>
+              <AuthButton
+                title="Continue"
+                onPress={handleContinue}
+                loading={loading}
+                disabled={!isFormValid}
+              />
+            </View>
 
             <Text style={styles.securityNote}>
               We will send you a 6-digit verification code to confirm your phone number.
             </Text>
-          </View>
-
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Already have an account?</Text>
-            <TouchableOpacity
-              onPress={() => router.replace('/(auth)/login')}
-              disabled={loading}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={styles.footerLink}>Sign In</Text>
-            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

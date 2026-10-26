@@ -1,19 +1,18 @@
 import { storageService } from '@/services/storage/storageService';
 import { logger } from '@/utils/logger';
 
-// Local development configuration (commented out)
-// export const DEFAULT_BACKEND_HOST = '192.168.88.3';
-// export const DEFAULT_BACKEND_PORT = 8085;
-// export const DEFAULT_BASE_URL =
-//   process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
+export const DEFAULT_BACKEND_HOST = '192.168.1.15';
+export const DEFAULT_BACKEND_PORT = 8085;
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
+export const WS_URL = process.env.EXPO_PUBLIC_WS_URL || `ws://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}/ws`;
 
-// Production Cloud URL
-export const API_BASE = "https://srinichat.duckdns.org";
-export const WS_URL   = "wss://srinichat.duckdns.org/ws";
+// Production Cloud URL (commented out)
+// export const API_BASE = "https://srinichat.duckdns.org";
+// export const WS_URL   = "wss://srinichat.duckdns.org/ws";
+// export const DEFAULT_BACKEND_HOST = 'srinichat.duckdns.org';
+// export const DEFAULT_BACKEND_PORT = 443;
 
-export const DEFAULT_BACKEND_HOST = 'srinichat.duckdns.org';
-export const DEFAULT_BACKEND_PORT = 443;
-export const DEFAULT_BASE_URL = process.env.EXPO_PUBLIC_API_URL || API_BASE;
+export const DEFAULT_BASE_URL = API_BASE;
 export const SERVER_STORAGE_KEY = 'chat_app_server_url';
 export const EXPO_METRO_PORT = 8081;
 
@@ -47,17 +46,23 @@ class ServerConfigService {
 
     try {
       const storedUrl = await storageService.getServerUrl();
-      if (storedUrl) {
+      if (
+        storedUrl &&
+        !storedUrl.includes('duckdns.org') &&
+        !storedUrl.includes('192.168.88.') &&
+        !storedUrl.includes('192.168.1.16') &&
+        !storedUrl.includes('192.168.88.11')
+      ) {
         const validation = this.validateUrl(storedUrl);
         if (validation.isValid && validation.normalizedUrl) {
           this.activeBaseUrl = validation.normalizedUrl;
           logger.info(`Restored custom server URL: ${this.activeBaseUrl}`);
         } else {
-          // Stored URL was corrupted/invalid, clear it
           await storageService.clearServerUrl();
           this.activeBaseUrl = DEFAULT_BASE_URL;
         }
       } else {
+        await storageService.clearServerUrl();
         this.activeBaseUrl = DEFAULT_BASE_URL;
       }
     } catch (err) {

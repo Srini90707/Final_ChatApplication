@@ -9,7 +9,7 @@ const normalizePhone = (val?: string) => (val || '').replace(/\D/g, '').slice(-1
 
 const isChatMatch = (
   sender: string,
-  receiver: string,
+  receiver: string | undefined,
   partnerId: string,
   currentId?: string
 ) => {
@@ -29,6 +29,25 @@ const isChatMatch = (
   );
 };
 
+const dedupeMessages = (list: Message[]): Message[] => {
+  const result: Message[] = [];
+  const seenIds = new Set<string>();
+  const seenClientIds = new Set<string>();
+
+  for (const m of list) {
+    if (m.clientMessageId && seenClientIds.has(m.clientMessageId)) {
+      continue;
+    }
+    if (m.id && seenIds.has(m.id)) {
+      continue;
+    }
+    if (m.clientMessageId) seenClientIds.add(m.clientMessageId);
+    if (m.id) seenIds.add(m.id);
+    result.push(m);
+  }
+  return result;
+};
+
 export function useMessages(userId: string, currentUserId: string = 'user-me') {
   const [partner, setPartner] = useState<User | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -46,7 +65,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       ]);
 
       setPartner(fetchedUser);
-      setMessages(fetchedMessages || []);
+      setMessages(dedupeMessages(fetchedMessages || []));
       setError(null);
 
       await chatService.markMessagesAsRead(userId);
@@ -65,7 +84,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       .then(([fetchedUser, fetchedMessages]) => {
         if (isMounted) {
           setPartner(fetchedUser);
-          setMessages(fetchedMessages || []);
+          setMessages(dedupeMessages(fetchedMessages || []));
           setError(null);
           setLoading(false);
         }
@@ -87,10 +106,18 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     const altRoomId = getFullChatRoomId(userId, currentUserId);
 
     // 1a. Listen to Room topic (/topic/chat.{roomId} and /topic/chat.{altRoomId})
-    const unsubRoom = chatService.subscribeToRoom(roomId, (msg) => {
+    const handleIncoming = (msg: Message) => {
       if (!isMounted) return;
+      if (msg.deleteType === 'FOR_ME' || msg.status === 'deleted_for_me') {
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        return;
+      }
       setMessages((prev) => {
-        const idx = prev.findIndex((m) => m.id === msg.id);
+        const idx = prev.findIndex(
+          (m) =>
+            m.id === msg.id ||
+            (Boolean(m.clientMessageId) && Boolean(msg.clientMessageId) && m.clientMessageId === msg.clientMessageId)
+        );
         if (idx !== -1) {
           const copy = [...prev];
           copy[idx] = msg;
@@ -102,26 +129,17 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       if (normalizePhone(msg.senderId) === normalizePhone(userId)) {
         chatService.markMessagesAsRead(userId);
       }
+    };
+
+    // 1a. Listen to Room topic (/topic/chat.{roomId})
+    const unsubRoom = chatService.subscribeToRoom(roomId, (msg) => {
+      handleIncoming(msg);
     }, altRoomId);
 
     // 1b. Listen to User queue (/user/queue/messages)
     const unsubMsg = chatService.subscribeToMessages((msg) => {
-      if (!isMounted) return;
-
       if (isChatMatch(msg.senderId, msg.receiverId, userId, currentUserId)) {
-        setMessages((prev) => {
-          const idx = prev.findIndex((m) => m.id === msg.id);
-          if (idx !== -1) {
-            const copy = [...prev];
-            copy[idx] = msg;
-            return copy;
-          }
-          return [...prev, msg];
-        });
-
-        if (normalizePhone(msg.senderId) === normalizePhone(userId)) {
-          chatService.markMessagesAsRead(userId);
-        }
+        handleIncoming(msg);
       }
     });
 
@@ -130,22 +148,23 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       if (!isMounted) return;
       try {
         const fresh = await chatService.getMessages(userId);
-        if (!isMounted || !Array.isArray(fresh) || fresh.length === 0) return;
+        if (!isMounted || !Array.isArray(fresh)) return;
 
         setMessages((prev) => {
           const prevIds = new Set(prev.map((m) => m.id));
-          const hasNew = fresh.some((m) => !prevIds.has(m.id));
+          const freshIds = new Set(fresh.map((m) => m.id));
 
-          if (!hasNew && prev.length === fresh.length) {
+          // If no change and same length, avoid re-render
+          if (prev.length === fresh.length && fresh.every((m) => prevIds.has(m.id))) {
             return prev;
           }
 
-          // Merge without losing optimistic local bubbles
-          const map = new Map<string, Message>();
-          prev.forEach((m) => map.set(m.id, m));
-          fresh.forEach((m) => map.set(m.id, m));
+          // Keep all fresh server messages + any optimistic in-flight sending/failed messages
+          const inFlight = prev.filter(
+            (m) => (m.status === 'sending' || m.status === 'failed') && !freshIds.has(m.id)
+          );
 
-          return Array.from(map.values()).sort(
+          return [...fresh, ...inFlight].sort(
             (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
           );
         });
@@ -305,12 +324,135 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     async (failedMessage: Message) => {
       if (!userId) return;
       try {
-        await chatService.retrySendMessage(failedMessage);
-      } catch {
-        // Status remains failed
+        setMessages((prev) =>
+          prev.map((m) => (m.id === failedMessage.id ? { ...m, status: 'sending' } : m))
+        );
+
+        let finalUrl = failedMessage.attachmentUrl;
+        let finalName = failedMessage.attachmentName;
+        let finalSize = failedMessage.attachmentSize;
+        let finalType = failedMessage.messageType;
+
+        // If it's a media message whose upload failed previously
+        if (
+          failedMessage.attachmentUrl &&
+          (failedMessage.attachmentUrl.startsWith('file:') ||
+            failedMessage.attachmentUrl.startsWith('content:') ||
+            failedMessage.attachmentUrl.startsWith('ph:'))
+        ) {
+          const uploaded = await mediaService.uploadFile(
+            failedMessage.attachmentUrl,
+            failedMessage.attachmentName || `photo_${Date.now()}.jpg`
+          );
+          finalUrl = uploaded.fileUrl;
+          finalName = uploaded.fileName;
+          finalSize = uploaded.fileSize;
+          finalType = uploaded.messageType || finalType;
+        }
+
+        const sent = await chatService.retrySendMessage({
+          ...failedMessage,
+          attachmentUrl: finalUrl,
+          attachmentName: finalName,
+          attachmentSize: finalSize,
+          messageType: finalType,
+        });
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === failedMessage.id
+              ? {
+                  ...m,
+                  id: sent.id || m.id,
+                  status: 'sent',
+                  timestamp: sent.timestamp || m.timestamp,
+                  attachmentUrl: sent.attachmentUrl || finalUrl,
+                  messageType: sent.messageType || finalType,
+                }
+              : m
+          )
+        );
+      } catch (err) {
+        console.error('Failed to retry message:', err);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === failedMessage.id ? { ...m, status: 'failed' } : m))
+        );
       }
     },
     [userId]
+  );
+
+  const editMessage = useCallback(
+    async (messageId: string, newText: string) => {
+      const trimmed = newText.trim();
+      if (!messageId || !trimmed) return;
+
+      const previousMessages = [...messages];
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? { ...m, text: trimmed, isEdited: true, updatedAt: new Date().toISOString() }
+            : m
+        )
+      );
+
+      try {
+        const updated = await chatService.editMessage(messageId, trimmed, userId, false);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, ...updated, text: trimmed, isEdited: true } : m
+          )
+        );
+      } catch (err) {
+        setMessages(previousMessages);
+        throw err;
+      }
+    },
+    [messages]
+  );
+
+  const deleteMessage = useCallback(
+    async (messageId: string, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
+      if (!messageId) return;
+
+      const previousMessages = [...messages];
+      if (deleteType === 'FOR_ME') {
+        // "Delete for Me": optimistic removal
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      } else {
+        // "Delete for Everyone": optimistic tombstone update
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  text: 'This message was deleted',
+                  isDeleted: true,
+                  attachmentUrl: undefined,
+                  attachmentName: undefined,
+                  attachmentSize: undefined,
+                  updatedAt: new Date().toISOString(),
+                }
+              : m
+          )
+        );
+      }
+
+      try {
+        const deleted = await chatService.deleteMessage(messageId, deleteType);
+        if (deleteType === 'FOR_ME') {
+          setMessages((prev) => prev.filter((m) => m.id !== messageId));
+        } else {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === messageId ? { ...m, ...deleted, isDeleted: true } : m))
+          );
+        }
+      } catch (err) {
+        setMessages(previousMessages);
+        throw err;
+      }
+    },
+    [messages]
   );
 
   const clearConversation = useCallback(async () => {
@@ -327,6 +469,8 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     isPartnerTyping,
     sendMessage,
     sendMediaMessage,
+    editMessage,
+    deleteMessage,
     retryMessage,
     clearConversation,
     refreshMessages: loadData,

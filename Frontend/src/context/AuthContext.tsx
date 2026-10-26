@@ -12,6 +12,7 @@ import { serverConfigService } from '@/services/config/serverConfigService';
 import { notificationService } from '@/services/notification/notificationService';
 import { storageService } from '@/services/storage/storageService';
 import { websocketService } from '@/services/websocket/websocketService';
+import { cryptoService } from '@/services/crypto/cryptoService';
 import { AuthState } from '@/types/auth';
 import { User } from '@/types/user';
 
@@ -39,6 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (session && session.token && session.user) {
         websocketService.connect(session.user.id);
         notificationService.registerForPushNotificationsAsync(session.user.mobileNumber || session.user.id);
+        cryptoService.initKeys(session.user.mobileNumber || session.user.id).catch(console.warn);
         setAuthState({
           isAuthenticated: true,
           isLoading: false,
@@ -81,6 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (session && session.token && session.user) {
           websocketService.connect(session.user.id);
           notificationService.getOrFetchToken(session.user.mobileNumber || session.user.id);
+          cryptoService.initKeys(session.user.mobileNumber || session.user.id).catch(console.warn);
           setAuthState({
             isAuthenticated: true,
             isLoading: false,
@@ -115,6 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
     await notificationService.getOrFetchToken(user.mobileNumber || user.id);
+    cryptoService.initKeys(user.mobileNumber || user.id).catch(console.warn);
     setAuthState({
       isAuthenticated: true,
       isLoading: false,
@@ -126,6 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
     await notificationService.getOrFetchToken(user.mobileNumber || user.id);
+    cryptoService.initKeys(user.mobileNumber || user.id).catch(console.warn);
     setAuthState({
       isAuthenticated: true,
       isLoading: false,

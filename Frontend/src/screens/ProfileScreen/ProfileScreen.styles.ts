@@ -3,11 +3,13 @@ import { theme as defaultTheme, Theme } from '@/theme';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-export const createStyles = (theme: Theme) =>
-  StyleSheet.create({
+export const createStyles = (theme: Theme) => {
+  const isDark = theme.isDark;
+
+  return StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: '#F8FAFC',
+      backgroundColor: isDark ? '#0B1120' : '#F8FAFC',
     },
     scrollContent: {
       paddingBottom: 40,
@@ -15,7 +17,7 @@ export const createStyles = (theme: Theme) =>
 
     /* Top Curved Blue Header */
     headerContainer: {
-      backgroundColor: '#1E7BF6',
+      backgroundColor: isDark ? '#0F2547' : '#1E7BF6',
       paddingBottom: 55,
       position: 'relative',
       overflow: 'hidden',
@@ -26,7 +28,7 @@ export const createStyles = (theme: Theme) =>
       width: SCREEN_WIDTH * 1.5,
       height: 320,
       borderRadius: SCREEN_WIDTH * 0.75,
-      backgroundColor: '#2589FF',
+      backgroundColor: isDark ? '#163566' : '#2589FF',
       top: -110,
       left: -SCREEN_WIDTH * 0.25,
       opacity: 0.85,
@@ -36,7 +38,7 @@ export const createStyles = (theme: Theme) =>
       width: SCREEN_WIDTH * 1.2,
       height: 240,
       borderRadius: SCREEN_WIDTH * 0.6,
-      backgroundColor: '#166FE5',
+      backgroundColor: isDark ? '#0C1E38' : '#166FE5',
       top: -50,
       right: -SCREEN_WIDTH * 0.3,
       opacity: 0.6,
@@ -47,7 +49,7 @@ export const createStyles = (theme: Theme) =>
       left: -SCREEN_WIDTH * 0.15,
       width: SCREEN_WIDTH * 1.3,
       height: 80,
-      backgroundColor: '#F8FAFC',
+      backgroundColor: isDark ? '#0B1120' : '#F8FAFC',
       borderTopLeftRadius: SCREEN_WIDTH * 0.65,
       borderTopRightRadius: SCREEN_WIDTH * 0.65,
     },
@@ -100,9 +102,9 @@ export const createStyles = (theme: Theme) =>
       width: 104,
       height: 104,
       borderRadius: 52,
-      backgroundColor: '#166FE5',
+      backgroundColor: isDark ? '#1E3A8A' : '#166FE5',
       borderWidth: 4,
-      borderColor: '#FFFFFF',
+      borderColor: isDark ? '#2563EB' : '#FFFFFF',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000',
@@ -130,9 +132,9 @@ export const createStyles = (theme: Theme) =>
       width: 34,
       height: 34,
       borderRadius: 17,
-      backgroundColor: '#0EA5E9',
+      backgroundColor: isDark ? '#0284C7' : '#0EA5E9',
       borderWidth: 3,
-      borderColor: '#FFFFFF',
+      borderColor: isDark ? '#0B1120' : '#FFFFFF',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000',
@@ -150,7 +152,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 17,
       backgroundColor: '#0284C7',
       borderWidth: 3,
-      borderColor: '#FFFFFF',
+      borderColor: isDark ? '#0B1120' : '#FFFFFF',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000',
@@ -176,7 +178,7 @@ export const createStyles = (theme: Theme) =>
       paddingVertical: 14,
       paddingHorizontal: 16,
       borderRadius: 14,
-      backgroundColor: '#F8FAFC',
+      backgroundColor: isDark ? '#192646' : '#F8FAFC',
       marginBottom: 10,
     },
     photoOptionIcon: {
@@ -185,7 +187,7 @@ export const createStyles = (theme: Theme) =>
     photoOptionText: {
       fontSize: 16,
       fontWeight: '600',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
     },
     photoOptionDestructiveText: {
       color: '#EF4444',
@@ -200,31 +202,72 @@ export const createStyles = (theme: Theme) =>
     userName: {
       fontSize: 22,
       fontWeight: '800',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
       letterSpacing: -0.3,
       textAlign: 'center',
     },
     userPhone: {
       fontSize: 14,
       fontWeight: '500',
-      color: '#64748B',
+      color: isDark ? '#94A3B8' : '#64748B',
       marginTop: 3,
       textAlign: 'center',
     },
 
+    /* Quick Action: New Group Card */
+    newGroupCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
+      borderRadius: 20,
+      marginHorizontal: 16,
+      marginTop: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderWidth: 1,
+      borderColor: isDark ? '#1E2D4A' : '#EFF6FF',
+      shadowColor: '#2563EB',
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: isDark ? 0.25 : 0.08,
+      shadowRadius: 10,
+      elevation: 3,
+    },
+    newGroupIconContainer: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: isDark ? '#1E2D4A' : '#EFF6FF',
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginRight: 14,
+    },
+    newGroupContent: {
+      flex: 1,
+    },
+    newGroupTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+    },
+    newGroupSubtitle: {
+      fontSize: 13,
+      color: isDark ? '#94A3B8' : '#64748B',
+      marginTop: 2,
+    },
+
     /* Unified Preferences Card */
     card: {
-      backgroundColor: '#FFFFFF',
+      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
       borderRadius: 24,
       marginHorizontal: 16,
       marginTop: 18,
       paddingHorizontal: 16,
       paddingVertical: 6,
       borderWidth: 1,
-      borderColor: '#F1F5F9',
-      shadowColor: '#0F172A',
+      borderColor: isDark ? '#1E2D4A' : '#F1F5F9',
+      shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.05,
+      shadowOpacity: isDark ? 0.35 : 0.05,
       shadowRadius: 14,
       elevation: 3,
     },
@@ -233,7 +276,7 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       paddingVertical: 14,
       borderBottomWidth: 1,
-      borderBottomColor: '#F8FAFC',
+      borderBottomColor: isDark ? '#1E2D4A' : '#F8FAFC',
     },
     menuItemLast: {
       borderBottomWidth: 0,
@@ -242,7 +285,7 @@ export const createStyles = (theme: Theme) =>
       width: 44,
       height: 44,
       borderRadius: 22,
-      backgroundColor: '#E0F2FE',
+      backgroundColor: isDark ? '#192646' : '#E0F2FE',
       alignItems: 'center',
       justifyContent: 'center',
       marginRight: 14,
@@ -253,11 +296,11 @@ export const createStyles = (theme: Theme) =>
     menuTitle: {
       fontSize: 15,
       fontWeight: '700',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
     },
     menuSubtitle: {
       fontSize: 13,
-      color: '#64748B',
+      color: isDark ? '#94A3B8' : '#64748B',
       marginTop: 2,
     },
     menuTrailing: {
@@ -268,28 +311,28 @@ export const createStyles = (theme: Theme) =>
     appearanceBadgeContainer: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: '#F0F9FF',
+      backgroundColor: isDark ? '#192646' : '#F0F9FF',
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: '#BAE6FD',
+      borderColor: isDark ? '#2563EB' : '#BAE6FD',
       marginRight: 2,
     },
     appearanceBadge: {
       fontSize: 13,
       fontWeight: '700',
-      color: '#0284C7',
+      color: isDark ? '#38BDF8' : '#0284C7',
     },
 
     /* Log Out Card */
     logoutCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: '#FFF5F5',
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FFF5F5',
       borderRadius: 20,
       borderWidth: 1,
-      borderColor: '#FEE2E2',
+      borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FEE2E2',
       marginHorizontal: 16,
       marginTop: 16,
       paddingVertical: 14,
@@ -299,7 +342,7 @@ export const createStyles = (theme: Theme) =>
       width: 42,
       height: 42,
       borderRadius: 12,
-      backgroundColor: '#FEE2E2',
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.22)' : '#FEE2E2',
       alignItems: 'center',
       justifyContent: 'center',
       marginRight: 14,
@@ -323,7 +366,7 @@ export const createStyles = (theme: Theme) =>
     footerText: {
       fontSize: 12,
       fontWeight: '500',
-      color: '#64748B',
+      color: isDark ? '#64748B' : '#64748B',
     },
     // Subtle background decorative circles at bottom
     bottomDecorLeft: {
@@ -333,7 +376,7 @@ export const createStyles = (theme: Theme) =>
       width: 140,
       height: 140,
       borderRadius: 70,
-      backgroundColor: 'rgba(2, 132, 199, 0.05)',
+      backgroundColor: isDark ? 'rgba(37, 99, 235, 0.04)' : 'rgba(2, 132, 199, 0.05)',
     },
     bottomDecorRight: {
       position: 'absolute',
@@ -342,13 +385,13 @@ export const createStyles = (theme: Theme) =>
       width: 160,
       height: 160,
       borderRadius: 80,
-      backgroundColor: 'rgba(2, 132, 199, 0.05)',
+      backgroundColor: isDark ? 'rgba(37, 99, 235, 0.04)' : 'rgba(2, 132, 199, 0.05)',
     },
 
     /* Theme Modal Styles */
     modalOverlay: {
       flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
+      backgroundColor: 'rgba(0, 0, 0, 0.65)',
       justifyContent: 'center',
       alignItems: 'center',
       paddingHorizontal: 20,
@@ -356,14 +399,14 @@ export const createStyles = (theme: Theme) =>
     modalContainer: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: '#FFFFFF',
+      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
       borderRadius: 24,
       padding: 24,
       borderWidth: 1,
-      borderColor: '#E2E8F0',
+      borderColor: isDark ? '#1E2D4A' : '#E2E8F0',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.25,
+      shadowOpacity: 0.35,
       shadowRadius: 20,
       elevation: 8,
     },
@@ -373,11 +416,11 @@ export const createStyles = (theme: Theme) =>
     modalTitle: {
       fontSize: 20,
       fontWeight: '800',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
     },
     modalSubtitle: {
       fontSize: 13,
-      color: '#64748B',
+      color: isDark ? '#94A3B8' : '#64748B',
       marginTop: 4,
     },
     themeOptionList: {
@@ -390,12 +433,12 @@ export const createStyles = (theme: Theme) =>
       padding: 14,
       borderRadius: 14,
       borderWidth: 1.5,
-      borderColor: '#E2E8F0',
-      backgroundColor: '#F8FAFC',
+      borderColor: isDark ? '#1E2D4A' : '#E2E8F0',
+      backgroundColor: isDark ? '#192646' : '#F8FAFC',
     },
     themeOptionSelected: {
-      borderColor: '#0284C7',
-      backgroundColor: '#F0F9FF',
+      borderColor: '#2563EB',
+      backgroundColor: isDark ? '#1E293B' : '#F0F9FF',
     },
     themeOptionEmoji: {
       fontSize: 24,
@@ -407,11 +450,11 @@ export const createStyles = (theme: Theme) =>
     themeOptionLabel: {
       fontSize: 15,
       fontWeight: '700',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
     },
     themeOptionDesc: {
       fontSize: 12,
-      color: '#64748B',
+      color: isDark ? '#94A3B8' : '#64748B',
       marginTop: 2,
     },
     radioCircle: {
@@ -419,7 +462,7 @@ export const createStyles = (theme: Theme) =>
       height: 22,
       borderRadius: 11,
       borderWidth: 2,
-      borderColor: '#CBD5E1',
+      borderColor: isDark ? '#475569' : '#CBD5E1',
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -432,14 +475,14 @@ export const createStyles = (theme: Theme) =>
     editModalContainer: {
       width: '100%',
       maxWidth: 380,
-      backgroundColor: '#FFFFFF',
+      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
       borderRadius: 24,
       padding: 24,
       borderWidth: 1,
-      borderColor: '#E2E8F0',
-      shadowColor: '#0F172A',
+      borderColor: isDark ? '#1E2D4A' : '#E2E8F0',
+      shadowColor: '#000',
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.2,
+      shadowOpacity: 0.35,
       shadowRadius: 24,
       elevation: 10,
     },
@@ -447,7 +490,7 @@ export const createStyles = (theme: Theme) =>
       width: 52,
       height: 52,
       borderRadius: 26,
-      backgroundColor: '#E0F2FE',
+      backgroundColor: isDark ? '#192646' : '#E0F2FE',
       alignItems: 'center',
       justifyContent: 'center',
       alignSelf: 'center',
@@ -456,13 +499,13 @@ export const createStyles = (theme: Theme) =>
     editModalTitle: {
       fontSize: 20,
       fontWeight: '800',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
       textAlign: 'center',
       letterSpacing: -0.2,
     },
     editModalSubtitle: {
       fontSize: 13,
-      color: '#64748B',
+      color: isDark ? '#94A3B8' : '#64748B',
       textAlign: 'center',
       marginTop: 6,
       marginBottom: 18,
@@ -471,22 +514,22 @@ export const createStyles = (theme: Theme) =>
     editModalInputWrapper: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: '#F8FAFC',
+      backgroundColor: isDark ? '#192646' : '#F8FAFC',
       borderWidth: 1.5,
-      borderColor: '#E2E8F0',
+      borderColor: isDark ? '#1E2D4A' : '#E2E8F0',
       borderRadius: 14,
       paddingHorizontal: 14,
       height: 52,
     },
     editModalInputWrapperFocused: {
-      borderColor: '#0284C7',
-      backgroundColor: '#FFFFFF',
+      borderColor: '#2563EB',
+      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
     },
     editModalInput: {
       flex: 1,
       fontSize: 16,
       fontWeight: '600',
-      color: '#0F172A',
+      color: isDark ? '#F8FAFC' : '#0F172A',
       paddingVertical: 0,
     },
     editModalClearBtn: {
@@ -507,7 +550,7 @@ export const createStyles = (theme: Theme) =>
     },
     editModalCharCount: {
       fontSize: 11,
-      color: '#94A3B8',
+      color: isDark ? '#64748B' : '#94A3B8',
       fontWeight: '500',
       marginLeft: 'auto',
     },
@@ -520,14 +563,14 @@ export const createStyles = (theme: Theme) =>
       flex: 1,
       height: 48,
       borderRadius: 14,
-      backgroundColor: '#F1F5F9',
+      backgroundColor: isDark ? '#192646' : '#F1F5F9',
       alignItems: 'center',
       justifyContent: 'center',
     },
     editModalCancelText: {
       fontSize: 15,
       fontWeight: '700',
-      color: '#475569',
+      color: isDark ? '#CBD5E1' : '#475569',
     },
     editModalSaveBtn: {
       flex: 1,
@@ -550,6 +593,124 @@ export const createStyles = (theme: Theme) =>
       fontWeight: '700',
       color: '#FFFFFF',
     },
+
+    /* Blocked Contacts Modal */
+    blockedModalCard: {
+      width: '100%',
+      maxHeight: '80%',
+      borderRadius: 24,
+      padding: 20,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.25,
+      shadowRadius: 20,
+      elevation: 10,
+    },
+    blockedModalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingBottom: 16,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? '#1E293B' : '#F1F5F9',
+    },
+    blockedModalTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    blockedModalTitle: {
+      fontSize: 18,
+      fontWeight: '700',
+    },
+    blockedModalCloseBtn: {
+      padding: 4,
+    },
+    blockedModalLoading: {
+      paddingVertical: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    blockedModalEmpty: {
+      paddingVertical: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      paddingHorizontal: 20,
+    },
+    blockedModalEmptyTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    blockedModalEmptySubtitle: {
+      fontSize: 13,
+      textAlign: 'center',
+      lineHeight: 18,
+    },
+    blockedList: {
+      maxHeight: 340,
+      marginTop: 8,
+    },
+    blockedUserRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+    },
+    blockedUserLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      flex: 1,
+      marginRight: 10,
+    },
+    blockedUserAvatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+    },
+    blockedUserAvatarPlaceholder: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: isDark ? '#1E293B' : '#E2E8F0',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    blockedUserAvatarInitials: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: isDark ? '#94A3B8' : '#64748B',
+    },
+    blockedUserInfo: {
+      flex: 1,
+    },
+    blockedUserName: {
+      fontSize: 15,
+      fontWeight: '600',
+    },
+    blockedUserNumber: {
+      fontSize: 12,
+      marginTop: 2,
+    },
+    unblockActionBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: '#10B981',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    unblockActionBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: '#10B981',
+    },
   });
+};
 
 export const styles = createStyles(defaultTheme);

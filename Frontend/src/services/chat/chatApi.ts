@@ -1,9 +1,14 @@
-import { API_CONFIG, CHAT_ENDPOINTS, USER_ENDPOINTS } from '@/config/api';
+import { API_CONFIG, CHAT_ENDPOINTS, CONNECTION_ENDPOINTS, USER_ENDPOINTS } from '@/config/api';
 import { INITIAL_MESSAGES, INITIAL_USERS } from '@/data/mockChatData';
 import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
 import { BackendUserDto } from '@/types/auth';
 import { CreateChatResponse, Message, User } from '@/types/chat';
+
+import { connectionApi } from '@/services/connection/connectionApi';
+import { groupApi } from '@/services/group/groupApi';
+import { DiscoverUserDto } from '@/types/connection';
+import { cryptoService } from '@/services/crypto/cryptoService';
 
 /**
  * ChatApi handles REST transport for conversations, chat creation and message persistence.
@@ -19,30 +24,128 @@ class ChatApi {
     }
 
     const session = await storageService.getAuthSession();
-    const currentUserNumber = session?.user?.mobileNumber || session?.user?.id;
+    let currentUserNumber = session?.user?.mobileNumber || session?.user?.id;
+
+    if (!currentUserNumber || !/\d{5,}/.test(currentUserNumber)) {
+      if (session?.token) {
+        try {
+          const parts = session.token.split('.');
+          if (parts.length >= 2) {
+            const base64Url = parts[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const jsonPayload = decodeURIComponent(
+              atob(base64)
+                .split('')
+                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                .join('')
+            );
+            const decoded = JSON.parse(jsonPayload);
+            currentUserNumber = decoded.sub || decoded.number || currentUserNumber;
+          }
+        } catch {}
+      }
+    }
+
+    const isCurrentUser = (num?: string) => {
+      if (!num || !currentUserNumber) return false;
+      if (num === currentUserNumber) return true;
+      const clean1 = num.replace(/\D/g, '');
+      const clean2 = currentUserNumber.replace(/\D/g, '');
+      if (clean1 && clean2 && clean1 === clean2) return true;
+      if (clean1.length >= 10 && clean2.length >= 10 && clean1.slice(-10) === clean2.slice(-10)) return true;
+      return false;
+    };
+
+    const getPhoneKey = (num?: string) => {
+      if (!num) return '';
+      const digits = num.replace(/\D/g, '');
+      return digits.length >= 10 ? digits.slice(-10) : digits;
+    };
 
     try {
-      const rawUsers = await apiClient.get<BackendUserDto[]>(USER_ENDPOINTS.GET_ALL_USERS, {
-        params: currentUserNumber ? { excludeNumber: currentUserNumber } : undefined,
-      });
+      // Fetch accepted friends, discover list, and custom groups concurrently
+      const [friendsRes, discoverRes, groupsRes] = await Promise.allSettled([
+        apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.FRIENDS, {
+          params: currentUserNumber ? { userId: currentUserNumber } : undefined,
+        }),
+        connectionApi.getDiscoverUsers().catch(() => []),
+        groupApi.getUserGroups().catch(() => []),
+      ]);
 
-      if (!Array.isArray(rawUsers)) {
-        return [];
+      const userMap = new Map<string, User>();
+
+      // 1. Process accepted friends from /connection/friends
+      if (friendsRes.status === 'fulfilled' && Array.isArray(friendsRes.value)) {
+        friendsRes.value.forEach((u) => {
+          if (!u || !u.number || isCurrentUser(u.number)) return;
+          const key = getPhoneKey(u.number) || u.number;
+          userMap.set(key, {
+            id: u.number,
+            name: u.name,
+            mobileNumber: u.number,
+            profileImage: u.profileImage,
+            avatar: u.profileImage
+              ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+              : undefined,
+            isOnline: true,
+            unreadCount: 0,
+          });
+        });
       }
 
-      return rawUsers
-        .filter((u) => !currentUserNumber || u.number !== currentUserNumber)
-        .map((u) => ({
-          id: u.number,
-          name: u.name,
-          mobileNumber: u.number,
-          profileImage: u.profileImage,
-          avatar: u.profileImage
-            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
-            : undefined,
-          isOnline: true,
-          unreadCount: 0,
-        }));
+      // 2. Process all users marked as ACCEPTED from discover list
+      if (discoverRes.status === 'fulfilled' && Array.isArray(discoverRes.value)) {
+        discoverRes.value.forEach((u: DiscoverUserDto) => {
+          if (!u || !u.number || isCurrentUser(u.number)) return;
+          if (u.connectionStatus === 'ACCEPTED') {
+            const key = getPhoneKey(u.number) || u.number;
+            const existing = userMap.get(key);
+            if (!existing) {
+              userMap.set(key, {
+                id: u.number,
+                name: u.name,
+                mobileNumber: u.number,
+                profileImage: u.profileImage ?? undefined,
+                avatar: u.profileImage
+                  ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+                  : undefined,
+                isOnline: true,
+                unreadCount: 0,
+              });
+            } else if (!existing.profileImage && u.profileImage) {
+              existing.profileImage = u.profileImage;
+              existing.avatar = u.profileImage.startsWith('data:')
+                ? u.profileImage
+                : `data:image/jpeg;base64,${u.profileImage}`;
+            }
+          }
+        });
+      }
+
+      // 3. Process Custom Multi-User Groups
+      if (groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value)) {
+        groupsRes.value.forEach((g) => {
+          if (!g || !g.id) return;
+          userMap.set(`group-${g.id}`, {
+            id: `group-${g.id}`,
+            groupId: g.id,
+            isGroup: true,
+            name: g.name,
+            about: g.description || undefined,
+            profileImage: g.groupImage || undefined,
+            avatar: g.groupImage
+              ? (g.groupImage.startsWith('data:') ? g.groupImage : `data:image/jpeg;base64,${g.groupImage}`)
+              : undefined,
+            isOnline: true,
+            unreadCount: 0,
+            memberCount: g.memberCount,
+            lastMessage: g.lastMessage || undefined,
+            lastMessageTime: g.lastMessageTime || g.updatedAt || g.createdAt,
+          });
+        });
+      }
+
+      return Array.from(userMap.values());
     } catch {
       return [];
     }
@@ -57,21 +160,48 @@ class ChatApi {
 
     try {
       const u = await apiClient.get<BackendUserDto>(`${USER_ENDPOINTS.GET_USER_BY_ID}/${encodeURIComponent(userId)}`);
-      if (!u) return null;
-      return {
-        id: u.number,
-        name: u.name,
-        mobileNumber: u.number,
-        profileImage: u.profileImage,
-        avatar: u.profileImage
-          ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
-          : undefined,
-        isOnline: true,
-        unreadCount: 0,
-      };
-    } catch {
-      return null;
-    }
+      if (u) {
+        return {
+          id: u.number,
+          name: u.name,
+          mobileNumber: u.number,
+          profileImage: u.profileImage,
+          avatar: u.profileImage
+            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+            : undefined,
+          isOnline: true,
+          unreadCount: 0,
+        };
+      }
+    } catch {}
+
+    // Resilient fallback: lookup user by phone in discover list
+    try {
+      const discoverUsers = await connectionApi.getDiscoverUsers();
+      const targetDigits = userId.replace(/\D/g, '');
+      const matched = discoverUsers.find((du) => {
+        const d = du.number.replace(/\D/g, '');
+        return (
+          d === targetDigits ||
+          (d.length >= 10 && targetDigits.length >= 10 && d.slice(-10) === targetDigits.slice(-10))
+        );
+      });
+      if (matched) {
+        return {
+          id: matched.number,
+          name: matched.name,
+          mobileNumber: matched.number,
+          profileImage: matched.profileImage ?? undefined,
+          avatar: matched.profileImage
+            ? (matched.profileImage.startsWith('data:') ? matched.profileImage : `data:image/jpeg;base64,${matched.profileImage}`)
+            : undefined,
+          isOnline: true,
+          unreadCount: 0,
+        };
+      }
+    } catch {}
+
+    return null;
   }
 
   /**
@@ -168,33 +298,126 @@ class ChatApi {
       ? userId.trim()
       : (userId.trim().length >= 10 ? `+${userId.trim().replace(/^\+/, '')}` : userId.trim());
 
-    return apiClient.get<Message[]>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(cleanUserId)}`, {
+    const rawMessages = await apiClient.get<Message[]>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(cleanUserId)}`, {
       params: currentNumber ? { currentUser: currentNumber } : undefined,
     });
+
+    if (!Array.isArray(rawMessages)) return [];
+
+    const isMe = (num?: string) => {
+      if (!num || !currentNumber) return false;
+      if (num === currentNumber) return true;
+      const c1 = num.replace(/\D/g, '');
+      const c2 = currentNumber.replace(/\D/g, '');
+      return (c1 && c2 && c1 === c2) || (c1.length >= 10 && c2.length >= 10 && c1.slice(-10) === c2.slice(-10));
+    };
+
+    // Decrypt E2EE messages
+    return await Promise.all(
+      rawMessages.map(async (msg) => {
+        if (msg.text && cryptoService.isEncrypted(msg.text)) {
+          if (msg.groupId) {
+            const decrypted = cryptoService.decryptGroupMessage(msg.text, msg.groupId);
+            return { ...msg, text: decrypted };
+          }
+          const partnerNumber = isMe(msg.senderId)
+            ? (msg.receiverId || cleanUserId)
+            : (msg.senderId || cleanUserId);
+          const decrypted = await cryptoService.decryptTextMessage(msg.text, partnerNumber, currentNumber);
+          return { ...msg, text: decrypted };
+        }
+        return msg;
+      })
+    );
   }
 
   async postMessage(message: Message): Promise<Message> {
+    let payload = message;
+    if (message.text && !cryptoService.isEncrypted(message.text)) {
+      if (message.groupId) {
+        payload = { ...message, text: cryptoService.encryptGroupMessage(message.text, message.groupId) };
+      } else if (message.receiverId) {
+        const encrypted = await cryptoService.encryptTextMessage(message.text, message.receiverId, message.senderId);
+        payload = { ...message, text: encrypted };
+      }
+    }
+
     if (API_CONFIG.MOCK_AUTH) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      if (!this.messages[message.receiverId]) {
-        this.messages[message.receiverId] = [];
+      const receiverKey = payload.receiverId || payload.groupId || 'default';
+      if (!this.messages[receiverKey]) {
+        this.messages[receiverKey] = [];
       }
-      this.messages[message.receiverId].push(message);
+      this.messages[receiverKey].push(payload);
 
       // Update user's last message preview
-      const userIdx = this.users.findIndex((u) => u.id === message.receiverId);
+      const userIdx = this.users.findIndex((u) => u.id === receiverKey);
       if (userIdx !== -1) {
         this.users[userIdx] = {
           ...this.users[userIdx],
           lastMessage: message.text,
-          lastMessageTime: message.timestamp,
+          lastMessageTime: payload.timestamp,
         };
       }
 
-      return message;
+      return payload;
     }
 
-    return apiClient.post<Message>(CHAT_ENDPOINTS.MESSAGES, message);
+    return apiClient.post<Message>(CHAT_ENDPOINTS.MESSAGES, payload);
+  }
+
+  async updateMessage(messageId: string, newContent: string): Promise<Message> {
+    if (API_CONFIG.MOCK_AUTH) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      for (const key of Object.keys(this.messages)) {
+        const found = this.messages[key].find((m) => m.id === messageId);
+        if (found) {
+          found.text = newContent;
+          found.isEdited = true;
+          found.updatedAt = new Date().toISOString();
+          return { ...found };
+        }
+      }
+      throw new Error('Message not found');
+    }
+
+    return apiClient.put<Message>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(messageId)}`, {
+      text: newContent,
+    });
+  }
+
+  async deleteMessage(messageId: string, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE'): Promise<Message> {
+    if (API_CONFIG.MOCK_AUTH) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      for (const key of Object.keys(this.messages)) {
+        const found = this.messages[key].find((m) => m.id === messageId);
+        if (found) {
+          if (deleteType === 'FOR_ME') {
+            this.messages[key] = this.messages[key].filter((m) => m.id !== messageId);
+            return { ...found, deleteType: 'FOR_ME', status: 'deleted' };
+          }
+          found.text = 'This message was deleted';
+          found.isDeleted = true;
+          found.status = 'deleted';
+          found.attachmentUrl = undefined;
+          found.attachmentName = undefined;
+          found.attachmentSize = undefined;
+          found.updatedAt = new Date().toISOString();
+          return { ...found, deleteType: 'FOR_EVERYONE' };
+        }
+      }
+      throw new Error('Message not found');
+    }
+
+    const session = await storageService.getAuthSession();
+    const userId = session?.user?.mobileNumber || session?.user?.id;
+
+    return apiClient.delete<Message>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(messageId)}`, {
+      params: {
+        deleteType,
+        userId: userId || undefined,
+      },
+    });
   }
 
   async markAsRead(userId: string): Promise<void> {

@@ -1,0 +1,203 @@
+import { StyleSheet } from 'react-native';
+import { Theme } from '@/theme';
+
+export const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.borderLight,
+      backgroundColor: theme.colors.surface,
+    },
+    backButton: {
+      padding: 6,
+      marginRight: 8,
+      borderRadius: 20,
+    },
+    headerTitle: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: theme.colors.textPrimary,
+      letterSpacing: -0.3,
+    },
+    content: {
+      flex: 1,
+      paddingHorizontal: 20,
+      paddingTop: 24,
+    },
+    // Avatar Section
+    avatarSection: {
+      alignItems: 'center',
+      marginBottom: 28,
+    },
+    avatarWrapper: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+      backgroundColor: theme.colors.surfaceVariant,
+      justifyContent: 'center',
+      alignItems: 'center',
+      position: 'relative',
+      borderWidth: 2,
+      borderColor: theme.colors.primaryLight,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.1,
+      shadowRadius: 8,
+      elevation: 4,
+    },
+    avatarImage: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+    },
+    avatarCameraBadge: {
+      position: 'absolute',
+      bottom: 0,
+      right: 0,
+      backgroundColor: theme.colors.primary,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderWidth: 2,
+      borderColor: '#FFFFFF',
+    },
+    avatarHint: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      marginTop: 8,
+    },
+    // Form Inputs
+    inputGroup: {
+      marginBottom: 20,
+    },
+    inputLabel: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: theme.colors.textSecondary,
+      marginBottom: 8,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+    },
+    nameInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    nameInput: {
+      flex: 1,
+      fontSize: 16,
+      color: theme.colors.textPrimary,
+    },
+    charCount: {
+      fontSize: 12,
+      color: theme.colors.textMuted,
+      marginLeft: 8,
+    },
+    descInput: {
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 15,
+      color: theme.colors.textPrimary,
+      minHeight: 70,
+      textAlignVertical: 'top',
+    },
+    // Participants Roster Preview
+    rosterSection: {
+      marginTop: 12,
+      marginBottom: 30,
+    },
+    rosterTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 12,
+    },
+    rosterTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: theme.colors.textPrimary,
+    },
+    rosterCountBadge: {
+      backgroundColor: theme.colors.surfaceVariant,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 12,
+    },
+    rosterCountText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.colors.primary,
+    },
+    rosterChip: {
+      alignItems: 'center',
+      marginRight: 16,
+      width: 58,
+    },
+    rosterAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: theme.colors.surfaceVariant,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginBottom: 6,
+    },
+    rosterAvatarImage: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+    },
+    rosterAvatarText: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: theme.colors.primary,
+    },
+    rosterName: {
+      fontSize: 12,
+      color: theme.colors.textSecondary,
+      textAlign: 'center',
+    },
+    // Create Button
+    createButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.colors.primary,
+      paddingVertical: 16,
+      borderRadius: 14,
+      marginBottom: 40,
+      shadowColor: '#2675E8',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 10,
+      elevation: 4,
+    },
+    createButtonDisabled: {
+      opacity: 0.5,
+    },
+    createButtonText: {
+      color: '#FFFFFF',
+      fontSize: 17,
+      fontWeight: '700',
+      marginRight: 8,
+    },
+  });

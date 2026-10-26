@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme, useThemedStyles } from '@/theme';
-import { StatusIndicator } from '../StatusIndicator/StatusIndicator';
-import { createStyles } from './Avatar.styles';
+import { useTheme } from '@/theme';
 
 export type AvatarSize =
+  | number
+  | 'xs'
   | 'sm'
   | 'md'
   | 'lg'
@@ -17,94 +18,199 @@ export type AvatarSize =
   | 'xlarge';
 
 export interface AvatarProps {
-  uri?: string;
-  name?: string;
+  name?: string | null;
+  imageUri?: string | null;
+  uri?: string | null;
   size?: AvatarSize;
   isOnline?: boolean;
+  showOnlineDot?: boolean;
   showStatus?: boolean;
-  showOnlineBadge?: boolean;
+  isGroup?: boolean;
   showEditBadge?: boolean;
   onEditPress?: () => void;
+  onPress?: () => void;
 }
 
+const SIZE_MAP: Record<string, number> = {
+  xs: 28,
+  sm: 36,
+  small: 36,
+  md: 44,
+  medium: 48,
+  lg: 52,
+  large: 64,
+  xl: 64,
+  xlarge: 96,
+  xxl: 96,
+};
+
+const GRADIENT_PALETTES: [string, string][] = [
+  ['#2575E6', '#5B5BF0'], // Blue to Indigo
+  ['#8B5CF6', '#EC4899'], // Purple to Pink
+  ['#06B6D4', '#3B82F6'], // Cyan to Blue
+  ['#10B981', '#059669'], // Emerald to Forest
+  ['#F59E0B', '#EF4444'], // Amber to Rose
+  ['#EC4899', '#F43F5E'], // Pink to Rose
+  ['#6366F1', '#A855F7'], // Indigo to Purple
+];
+
+const getInitials = (name?: string | null): string => {
+  if (!name || !name.trim()) return 'U';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return parts[0].substring(0, 2).toUpperCase();
+};
+
+const getGradientForName = (name?: string | null): [string, string] => {
+  if (!name || !name.trim()) return GRADIENT_PALETTES[0];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % GRADIENT_PALETTES.length;
+  return GRADIENT_PALETTES[index];
+};
+
 export const Avatar: React.FC<AvatarProps> = ({
+  name,
+  imageUri,
   uri,
-  name = 'User',
-  size = 'md',
-  isOnline,
-  showStatus = false,
-  showOnlineBadge = false,
+  size = 52,
+  isOnline = false,
+  showOnlineDot,
+  showStatus,
+  isGroup = false,
   showEditBadge = false,
   onEditPress,
+  onPress,
 }) => {
   const { theme } = useTheme();
-  const styles = useThemedStyles(createStyles);
-  const [imageError, setImageError] = useState(false);
 
-  const sizeMap: Record<AvatarSize, number> = {
-    sm: theme.dimensions.avatar.sm,
-    small: theme.dimensions.avatar.sm,
-    md: theme.dimensions.avatar.md,
-    medium: theme.dimensions.avatar.md,
-    lg: theme.dimensions.avatar.lg,
-    large: theme.dimensions.avatar.lg,
-    xl: theme.dimensions.avatar.xl,
-    xlarge: theme.dimensions.avatar.xl,
-    xxl: theme.dimensions.avatar.xxl,
-  };
+  const finalImageUri = useMemo(() => {
+    const raw = imageUri || uri;
+    if (!raw) return null;
+    if (raw.startsWith('http') || raw.startsWith('data:') || raw.startsWith('file:') || raw.startsWith('blob:')) {
+      return raw;
+    }
+    return `data:image/jpeg;base64,${raw}`;
+  }, [imageUri, uri]);
+  const shouldShowOnline = (showOnlineDot ?? showStatus ?? true) && isOnline;
+  const resolvedSize = typeof size === 'number' ? size : SIZE_MAP[size] || 52;
+  const initials = useMemo(() => getInitials(name), [name]);
+  const gradient = useMemo(() => getGradientForName(name), [name]);
 
-  const pixelSize = sizeMap[size] || theme.dimensions.avatar.md;
-  const borderRadius = pixelSize / 2;
-  const fontSize = Math.max(12, Math.round(pixelSize * 0.36));
+  const dotSize = Math.max(12, Math.round(resolvedSize * 0.25));
+  const dotBorderSize = 2.5;
 
-  const initials =
-    name
-      .split(' ')
-      .filter(Boolean)
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2) || 'U';
-
-  const indicatorSize = Math.max(10, Math.round(pixelSize * 0.26));
-  const hasValidImage = Boolean(uri) && !imageError;
-  const shouldShowStatus = showStatus || showOnlineBadge;
-
-  return (
-    <View style={[styles.container, { width: pixelSize, height: pixelSize }]}>
-      {hasValidImage ? (
+  const content = (
+    <View style={[styles.container, { width: resolvedSize, height: resolvedSize }]}>
+      {finalImageUri ? (
         <Image
-          source={{ uri }}
-          style={[styles.image, { width: pixelSize, height: pixelSize, borderRadius }]}
-          onError={() => setImageError(true)}
+          source={{ uri: finalImageUri }}
+          style={[styles.image, { width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }]}
         />
+      ) : isGroup ? (
+        <LinearGradient
+          colors={['#2575E6', '#5B5BF0']}
+          style={[styles.gradientFallback, { width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }]}
+        >
+          <Ionicons name="people" size={Math.round(resolvedSize * 0.44)} color="#FFFFFF" />
+        </LinearGradient>
       ) : (
-        <View style={[styles.placeholder, { width: pixelSize, height: pixelSize, borderRadius }]}>
-          <Text style={[styles.initials, { fontSize }]}>{initials}</Text>
-        </View>
+        <LinearGradient
+          colors={gradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.gradientFallback, { width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }]}
+        >
+          <Text style={[styles.initialsText, { fontSize: Math.round(resolvedSize * 0.38) }]}>
+            {initials}
+          </Text>
+        </LinearGradient>
       )}
 
-      {shouldShowStatus && isOnline !== undefined && (
-        <View style={styles.indicatorContainer}>
-          <StatusIndicator isOnline={isOnline} size={indicatorSize} />
-        </View>
+      {shouldShowOnline && (
+        <View
+          style={[
+            styles.onlineBadge,
+            {
+              width: dotSize,
+              height: dotSize,
+              borderRadius: dotSize / 2,
+              borderWidth: dotBorderSize,
+              borderColor: theme.colors.surface,
+              backgroundColor: theme.colors.online,
+              bottom: 0,
+              right: 0,
+            },
+          ]}
+        />
       )}
 
       {showEditBadge && (
-        <TouchableOpacity
-          style={styles.editBadge}
-          onPress={onEditPress}
-          activeOpacity={0.8}
-          accessibilityLabel="Change profile picture"
-          accessibilityRole="button"
+        <View
+          style={[
+            styles.editBadge,
+            {
+              width: Math.max(24, Math.round(resolvedSize * 0.3)),
+              height: Math.max(24, Math.round(resolvedSize * 0.3)),
+              borderRadius: Math.max(12, Math.round(resolvedSize * 0.15)),
+              backgroundColor: theme.colors.primary,
+              borderColor: theme.colors.surface,
+            },
+          ]}
         >
-          <Ionicons
-            name="camera"
-            size={16}
-            color={theme.colors.white}
-          />
-        </TouchableOpacity>
+          <Ionicons name="pencil" size={Math.max(12, Math.round(resolvedSize * 0.16))} color="#FFFFFF" />
+        </View>
       )}
     </View>
   );
+
+  if (onPress || onEditPress) {
+    return (
+      <View style={{ position: 'relative' }}>
+        {content}
+      </View>
+    );
+  }
+
+  return content;
 };
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  image: {
+    resizeMode: 'cover',
+  },
+  gradientFallback: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  initialsText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  onlineBadge: {
+    position: 'absolute',
+  },
+  editBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+});

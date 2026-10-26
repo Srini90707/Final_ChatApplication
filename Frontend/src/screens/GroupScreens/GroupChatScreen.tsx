@@ -1,0 +1,632 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { MessageInput } from '@/components/chat';
+import { useAuth } from '@/hooks/useAuth';
+import { chatApi } from '@/services/chat/chatApi';
+import { groupApi } from '@/services/group/groupApi';
+import { websocketService } from '@/services/websocket/websocketService';
+import { useThemedStyles } from '@/theme';
+import { Message } from '@/types/chat';
+import { GroupDto } from '@/types/group';
+import { cryptoService } from '@/services/crypto/cryptoService';
+import { setActiveChatId } from '@/services/notification/activeChatTracker';
+import { SelectGroupMembersScreen } from './SelectGroupMembersScreen';
+import { createStyles } from './GroupChatScreen.styles';
+
+const getInitials = (name?: string | null): string => {
+  if (!name || !name.trim()) return 'U';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return parts[0].substring(0, 2).toUpperCase();
+};
+
+export interface GroupChatScreenProps {
+  groupId: string;
+}
+
+export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => {
+  const router = useRouter();
+  const styles = useThemedStyles(createStyles);
+  const { user: currentUser } = useAuth();
+  const currentUserId = currentUser?.mobileNumber || currentUser?.id || '';
+
+  const [group, setGroup] = useState<GroupDto | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  const [showAddMembersModal, setShowAddMembersModal] = useState(false);
+  const insets = useSafeAreaInsets();
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setIsKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const flatListRef = useRef<FlatList>(null);
+
+  // 1. Fetch group details and initial messages
+  const loadGroupData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [groupDetails, messagePage] = await Promise.all([
+        groupApi.getGroupById(groupId),
+        groupApi.getGroupMessages(groupId, 0, 50),
+      ]);
+      setGroup(groupDetails);
+
+      const sortedMessages = (messagePage?.content || []).slice().reverse();
+      setMessages(sortedMessages);
+    } catch (err: any) {
+      console.error('[GroupChatScreen] Error loading data:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadGroupData();
+  }, [loadGroupData]);
+
+  useEffect(() => {
+    setActiveChatId(groupId);
+    return () => {
+      setActiveChatId(null);
+    };
+  }, [groupId]);
+
+  // 2. Real-time message subscriptions: /topic/group.{groupId} and general queue
+  useEffect(() => {
+    // Ensure WebSocket is connected for active user
+    if (currentUserId) {
+      websocketService.connect(currentUserId);
+    }
+
+    const appendMessage = (incoming: Message) => {
+      if (incoming.groupId !== groupId) return;
+
+      const clearText = cryptoService.isEncrypted(incoming.text)
+        ? cryptoService.decryptGroupMessage(incoming.text, groupId)
+        : incoming.text;
+      const normalizedIncoming = { ...incoming, text: clearText };
+
+      const incomingSenderDigits = (normalizedIncoming.senderId || '').replace(/\D/g, '').slice(-10);
+
+      setMessages((prev) => {
+        // Dedup by message id or identical sender/text within a 5-second window
+        const exists = prev.some((m) => {
+          if (m.id === normalizedIncoming.id) return true;
+          const mSenderDigits = (m.senderId || '').replace(/\D/g, '').slice(-10);
+          const sameSender = mSenderDigits === incomingSenderDigits && incomingSenderDigits.length > 0;
+          const sameText = m.text === normalizedIncoming.text;
+          const timeDiff = Math.abs(new Date(m.timestamp).getTime() - new Date(normalizedIncoming.timestamp).getTime());
+          return sameSender && sameText && timeDiff < 5000;
+        });
+
+        if (exists) {
+          // If message exists by id, update it (handles edits and real-time status updates)
+          return prev.map((m) => {
+            if (m.id === normalizedIncoming.id) {
+              return { ...m, ...normalizedIncoming };
+            }
+            const mSenderDigits = (m.senderId || '').replace(/\D/g, '').slice(-10);
+            if (mSenderDigits === incomingSenderDigits && m.text === normalizedIncoming.text) {
+              return { ...m, id: normalizedIncoming.id, status: 'sent' };
+            }
+            return m;
+          });
+        }
+        return [...prev, normalizedIncoming];
+      });
+
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 80);
+    };
+
+    // Listen to group room topic
+    const unsubGroup = websocketService.subscribeToGroup(groupId, appendMessage);
+
+    // Listen to personal queue (messages forwarded directly by broker to members)
+    const unsubGeneral = websocketService.onMessage(appendMessage);
+
+    return () => {
+      unsubGroup();
+      unsubGeneral();
+    };
+  }, [groupId, currentUserId]);
+
+  // Map of userId to member name for displaying above chat bubbles
+  const memberNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    group?.members?.forEach((m) => {
+      const cleanId = m.userId.replace(/\D/g, '').slice(-10);
+      map.set(m.userId, m.name || m.userId);
+      map.set(cleanId, m.name || m.userId);
+    });
+    return map;
+  }, [group]);
+
+  const isAdmin = useMemo(() => {
+    const myCleanId = currentUserId.replace(/\D/g, '').slice(-10);
+    return group?.members?.some(
+      (m) =>
+        m.role === 'ADMIN' &&
+        (m.userId === currentUserId || m.userId.replace(/\D/g, '').slice(-10) === myCleanId)
+    );
+  }, [group, currentUserId]);
+
+  const handleSendMessage = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticMsg: Message = {
+      id: localId,
+      chatId: `group-${groupId}`,
+      groupId,
+      senderId: currentUserId,
+      text: trimmed,
+      timestamp: new Date().toISOString(),
+      status: 'sending',
+    };
+
+    // 1. Instantly render outgoing bubble
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 50);
+
+    try {
+      // 2. Post to backend REST API: persists encrypted ciphertext to PostgreSQL & dispatches WebSocket broadcasts
+      const encryptedText = cryptoService.encryptGroupMessage(trimmed, groupId);
+      const payloadToSend: Message = {
+        ...optimisticMsg,
+        text: encryptedText,
+      };
+      const saved = await chatApi.postMessage(payloadToSend);
+
+      // 3. Also push over WebSocket STOMP tunnel if socket is open
+      try {
+        websocketService.sendMessage(saved || payloadToSend);
+      } catch {}
+
+      // 4. Update status to 'sent'
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === localId ? { ...m, id: saved?.id || m.id, status: 'sent' } : m
+        )
+      );
+    } catch (err) {
+      console.error('[GroupChatScreen] Failed to send group message via API:', err);
+      // Fallback: try raw WebSocket broadcast
+      try {
+        websocketService.sendMessage(optimisticMsg);
+      } catch {}
+      setMessages((prev) =>
+        prev.map((m) => (m.id === localId ? { ...m, status: 'sent' } : m))
+      );
+    }
+  };
+
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
+
+  const handleUpdateMessage = async (messageId: string, newText: string) => {
+    const trimmed = newText.trim();
+    if (!trimmed) return;
+    try {
+      // Optimistic update
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? { ...m, text: trimmed, isEdited: true, updatedAt: new Date().toISOString() }
+            : m
+        )
+      );
+      setEditingMessage(null);
+      const encryptedText = cryptoService.encryptGroupMessage(trimmed, groupId);
+      await chatApi.updateMessage(messageId, encryptedText);
+    } catch {
+      Alert.alert('Error', 'Failed to update message. Please try again.');
+    }
+  };
+
+  const handleDeleteMessage = async (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
+    try {
+      if (editingMessage?.id === message.id) {
+        setEditingMessage(null);
+      }
+      if (deleteType === 'FOR_ME') {
+        setMessages((prev) => prev.filter((m) => m.id !== message.id));
+      } else {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === message.id
+              ? {
+                  ...m,
+                  text: 'This message was deleted',
+                  status: 'deleted',
+                  isDeleted: true,
+                  attachmentUrl: undefined,
+                  updatedAt: new Date().toISOString(),
+                }
+              : m
+          )
+        );
+      }
+      await chatApi.deleteMessage(message.id, deleteType);
+    } catch {
+      Alert.alert('Error', 'Failed to delete message. Please try again.');
+    }
+  };
+
+  const handleLeaveGroup = () => {
+    Alert.alert(
+      'Leave Group',
+      'Are you sure you want to leave this group?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Leave',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await groupApi.removeMember(groupId, currentUserId);
+              setShowInfoModal(false);
+              router.replace('/(main)' as any);
+            } catch (err: any) {
+              Alert.alert('Error', err?.response?.data?.message || 'Failed to leave group');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Group Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => router.back()}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="arrow-back" size={24} color="#1E293B" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.headerProfile}
+          onPress={() => setShowInfoModal(true)}
+          activeOpacity={0.8}
+        >
+          <View style={styles.headerAvatar}>
+            <Ionicons name="people" size={20} color="#2563EB" />
+          </View>
+          <View style={styles.headerInfo}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {group?.name || 'Group Chat'}
+            </Text>
+            <Text style={styles.headerSubtitle} numberOfLines={1}>
+              {group ? `${group.memberCount} members` : 'Connecting...'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.headerActionBtn}
+          onPress={() => setShowInfoModal(true)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="ellipsis-vertical" size={20} color="#64748B" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Messages View */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {loading ? (
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <ActivityIndicator size="large" color="#2675E8" />
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.messagesContainer}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            renderItem={({ item }) => {
+              const myDigits = currentUserId.replace(/\D/g, '').slice(-10);
+              const senderDigits = (item.senderId || '').replace(/\D/g, '').slice(-10);
+              const isOutgoing = senderDigits === myDigits && myDigits.length > 0;
+              const senderName = memberNameMap.get(item.senderId) || item.senderId;
+
+              const isDeleted = !!item.isDeleted || item.status === 'deleted';
+
+              const handleLongPress = () => {
+                if (isDeleted || item.status === 'sending' || item.status === 'failed') return;
+                const options: { text: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }[] = [];
+
+                if (isOutgoing && !!item.text) {
+                  options.push({ text: 'Edit Message', onPress: () => setEditingMessage(item) });
+                }
+
+                options.push({
+                  text: 'Delete Message',
+                  style: 'destructive',
+                  onPress: () => {
+                    if (isOutgoing) {
+                        Alert.alert(
+                          'Delete Message?',
+                          'Choose how you want to delete this message.',
+                          [
+                            {
+                              text: 'Delete for Everyone',
+                              style: 'destructive',
+                              onPress: () => handleDeleteMessage(item, 'FOR_EVERYONE'),
+                            },
+                            {
+                              text: 'Delete for Me',
+                              style: 'destructive',
+                              onPress: () => handleDeleteMessage(item, 'FOR_ME'),
+                            },
+                            { text: 'Cancel', style: 'cancel' },
+                          ]
+                        );
+                      } else {
+                        Alert.alert(
+                          'Delete Message?',
+                          'This message will be deleted from your device only.',
+                          [
+                            {
+                              text: 'Delete for Me',
+                              style: 'destructive',
+                              onPress: () => handleDeleteMessage(item, 'FOR_ME'),
+                            },
+                            { text: 'Cancel', style: 'cancel' },
+                          ]
+                        );
+                      }
+                    },
+                  });
+
+                  options.push({ text: 'Cancel', style: 'cancel' });
+
+                  Alert.alert(
+                    'Message Options',
+                    item.text ? (item.text.length > 50 ? `${item.text.slice(0, 50)}...` : item.text) : 'Message',
+                    options
+                  );
+              };
+
+              return (
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  onLongPress={handleLongPress}
+                  delayLongPress={300}
+                  style={[
+                    styles.messageRow,
+                    isOutgoing ? styles.messageRowOutgoing : styles.messageRowIncoming,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.bubble,
+                      isOutgoing ? styles.bubbleOutgoing : styles.bubbleIncoming,
+                    ]}
+                  >
+                    {!isOutgoing && !isDeleted && (
+                      <Text style={styles.senderName} numberOfLines={1}>
+                        {senderName}
+                      </Text>
+                    )}
+                    {isDeleted ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+                        <Ionicons
+                          name="ban-outline"
+                          size={15}
+                          color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
+                          style={{ marginRight: 6 }}
+                        />
+                        <Text
+                          style={[
+                            styles.messageText,
+                            { fontStyle: 'italic', opacity: 0.75 },
+                            isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                          ]}
+                        >
+                          This message was deleted
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text
+                        style={[
+                          styles.messageText,
+                          isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                        ]}
+                      >
+                        {item.text}
+                      </Text>
+                    )}
+                    <View style={styles.timestampRow}>
+                      {item.isEdited && !isDeleted && (
+                        <Text
+                          style={[
+                            styles.timestamp,
+                            { fontStyle: 'italic', marginRight: 4, opacity: 0.8 },
+                            isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+                          ]}
+                        >
+                          edited •
+                        </Text>
+                      )}
+                      <Text
+                        style={[
+                          styles.timestamp,
+                          isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+                        ]}
+                      >
+                        {new Date(item.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            }}
+          />
+        )}
+
+        {/* Message Input Bar */}
+        <View style={{ paddingBottom: isKeyboardVisible ? 4 : Math.max(insets.bottom, 6) }}>
+          <MessageInput
+            onSendMessage={handleSendMessage}
+            disabled={loading}
+            editingMessage={editingMessage}
+            onCancelEdit={() => setEditingMessage(null)}
+            onUpdateMessage={handleUpdateMessage}
+          />
+        </View>
+      </KeyboardAvoidingView>
+
+      {/* Group Info Modal */}
+      <Modal
+        visible={showInfoModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowInfoModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Group Info</Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setShowInfoModal(false)}
+              >
+                <Ionicons name="close" size={24} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Group Profile Card */}
+              <View style={styles.groupProfileCard}>
+                <View style={styles.modalGroupAvatar}>
+                  <Ionicons name="people" size={38} color="#2563EB" />
+                </View>
+                <Text style={styles.modalGroupName}>{group?.name}</Text>
+                {group?.description ? (
+                  <Text style={styles.modalGroupDesc}>{group.description}</Text>
+                ) : null}
+              </View>
+
+              {/* Add Member button (visible to Admins) */}
+              {isAdmin && (
+                <TouchableOpacity
+                  style={styles.addMemberBtn}
+                  onPress={() => {
+                    setShowInfoModal(false);
+                    setShowAddMembersModal(true);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.addMemberIconCircle}>
+                    <Ionicons name="person-add" size={18} color="#2675E8" />
+                  </View>
+                  <Text style={styles.addMemberText}>Add Participants</Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Member List */}
+              <Text style={styles.modalSectionTitle}>
+                {group?.members?.length || 0} Participants
+              </Text>
+
+              {group?.members?.map((member) => (
+                <View key={member.id} style={styles.memberRow}>
+                  {member.profileImage ? (
+                    <Image
+                      source={{
+                        uri: member.profileImage.startsWith('data:')
+                          ? member.profileImage
+                          : `data:image/jpeg;base64,${member.profileImage}`,
+                      }}
+                      style={[styles.memberAvatar, { borderRadius: 20 }]}
+                    />
+                  ) : (
+                    <View style={styles.memberAvatar}>
+                      <Text style={styles.memberAvatarText}>{getInitials(member.name)}</Text>
+                    </View>
+                  )}
+                  <View style={styles.memberInfo}>
+                    <Text style={styles.memberName}>
+                      {member.name || 'Member'}
+                    </Text>
+                  </View>
+                  {member.role === 'ADMIN' && (
+                    <View style={styles.adminBadge}>
+                      <Text style={styles.adminBadgeText}>Group Admin</Text>
+                    </View>
+                  )}
+                </View>
+              ))}
+
+              {/* Leave Group Action */}
+              <TouchableOpacity
+                style={styles.leaveGroupBtn}
+                onPress={handleLeaveGroup}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+                <Text style={styles.leaveGroupText}>Leave Group</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Members Picker Modal (Enforces only accepted candidates) */}
+      <Modal
+        visible={showAddMembersModal}
+        animationType="slide"
+        onRequestClose={() => setShowAddMembersModal(false)}
+      >
+        <SelectGroupMembersScreen
+          existingGroupId={groupId}
+          onMembersAdded={() => {
+            setShowAddMembersModal(false);
+            loadGroupData();
+          }}
+        />
+      </Modal>
+    </SafeAreaView>
+  );
+};

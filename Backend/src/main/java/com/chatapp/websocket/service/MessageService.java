@@ -15,4 +15,19 @@ public interface MessageService {
 
     // Legacy overload for backward compatibility
     List<ChatMessageDto> getChatHistory(String currentUser, String otherUser);
+
+    
+    ChatMessageDto updateMessage(String messageId, String newContent, String senderId);
+
+    
+    ChatMessageDto updateMessage(String messageId, String newContent);
+
+   
+    ChatMessageDto deleteMessage(String messageId, String senderId);
+
+   
+    ChatMessageDto deleteMessage(String messageId, String userId, String deleteType);
+
+   
+    ChatMessageDto deleteMessage(String messageId);
 }

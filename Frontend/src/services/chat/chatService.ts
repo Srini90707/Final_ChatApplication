@@ -4,6 +4,7 @@ import { ApiError } from '@/services/api/apiError';
 import { CreateChatResponse, Message, MessageStatus, User } from '@/types/chat';
 import { generateMessageId, isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { websocketService } from '../websocket/websocketService';
+import { cryptoService } from '../crypto/cryptoService';
 import { chatApi } from './chatApi';
 
 class ChatService {
@@ -30,7 +31,8 @@ class ChatService {
   }
 
   async sendMessage(params: {
-    receiverId: string;
+    receiverId?: string;
+    groupId?: string;
     text: string;
     senderId?: string;
     clientMessageId?: string;
@@ -76,13 +78,30 @@ class ChatService {
     };
 
     try {
-      // 1. Post to backend REST API (persists to PostgreSQL & broadcasts to receiver)
-      const saved = await chatApi.postMessage(newMessage);
+      // End-to-End Encrypt text before sending over the wire to backend
+      let encryptedText = sanitizedText;
+      if (sanitizedText) {
+        if (params.groupId) {
+          encryptedText = cryptoService.encryptGroupMessage(sanitizedText, params.groupId);
+        } else if (params.receiverId) {
+          encryptedText = await cryptoService.encryptTextMessage(sanitizedText, params.receiverId, senderId);
+        }
+      }
 
-      // 2. Broadcast through WebSocket tunnel if socket is available
-      try {
-        websocketService.sendMessage(saved || newMessage);
-      } catch {}
+      const payloadToSend: Message = {
+        ...newMessage,
+        text: encryptedText,
+      };
+
+      // 1. Post to backend REST API (persists encrypted ciphertext to PostgreSQL)
+      const saved = await chatApi.postMessage(payloadToSend);
+
+      // 2. In mock mode, broadcast through local mock websocket tunnel
+      if (API_CONFIG.MOCK_AUTH) {
+        try {
+          websocketService.sendMessage(saved || payloadToSend);
+        } catch {}
+      }
 
       // 3. Status transition simulation only in mock mode
       if (API_CONFIG.MOCK_AUTH) {
@@ -97,10 +116,12 @@ class ChatService {
         }, 1000);
 
         this.activeTimers.push(timer1, timer2);
-        this.simulatePartnerInteraction(params.receiverId, senderId);
+        if (params.receiverId) {
+          this.simulatePartnerInteraction(params.receiverId, senderId);
+        }
       }
 
-      return saved || newMessage;
+      return saved ? { ...saved, text: sanitizedText } : newMessage;
     } catch (err: unknown) {
       newMessage.status = 'failed';
       websocketService.emitMessageStatus(newMessage.id, 'failed');
@@ -113,10 +134,41 @@ class ChatService {
   async retrySendMessage(failedMessage: Message): Promise<Message> {
     return this.sendMessage({
       receiverId: failedMessage.receiverId,
+      groupId: failedMessage.groupId,
       text: failedMessage.text,
       senderId: failedMessage.senderId,
       clientMessageId: failedMessage.id,
+      messageType: failedMessage.messageType,
+      attachmentUrl: failedMessage.attachmentUrl,
+      attachmentName: failedMessage.attachmentName,
+      attachmentSize: failedMessage.attachmentSize,
     });
+  }
+
+  async editMessage(messageId: string, newText: string, recipientOrGroupId?: string, isGroup?: boolean): Promise<Message> {
+    if (!isValidMessage(newText)) {
+      throw new ApiError('Message cannot be empty.', 400, 'EMPTY_MESSAGE');
+    }
+    const sanitizedText = sanitizeMessageText(newText);
+    let textToSend = sanitizedText;
+    if (recipientOrGroupId) {
+      textToSend = isGroup
+        ? cryptoService.encryptGroupMessage(sanitizedText, recipientOrGroupId)
+        : await cryptoService.encryptTextMessage(sanitizedText, recipientOrGroupId);
+    }
+    const updated = await chatApi.updateMessage(messageId, textToSend);
+    try {
+      websocketService.emitMessage({ ...updated, text: sanitizedText });
+    } catch {}
+    return { ...updated, text: sanitizedText };
+  }
+
+  async deleteMessage(messageId: string, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE'): Promise<Message> {
+    const deleted = await chatApi.deleteMessage(messageId, deleteType);
+    try {
+      websocketService.emitMessage(deleted);
+    } catch {}
+    return deleted;
   }
 
   async markMessagesAsRead(userId: string): Promise<void> {

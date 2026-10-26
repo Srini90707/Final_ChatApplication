@@ -1,0 +1,121 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Keyboard, Platform, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { BottomNavBar, MainTabType } from '@/components/common/BottomNavBar/BottomNavBar';
+import { PeopleScreen } from '@/screens/PeopleScreen';
+import { ProfileScreen } from '@/screens/ProfileScreen/ProfileScreen';
+import { UsersScreen } from '@/screens/UsersScreen/UsersScreen';
+import { connectionApi } from '@/services/connection/connectionApi';
+import { websocketService } from '@/services/websocket/websocketService';
+import { useTheme } from '@/theme';
+
+export const MainTabScreen: React.FC = () => {
+  const router = useRouter();
+  const { theme } = useTheme();
+  const [activeTab, setActiveTab] = useState<MainTabType>('chats');
+  const [pendingRequestCount, setPendingRequestCount] = useState<number>(0);
+  const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const loadPendingCount = useCallback(async () => {
+    try {
+      const count = await connectionApi.getRequestCount();
+      setPendingRequestCount(count);
+    } catch {
+      // Ignored
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPendingCount();
+
+    const unsub = websocketService.subscribeToConnections(() => {
+      loadPendingCount();
+    });
+
+    return () => {
+      unsub();
+    };
+  }, [loadPendingCount]);
+
+  const handleOpenChat = useCallback(
+    (userId: string) => {
+      setActiveTab('chats');
+      router.push({
+        pathname: '/(main)/chat/[userId]' as any,
+        params: { userId },
+      });
+    },
+    [router]
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {/* 1. Chats Tab (All Accepted Friends & Conversations) */}
+      <View
+        style={[
+          styles.tabContent,
+          { display: activeTab === 'chats' ? 'flex' : 'none' },
+        ]}
+      >
+        <UsersScreen
+          isActive={activeTab === 'chats'}
+          onNavigateToPeople={() => setActiveTab('people')}
+          onUnreadCountChange={setUnreadChatsCount}
+        />
+      </View>
+
+      {/* 2. People Tab (Top: Pending Requests, Below: All Users) */}
+      <View
+        style={[
+          styles.tabContent,
+          { display: activeTab === 'people' ? 'flex' : 'none' },
+        ]}
+      >
+        <PeopleScreen onOpenChat={handleOpenChat} />
+      </View>
+
+      {/* 3. Profile Tab (New-Gen Profile Screen) */}
+      <View
+        style={[
+          styles.tabContent,
+          { display: activeTab === 'profile' ? 'flex' : 'none' },
+        ]}
+      >
+        <ProfileScreen isTab={true} />
+      </View>
+
+      {/* Bottom 3-Section Navigation Bar: [Chats] [People] [Profile] (Hidden when keyboard is active) */}
+      {!isKeyboardVisible && (
+        <BottomNavBar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          pendingRequestCount={pendingRequestCount}
+          unreadChatsCount={unreadChatsCount}
+        />
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  tabContent: {
+    flex: 1,
+  },
+});

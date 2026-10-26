@@ -1,40 +1,70 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Image,
   Linking,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { BottomSheet, BottomSheetOption } from '@/components/common';
 import { formatFileSize, getAttachmentUrl } from '@/services/media/mediaService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
 import { formatMessageTime } from '@/utils/dateUtils';
+import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { createStyles } from './MessageBubble.styles';
 
 export interface MessageBubbleProps {
   message: Message;
   isCurrentUser: boolean;
+  isFirstInGroup?: boolean;
+  isLastInGroup?: boolean;
   onRetry?: (message: Message) => void;
+  onEdit?: (message: Message) => void;
+  onDelete?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
+  onReply?: (message: Message) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
   isCurrentUser,
+  isFirstInGroup = true,
+  isLastInGroup = true,
   onRetry,
+  onEdit,
+  onDelete,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
 
+  const [imageError, setImageError] = useState(false);
+  const [imageLoading, setImageLoading] = useState(true);
+  const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
+  const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
+  const [isDeleteSheetOpen, setIsDeleteSheetOpen] = useState(false);
+
+  React.useEffect(() => {
+    setImageError(false);
+    setImageLoading(true);
+  }, [message.attachmentUrl, message.id]);
+
+  const isDeleted = !!message.isDeleted || message.status === 'deleted';
+
   const isImage =
     message.messageType === 'image' ||
-    (!!message.attachmentUrl && /\.(jpg|jpeg|png|webp|gif)$/i.test(message.attachmentUrl));
+    (!!message.attachmentUrl && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentUrl)) ||
+    (!!message.attachmentName && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentName));
 
   const isDoc =
-    message.messageType === 'pdf' ||
-    message.messageType === 'document' ||
-    (!!message.attachmentUrl && !isImage);
+    !isImage &&
+    (message.messageType === 'pdf' ||
+      message.messageType === 'document' ||
+      !!message.attachmentUrl);
 
   const handleOpenMedia = () => {
     if (!message.attachmentUrl) return;
@@ -44,27 +74,32 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     });
   };
 
+  const handleLongPress = () => {
+    if (isDeleted || message.status === 'sending' || message.status === 'failed') return;
+    setIsActionSheetOpen(true);
+  };
+
   const renderStatusIcon = () => {
     if (!isCurrentUser) return null;
 
     switch (message.status) {
       case 'sending':
-        return <Ionicons name="time-outline" size={12} color={theme.colors.timestampOutgoing} />;
+        return <ActivityIndicator size={10} color="rgba(255, 255, 255, 0.85)" />;
       case 'sent':
-        return <Ionicons name="checkmark" size={13} color={theme.colors.timestampOutgoing} />;
+        return <Ionicons name="checkmark" size={13} color="rgba(255, 255, 255, 0.8)" />;
       case 'delivered':
-        return <Ionicons name="checkmark-done" size={13} color={theme.colors.timestampOutgoing} />;
+        return <Ionicons name="checkmark-done" size={13} color="rgba(255, 255, 255, 0.8)" />;
       case 'read':
-        return <Ionicons name="checkmark-done" size={13} color={theme.colors.white} />;
+        return <Ionicons name="checkmark-done" size={13} color="#38BDF8" />;
       case 'failed':
         return (
           <TouchableOpacity
             onPress={() => onRetry?.(message)}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Retry sending"
             accessibilityRole="button"
           >
-            <Ionicons name="alert-circle" size={14} color={theme.colors.danger} />
+            <Ionicons name="alert-circle" size={14} color="#EF4444" />
           </TouchableOpacity>
         );
       default:
@@ -72,112 +107,341 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     }
   };
 
-  const [imageError, setImageError] = React.useState(false);
-  const [imageLoading, setImageLoading] = React.useState(true);
+  const actionOptions: BottomSheetOption[] = [];
+
+  if (!!message.text && !isDeleted) {
+    actionOptions.push({
+      label: 'Copy text',
+      icon: 'copy-outline',
+      color: '#2575E6',
+      onPress: async () => {
+        setIsActionSheetOpen(false);
+        try {
+          await Clipboard.setStringAsync(message.text || '');
+        } catch (err) {
+          console.warn('Failed to copy text:', err);
+        }
+      },
+    });
+  }
+
+  if (isCurrentUser && !!message.text && message.messageType !== 'image' && !isDeleted) {
+    actionOptions.push({
+      label: 'Edit message',
+      icon: 'pencil-outline',
+      color: '#10B981',
+      onPress: () => {
+        setIsActionSheetOpen(false);
+        onEdit?.(message);
+      },
+    });
+  }
+
+  if (!isDeleted) {
+    actionOptions.push({
+      label: 'Delete message',
+      icon: 'trash-outline',
+      destructive: true,
+      onPress: () => {
+        setIsActionSheetOpen(false);
+        setTimeout(() => setIsDeleteSheetOpen(true), 250);
+      },
+    });
+  }
+
+  const deleteOptions: BottomSheetOption[] = [];
+  if (isCurrentUser) {
+    deleteOptions.push({
+      label: 'Delete for everyone',
+      icon: 'people-outline',
+      destructive: true,
+      onPress: () => {
+        setIsDeleteSheetOpen(false);
+        onDelete?.(message, 'FOR_EVERYONE');
+      },
+    });
+  }
+
+  deleteOptions.push(
+    {
+      label: 'Delete for me',
+      icon: 'trash-outline',
+      destructive: true,
+      onPress: () => {
+        setIsDeleteSheetOpen(false);
+        onDelete?.(message, 'FOR_ME');
+      },
+    },
+    {
+      label: 'Cancel',
+      onPress: () => setIsDeleteSheetOpen(false),
+    }
+  );
+
+  const bubbleRadiusStyle = [
+    isCurrentUser ? styles.gradientBubble : styles.incomingBubble,
+    isLastInGroup && (isCurrentUser ? styles.tailOutgoing : styles.tailIncoming),
+  ];
+
+  const content = (
+    <View style={bubbleRadiusStyle}>
+      {isDeleted ? (
+        <View style={styles.bubbleContent}>
+          <View style={styles.deletedContainer}>
+            <Ionicons
+              name="ban-outline"
+              size={15}
+              color={isCurrentUser ? 'rgba(255, 255, 255, 0.75)' : theme.colors.textMuted}
+            />
+            <Text
+              style={[
+                styles.deletedText,
+                { color: isCurrentUser ? 'rgba(255, 255, 255, 0.85)' : theme.colors.textMuted },
+              ]}
+            >
+              This message was deleted
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <>
+          {/* Edge-to-edge Image Attachment */}
+          {isImage && !!message.attachmentUrl && (
+            <TouchableOpacity
+              style={styles.imageBox}
+              onPress={() => setIsImageViewerOpen(true)}
+              activeOpacity={0.9}
+            >
+              {imageError ? (
+                <View style={[styles.imageBox, { alignItems: 'center', justifyContent: 'center' }]}>
+                  <Ionicons name="image-outline" size={38} color={theme.colors.textMuted} />
+                  <Text style={[styles.docMeta, { marginTop: 6, color: theme.colors.textMuted }]}>
+                    Tap to view image
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Image
+                    source={{ uri: getAttachmentUrl(message.attachmentUrl) }}
+                    style={styles.image}
+                    resizeMode="cover"
+                    onLoadStart={() => setImageLoading(true)}
+                    onLoadEnd={() => setImageLoading(false)}
+                    onError={() => {
+                      setImageError(true);
+                      setImageLoading(false);
+                    }}
+                  />
+
+                  {/* Sending Spinner */}
+                  {message.status === 'sending' && (
+                    <View style={styles.imageLoadingOverlay}>
+                      <View style={styles.imageSendingPill}>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.imageSendingText}>Sending...</Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Overlay Time & Status pill if no caption text */}
+                  {!message.text && (
+                    <View style={styles.imageOverlayPill}>
+                      <Text style={styles.imageOverlayTimestamp}>
+                        {formatMessageTime(message.timestamp)}
+                      </Text>
+                      {isCurrentUser && <View style={styles.statusContainer}>{renderStatusIcon()}</View>}
+                    </View>
+                  )}
+                </>
+              )}
+            </TouchableOpacity>
+          )}
+
+          {/* Document / PDF Attachment Card */}
+          {isDoc && (
+            <View style={{ padding: 6 }}>
+              <TouchableOpacity
+                style={styles.docCard}
+                onPress={handleOpenMedia}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.docIconBox,
+                    {
+                      backgroundColor:
+                        message.messageType === 'pdf' || (message.attachmentName || '').toLowerCase().endsWith('.pdf')
+                          ? '#EF4444'
+                          : '#3B82F6',
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      message.messageType === 'pdf' || (message.attachmentName || '').toLowerCase().endsWith('.pdf')
+                        ? 'document-text'
+                        : 'attach'
+                    }
+                    size={22}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <View style={styles.docInfo}>
+                  <Text
+                    style={[
+                      styles.docName,
+                      { color: isCurrentUser ? '#FFFFFF' : theme.colors.textPrimary },
+                    ]}
+                    numberOfLines={1}
+                    ellipsizeMode="middle"
+                  >
+                    {message.attachmentName || 'Document'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.docMeta,
+                      { color: isCurrentUser ? 'rgba(255, 255, 255, 0.75)' : theme.colors.textSecondary },
+                    ]}
+                  >
+                    {(message.attachmentName || '').toLowerCase().endsWith('.pdf') || message.messageType === 'pdf'
+                      ? 'PDF • '
+                      : ''}
+                    {formatFileSize(message.attachmentSize)}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Message Text / Caption */}
+          {!!message.text && (
+            <View style={[styles.bubbleContent, (isImage || isDoc) && styles.captionText]}>
+              <Text
+                style={[
+                  styles.messageText,
+                  isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                ]}
+                selectable
+              >
+                {message.text}
+              </Text>
+
+              {/* Timestamp & Status Footer */}
+              <View style={styles.footer}>
+                {message.isEdited && (
+                  <Text
+                    style={[
+                      styles.timestampText,
+                      isCurrentUser ? styles.timestampOutgoing : styles.timestampIncoming,
+                      { fontStyle: 'italic', marginRight: 2 },
+                    ]}
+                  >
+                    edited •
+                  </Text>
+                )}
+                <Text
+                  style={[
+                    styles.timestampText,
+                    isCurrentUser ? styles.timestampOutgoing : styles.timestampIncoming,
+                  ]}
+                >
+                  {formatMessageTime(message.timestamp)}
+                </Text>
+
+                {isCurrentUser && <View style={styles.statusContainer}>{renderStatusIcon()}</View>}
+              </View>
+            </View>
+          )}
+
+          {/* Footer for standalone doc without text */}
+          {!message.text && isDoc && (
+            <View style={[styles.footer, { paddingHorizontal: 10, paddingBottom: 6 }]}>
+              <Text
+                style={[
+                  styles.timestampText,
+                  isCurrentUser ? styles.timestampOutgoing : styles.timestampIncoming,
+                ]}
+              >
+                {formatMessageTime(message.timestamp)}
+              </Text>
+              {isCurrentUser && <View style={styles.statusContainer}>{renderStatusIcon()}</View>}
+            </View>
+          )}
+        </>
+      )}
+    </View>
+  );
 
   return (
-    <View style={[styles.row, isCurrentUser ? styles.rowOutgoing : styles.rowIncoming]}>
-      <View
+    <>
+      <TouchableOpacity
+        activeOpacity={0.92}
+        onLongPress={handleLongPress}
+        delayLongPress={280}
         style={[
-          styles.bubble,
-          isCurrentUser ? styles.bubbleOutgoing : styles.bubbleIncoming,
+          styles.row,
+          !isFirstInGroup && styles.rowGrouped,
+          isCurrentUser ? styles.rowOutgoing : styles.rowIncoming,
         ]}
       >
-        {/* Image Attachment */}
-        {isImage && message.attachmentUrl && (
-          <TouchableOpacity
-            style={styles.imageContainer}
-            onPress={handleOpenMedia}
-            activeOpacity={0.88}
-          >
-            {imageError ? (
-              <View style={[styles.imageContainer, { alignItems: 'center', justifyContent: 'center' }]}>
-                <Ionicons name="image-outline" size={36} color={theme.colors.textMuted} />
-                <Text style={[styles.docMeta, { marginTop: 6, color: theme.colors.textMuted }]}>
-                  Tap to view image
-                </Text>
-              </View>
-            ) : (
-              <Image
-                source={{ uri: getAttachmentUrl(message.attachmentUrl) }}
-                style={styles.messageImage}
-                resizeMode="cover"
-                onLoadStart={() => setImageLoading(true)}
-                onLoadEnd={() => setImageLoading(false)}
-                onError={() => {
-                  setImageError(true);
-                  setImageLoading(false);
-                }}
-              />
-            )}
-          </TouchableOpacity>
-        )}
-
-        {/* PDF / Document Attachment */}
-        {isDoc && (
-          <TouchableOpacity
-            style={styles.docContainer}
-            onPress={handleOpenMedia}
-            activeOpacity={0.8}
-          >
-            <View style={styles.docIconBox}>
-              <Ionicons
-                name={message.messageType === 'pdf' || (message.attachmentName || '').toLowerCase().endsWith('.pdf') ? 'document-text' : 'attach'}
-                size={22}
-                color="#FFFFFF"
-              />
-            </View>
-            <View style={styles.docInfo}>
-              <Text
-                style={[
-                  styles.docName,
-                  isCurrentUser ? styles.docNameOutgoing : styles.docNameIncoming,
-                ]}
-                numberOfLines={1}
-                ellipsizeMode="middle"
-              >
-                {message.attachmentName || 'Document'}
-              </Text>
-              <Text
-                style={[
-                  styles.docMeta,
-                  isCurrentUser ? styles.docMetaOutgoing : styles.docMetaIncoming,
-                ]}
-              >
-                {(message.attachmentName || '').toLowerCase().endsWith('.pdf') || message.messageType === 'pdf' ? 'PDF • ' : ''}
-                {formatFileSize(message.attachmentSize)}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        )}
-
-        {/* Text / Caption */}
-        {!!message.text && (
-          <Text
-            style={[
-              styles.messageText,
-              (isImage || isDoc) && styles.captionText,
-              isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming,
-            ]}
-            selectable
-          >
-            {message.text}
-          </Text>
-        )}
-
-        <View style={styles.footer}>
-          <Text
-            style={[
-              styles.timestampText,
-              isCurrentUser ? styles.timestampOutgoing : styles.timestampIncoming,
-            ]}
-          >
-            {formatMessageTime(message.timestamp)}
-          </Text>
-
-          {isCurrentUser && <View style={styles.statusContainer}>{renderStatusIcon()}</View>}
+        <View style={styles.bubbleWrapper}>
+          {isCurrentUser ? (
+            <LinearGradient
+              colors={theme.colors.primaryGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={bubbleRadiusStyle}
+            >
+              {content}
+            </LinearGradient>
+          ) : (
+            content
+          )}
         </View>
-      </View>
-    </View>
+      </TouchableOpacity>
+
+      {/* Full-Screen Image Viewer Modal */}
+      {isImage && !!message.attachmentUrl && (
+        <ImageViewerModal
+          visible={isImageViewerOpen}
+          imageUrl={getAttachmentUrl(message.attachmentUrl)}
+          title={message.attachmentName || 'Photo'}
+          timestamp={formatMessageTime(message.timestamp)}
+          onClose={() => setIsImageViewerOpen(false)}
+        />
+      )}
+
+      {/* Message Options Bottom Sheet */}
+      <BottomSheet
+        visible={isActionSheetOpen}
+        onClose={() => setIsActionSheetOpen(false)}
+        options={actionOptions}
+      >
+        {/* Quick Emoji Reaction Row */}
+        <View style={styles.reactionRow}>
+          {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
+            <TouchableOpacity
+              key={emoji}
+              style={styles.reactionButton}
+              onPress={() => {
+                setIsActionSheetOpen(false);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.reactionEmoji}>{emoji}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </BottomSheet>
+
+      {/* Delete Confirmation Sheet */}
+      <BottomSheet
+        visible={isDeleteSheetOpen}
+        onClose={() => setIsDeleteSheetOpen(false)}
+        title="Delete Message?"
+        subtitle="Choose how you want to delete this message."
+        options={deleteOptions}
+      />
+    </>
   );
 };

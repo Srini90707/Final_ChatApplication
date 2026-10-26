@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
   Alert,
-  Modal,
-  Pressable,
   Text,
   TextInput,
   TouchableOpacity,
@@ -10,9 +8,12 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
+import { BottomSheet, BottomSheetOption } from '@/components/common';
 import { useTheme, useThemedStyles } from '@/theme';
-import { MessageType } from '@/types/chat';
+import { Message } from '@/types/chat';
 import { isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { createStyles } from './MessageInput.styles';
 
@@ -28,6 +29,9 @@ export interface SendMediaParams {
 export interface MessageInputProps {
   onSendMessage: (text: string) => void;
   onSendMediaMessage?: (params: SendMediaParams) => void;
+  editingMessage?: Message | null;
+  onUpdateMessage?: (messageId: string, newText: string) => void;
+  onCancelEdit?: () => void;
   disabled?: boolean;
   placeholder?: string;
 }
@@ -35,33 +39,51 @@ export interface MessageInputProps {
 export const MessageInput: React.FC<MessageInputProps> = ({
   onSendMessage,
   onSendMediaMessage,
+  editingMessage,
+  onUpdateMessage,
+  onCancelEdit,
   disabled = false,
   placeholder = 'Type a message...',
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [text, setText] = useState('');
-  const [showAttachModal, setShowAttachModal] = useState(false);
+  const [showAttachSheet, setShowAttachSheet] = useState(false);
+
+  React.useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.text || '');
+    } else {
+      setText('');
+    }
+  }, [editingMessage]);
 
   const canSend = isValidMessage(text) && !disabled;
 
   const handleSend = () => {
     if (!canSend) return;
-    onSendMessage(sanitizeMessageText(text));
+    const cleanText = sanitizeMessageText(text);
+
+    if (editingMessage && onUpdateMessage) {
+      onUpdateMessage(editingMessage.id, cleanText);
+    } else {
+      onSendMessage(cleanText);
+    }
     setText('');
   };
 
   const handleAttachment = () => {
     if (disabled) return;
-    setShowAttachModal(true);
+    setShowAttachSheet(true);
   };
 
   const handlePickImage = async () => {
-    setShowAttachModal(false);
+    setShowAttachSheet(false);
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.85,
+        quality: 0.7,
+        allowsEditing: false,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
@@ -78,12 +100,12 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         setText('');
       }
     } catch {
-      Alert.alert('Error', 'Unable to select image.');
+      Alert.alert('Error', 'Unable to select photo.');
     }
   };
 
   const handleTakePhoto = async () => {
-    setShowAttachModal(false);
+    setShowAttachSheet(false);
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
@@ -92,7 +114,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       }
 
       const res = await ImagePicker.launchCameraAsync({
-        quality: 0.85,
+        quality: 0.7,
+        allowsEditing: false,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
@@ -114,7 +137,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   };
 
   const handlePickDocument = async () => {
-    setShowAttachModal(false);
+    setShowAttachSheet(false);
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', '*/*'],
@@ -142,35 +165,109 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+  const handleShareLocation = async () => {
+    setShowAttachSheet(false);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Location access is needed to share your current location.');
+        return;
+      }
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const mapsUrl = `https://maps.google.com/?q=${loc.coords.latitude},${loc.coords.longitude}`;
+      onSendMessage(`My Location: ${mapsUrl}`);
+    } catch {
+      Alert.alert('Location Error', 'Unable to retrieve current location.');
+    }
+  };
+
   const handleEmoji = () => {
     setText((prev) => prev + ' 😊');
   };
 
+  const handleMicPress = () => {
+    Alert.alert('Voice Note', 'Hold to record voice notes coming soon.');
+  };
+
+  const attachOptions: BottomSheetOption[] = [
+    {
+      label: 'Camera',
+      icon: 'camera-outline',
+      color: '#EC4899',
+      onPress: handleTakePhoto,
+    },
+    {
+      label: 'Photo & Video Library',
+      icon: 'images-outline',
+      color: '#8B5CF6',
+      onPress: handlePickImage,
+    },
+    {
+      label: 'Document / PDF',
+      icon: 'document-text-outline',
+      color: '#3B82F6',
+      onPress: handlePickDocument,
+    },
+    {
+      label: 'Current Location',
+      icon: 'location-outline',
+      color: '#10B981',
+      onPress: handleShareLocation,
+    },
+  ];
+
   return (
     <>
       <View style={styles.container}>
+        {/* Editing banner */}
+        {editingMessage && (
+          <View style={styles.editingBanner}>
+            <View style={styles.editingContent}>
+              <Ionicons
+                name="pencil"
+                size={16}
+                color={theme.colors.primary}
+                style={{ marginRight: 8 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.editingTitle}>Editing Message</Text>
+                <Text numberOfLines={1} style={styles.editingSnippet}>
+                  {editingMessage.text}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              onPress={onCancelEdit}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={20} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Input Bar Row */}
         <View style={styles.row}>
-          {/* Attachment button */}
+          {/* Attachment circular button */}
           <TouchableOpacity
-            style={styles.iconButton}
+            style={styles.attachButton}
             onPress={handleAttachment}
             activeOpacity={0.7}
             accessibilityLabel="Add attachment"
             accessibilityRole="button"
           >
-            <Ionicons name="attach-outline" size={24} color={theme.colors.textSecondary} />
+            <Ionicons name="add" size={24} color={theme.colors.primary} />
           </TouchableOpacity>
 
-          {/* Input box */}
-          <View style={styles.inputWrapper}>
+          {/* Capsule Text Input */}
+          <View style={styles.inputCapsule}>
             <TextInput
               style={styles.textInput}
               value={text}
               onChangeText={setText}
-              placeholder={placeholder}
+              placeholder={editingMessage ? 'Edit message...' : placeholder}
               placeholderTextColor={theme.colors.placeholder}
               multiline
-              maxLength={1000}
+              maxLength={1500}
               textAlignVertical="center"
             />
 
@@ -178,93 +275,51 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               style={styles.emojiButton}
               onPress={handleEmoji}
               activeOpacity={0.7}
-              accessibilityLabel="Emoji picker"
+              accessibilityLabel="Add emoji"
               accessibilityRole="button"
             >
               <Ionicons name="happy-outline" size={22} color={theme.colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          {/* Send button */}
+          {/* Send / Mic Action Button */}
           <TouchableOpacity
             style={[
               styles.sendButton,
-              canSend ? styles.sendButtonActive : styles.sendButtonDisabled,
+              canSend && styles.sendButtonActive,
             ]}
-            onPress={handleSend}
-            disabled={!canSend}
+            onPress={canSend ? handleSend : handleMicPress}
             activeOpacity={0.8}
-            accessibilityLabel="Send message"
+            accessibilityLabel={editingMessage ? 'Save message' : canSend ? 'Send message' : 'Voice note'}
             accessibilityRole="button"
           >
-            <Ionicons
-              name="arrow-up"
-              size={20}
-              color={canSend ? theme.colors.white : theme.colors.textMuted}
-            />
+            {canSend ? (
+              <LinearGradient
+                colors={theme.colors.primaryGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.sendGradient}
+              >
+                <Ionicons
+                  name={editingMessage ? 'checkmark' : 'arrow-up'}
+                  size={20}
+                  color="#FFFFFF"
+                />
+              </LinearGradient>
+            ) : (
+              <Ionicons name="mic-outline" size={21} color={theme.colors.textSecondary} />
+            )}
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Media Attach Modal */}
-      <Modal
-        visible={showAttachModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowAttachModal(false)}
-      >
-        <Pressable style={styles.modalOverlay} onPress={() => setShowAttachModal(false)}>
-          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Share Content</Text>
-
-            <View style={styles.optionsRow}>
-              {/* Photo / Gallery */}
-              <TouchableOpacity
-                style={styles.optionButton}
-                onPress={handlePickImage}
-                activeOpacity={0.75}
-              >
-                <View style={[styles.optionIconCircle, { backgroundColor: '#8B5CF6' }]}>
-                  <Ionicons name="images" size={26} color="#FFFFFF" />
-                </View>
-                <Text style={styles.optionLabel}>Gallery</Text>
-              </TouchableOpacity>
-
-              {/* Camera */}
-              <TouchableOpacity
-                style={styles.optionButton}
-                onPress={handleTakePhoto}
-                activeOpacity={0.75}
-              >
-                <View style={[styles.optionIconCircle, { backgroundColor: '#EC4899' }]}>
-                  <Ionicons name="camera" size={26} color="#FFFFFF" />
-                </View>
-                <Text style={styles.optionLabel}>Camera</Text>
-              </TouchableOpacity>
-
-              {/* Document / PDF */}
-              <TouchableOpacity
-                style={styles.optionButton}
-                onPress={handlePickDocument}
-                activeOpacity={0.75}
-              >
-                <View style={[styles.optionIconCircle, { backgroundColor: '#EF4444' }]}>
-                  <Ionicons name="document-text" size={26} color="#FFFFFF" />
-                </View>
-                <Text style={styles.optionLabel}>PDF / Doc</Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={styles.cancelButton}
-              onPress={() => setShowAttachModal(false)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {/* Attachment Options Bottom Sheet */}
+      <BottomSheet
+        visible={showAttachSheet}
+        onClose={() => setShowAttachSheet(false)}
+        title="Share Content"
+        options={attachOptions}
+      />
     </>
   );
 };

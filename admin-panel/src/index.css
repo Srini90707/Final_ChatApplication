@@ -1,0 +1,147 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Brand Orange Tokens */
+    --primary: 24 95% 53%;           /* #F97316 (orange-500) */
+    --primary-hover: 21 90% 48%;     /* #EA580C (orange-600) */
+    --primary-soft: 34 100% 97%;     /* #FFF7ED (orange-50) */
+    --primary-border: 32 98% 83%;    /* #FED7AA (orange-200) */
+    --primary-foreground: 0 0% 100%; /* White */
+
+    --gradient-primary: linear-gradient(135deg, #FB923C 0%, #F97316 50%, #EA580C 100%);
+    --gradient-primary-hover: linear-gradient(135deg, #F97316 0%, #EA580C 50%, #C2410C 100%);
+
+    /* Warm White Background & Surfaces */
+    --background: 30 100% 98%;       /* #FFFBF7 */
+    --surface: 0 0% 100%;            /* #FFFFFF */
+    --foreground: 24 10% 10%;        /* #1C1917 (stone-900) */
+    --text-primary: 24 10% 10%;      /* #1C1917 */
+    --text-secondary: 25 5% 45%;     /* #78716C (stone-500) */
+
+    --card: 0 0% 100%;
+    --card-foreground: 24 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 10% 10%;
+
+    --secondary: 30 20% 94%;         /* Warm stone-100 */
+    --secondary-foreground: 24 10% 10%;
+
+    --muted: 30 20% 96%;             /* Warm stone-50 */
+    --muted-foreground: 25 5% 45%;    /* #78716C */
+
+    --accent: 34 100% 97%;           /* #FFF7ED */
+    --accent-foreground: 21 90% 48%; /* #EA580C */
+
+    --border: 30 38% 91%;            /* #F1E7DD (warm light border) */
+    --input: 30 38% 91%;             /* #F1E7DD */
+    --ring: 24 95% 53%;              /* #F97316 */
+
+    /* Semantic Status Tokens */
+    --success: 142 76% 36%;          /* #16A34A */
+    --success-soft: 138 76% 97%;     /* #F0FDF4 */
+    --warning: 38 92% 44%;           /* #D97706 */
+    --warning-soft: 48 100% 96%;     /* #FFFBEB */
+    --destructive: 0 72% 51%;        /* #DC2626 */
+    --destructive-soft: 0 86% 97%;   /* #FEF2F2 */
+    --info: 199 89% 48%;             /* #0EA5E9 */
+    --info-soft: 204 100% 97%;       /* #F0F9FF */
+
+    --radius: 0.75rem;               /* 12px default */
+  }
+
+  .dark {
+    --primary: 27 96% 61%;           /* #FB923C */
+    --primary-hover: 24 95% 53%;     /* #F97316 */
+    --primary-soft: 24 30% 18%;      /* Warm dark orange tint */
+    --primary-border: 24 20% 30%;
+    --primary-foreground: 24 10% 10%;/* Stone-900 */
+
+    --gradient-primary: linear-gradient(135deg, #F97316 0%, #EA580C 50%, #C2410C 100%);
+    --gradient-primary-hover: linear-gradient(135deg, #FB923C 0%, #F97316 50%, #EA580C 100%);
+
+    --background: 24 10% 10%;        /* #1C1917 */
+    --surface: 24 6% 16%;            /* #292524 */
+    --foreground: 60 9% 98%;         /* #FAFAF9 */
+    --text-primary: 60 9% 98%;
+    --text-secondary: 24 5% 65%;     /* #A8A29E */
+
+    --card: 24 6% 16%;               /* #292524 */
+    --card-foreground: 60 9% 98%;
+    --popover: 24 6% 16%;
+    --popover-foreground: 60 9% 98%;
+
+    --secondary: 24 5% 20%;
+    --secondary-foreground: 60 9% 98%;
+
+    --muted: 24 5% 20%;
+    --muted-foreground: 24 5% 65%;
+
+    --accent: 24 30% 20%;
+    --accent-foreground: 27 96% 61%;
+
+    --border: 24 5% 25%;             /* #44403C */
+    --input: 24 5% 25%;
+    --ring: 27 96% 61%;
+
+    --success: 142 70% 45%;
+    --success-soft: 142 50% 14%;
+    --warning: 38 90% 50%;
+    --warning-soft: 38 50% 14%;
+    --destructive: 0 70% 55%;
+    --destructive-soft: 0 50% 14%;
+    --info: 199 89% 58%;
+    --info-soft: 199 50% 14%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased selection:bg-orange-500/20 selection:text-orange-600 dark:selection:text-orange-400;
+    min-height: 100vh;
+  }
+}
+
+/* Custom warm scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 108, 0.5);
+}
+
+/* Page load fade-in motion */
+@keyframes fadeInSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: fadeInSlide 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter {
+    animation: none;
+  }
+}

@@ -49,7 +49,7 @@ export const AuthHeader: React.FC<AuthHeaderProps> = ({
           <Image
             source={require('../../../../assets/images/app-logo.png')}
             style={styles.logoImage}
-            resizeMode="cover"
+            resizeMode="contain"
           />
         </TouchableOpacity>
       )}

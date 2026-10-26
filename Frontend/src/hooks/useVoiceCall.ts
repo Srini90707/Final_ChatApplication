@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
+import notifee from '@notifee/react-native';
 import type { IRtcEngine } from 'react-native-agora';
 import { useAuth } from '@/hooks/useAuth';
 import { callService, CallSignalPayload } from '@/services/call/callService';
@@ -38,6 +39,17 @@ export function useVoiceCall() {
   const [isVideoMuted, setIsVideoMuted] = useState(false);
   const [isFrontCamera, setIsFrontCamera] = useState(true);
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
+
+  const callStateRef = useRef<CallState>('IDLE');
+  const activeCallRef = useRef<CallSignalPayload | null>(null);
+
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
+
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+  }, [activeCall]);
 
   const agoraEngineRef = useRef<IRtcEngine | null>(null);
 
@@ -196,9 +208,19 @@ export function useVoiceCall() {
   useEffect(() => {
     // 5a. WebSocket incoming signal
     const unsubscribeWs = callService.subscribeToCallSignals((signal) => {
-      console.log('[useVoiceCall] WebSocket call signal received:', signal.type, signal.callType);
       switch (signal.type) {
         case 'CALL_OFFER':
+          // 1. Busy check: if user is already on a call, auto-reject as BUSY
+          if (callStateRef.current !== 'IDLE') {
+            if (signal.callId) {
+              callService.declineCall(signal.callId, 'BUSY').catch(() => {});
+            }
+            return;
+          }
+          // 2. Deduplication check: ignore if already handling this callId
+          if (signal.callId && activeCallRef.current?.callId === signal.callId) {
+            return;
+          }
           setActiveCall(signal);
           setCallState('INCOMING');
           break;
@@ -209,6 +231,9 @@ export function useVoiceCall() {
 
         case 'CALL_REJECT':
         case 'CALL_END':
+          if (signal.callId) {
+            notifee.cancelNotification(signal.callId).catch(() => {});
+          }
           cleanupCall();
           break;
 
@@ -218,10 +243,19 @@ export function useVoiceCall() {
     });
 
     // 5b. Push notification incoming call (received in foreground or tapped by user)
-    const unsubscribePush = notificationService.addCallNotificationListener((pushCall) => {
-      console.log('[useVoiceCall] Push notification incoming call received:', pushCall);
+    const unsubscribePush = notificationService.addCallNotificationListener((pushCall: any) => {
+      // 1. Busy check
+      if (callStateRef.current !== 'IDLE') {
+        return;
+      }
+      // 2. Deduplication check
+      const pushCallId = pushCall?.callId;
+      if (pushCallId && activeCallRef.current?.callId === pushCallId) {
+        return;
+      }
       setActiveCall({
         type: 'CALL_OFFER',
+        callId: pushCallId,
         callerId: pushCall.callerId,
         callerName: pushCall.callerName,
         receiverId: pushCall.receiverId,
@@ -305,6 +339,10 @@ export function useVoiceCall() {
   const acceptCall = useCallback(async () => {
     if (!activeCall) return;
 
+    if (activeCall.callId) {
+      notifee.cancelNotification(activeCall.callId).catch(() => {});
+    }
+
     if (!isAgoraSupported) {
       Alert.alert(
         'Calling in Native Build Only',
@@ -346,6 +384,10 @@ export function useVoiceCall() {
   // Action: Reject Incoming Call
   const rejectCall = useCallback(() => {
     if (activeCall) {
+      if (activeCall.callId) {
+        notifee.cancelNotification(activeCall.callId).catch(() => {});
+        callService.declineCall(activeCall.callId, 'DECLINED').catch(() => {});
+      }
       callService.sendCallSignal({
         ...activeCall,
         type: 'CALL_REJECT',
@@ -357,6 +399,10 @@ export function useVoiceCall() {
   // Action: Hang Up / End Call
   const endCall = useCallback(() => {
     if (activeCall) {
+      if (activeCall.callId) {
+        notifee.cancelNotification(activeCall.callId).catch(() => {});
+        callService.cancelCall(activeCall.callId).catch(() => {});
+      }
       callService.sendCallSignal({
         ...activeCall,
         type: 'CALL_END',

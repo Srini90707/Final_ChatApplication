@@ -1,13 +1,15 @@
 import { User } from './user';
 
-export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'deleted' | 'deleted_for_me';
 export type MessageType = 'text' | 'image' | 'pdf' | 'document';
 
 export interface Message {
   id: string;
+  clientMessageId?: string;
   chatId?: string;
   senderId: string;
-  receiverId: string;
+  receiverId?: string;
+  groupId?: string;
   text: string;
   timestamp: string;
   status: MessageStatus;
@@ -15,6 +17,11 @@ export interface Message {
   attachmentUrl?: string;
   attachmentName?: string;
   attachmentSize?: number;
+  isEdited?: boolean;
+  isDeleted?: boolean;
+  updatedAt?: string;
+  deleteType?: 'FOR_ME' | 'FOR_EVERYONE';
+  deletedByUsers?: string;
 }
 
 export interface Conversation {

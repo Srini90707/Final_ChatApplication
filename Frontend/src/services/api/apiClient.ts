@@ -119,13 +119,17 @@ class ApiClient {
 
     if (requiresAuth) {
       const session = await storageService.getAuthSession();
-      if (session?.token) {
-        headers.Authorization = `Bearer ${session.token}`;
+      const directToken = !session?.token ? await storageService.getItem('chat_auth_access_token') : null;
+      const token = session?.token || directToken;
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
     }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    console.log(`[API Request] ${fetchOptions.method || 'GET'} ${url}`);
 
     try {
       const response = await fetch(url, {

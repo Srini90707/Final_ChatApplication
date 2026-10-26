@@ -156,7 +156,7 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -173,7 +173,7 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
 
               {API_CONFIG.MOCK_AUTH && (
                 <Text style={styles.demoHint}>
-                  💡 Demo Mode: Enter OTP {API_CONFIG.MOCK_OTP_CODE} to proceed
+                  Demo Mode: Enter OTP {API_CONFIG.MOCK_OTP_CODE} to proceed
                 </Text>
               )}
 
@@ -222,7 +222,7 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
           ) : (
             <>
               <AuthHeader
-                title="What's your name? ✨"
+                title="What's your name?"
                 subtitle="Please enter your name to complete your registration"
                 onBack={() => setStep('otp')}
               />

@@ -75,7 +75,7 @@ export const LoginScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -85,7 +85,7 @@ export const LoginScreen: React.FC = () => {
           <View style={styles.formContainer}>
             <AuthHeader
               showLogo
-              title="Welcome Back 👋"
+              title="Welcome Back"
               subtitle="Sign in to continue chatting"
               onLogoLongPress={() => setShowServerConfig(true)}
             />

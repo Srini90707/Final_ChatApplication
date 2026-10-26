@@ -4,12 +4,22 @@ export interface ThemeColors {
   primaryDark: string;
   primaryLight: string;
   primaryPressed: string;
+  primaryGradient: readonly [string, string, ...string[]];
 
   // Surfaces & Backgrounds
   background: string;
   surface: string;
+  surfaceElevated: string;
   surfaceVariant: string;
   card: string;
+
+  // Chips & Tab Bar
+  chipBackground: string;
+  chipActiveBackground: string;
+  chipBorder: string;
+  tabBarBackground: string;
+  tabBarBorder: string;
+  glowColor: string;
 
   // Typography
   text: string;
@@ -60,17 +70,27 @@ export interface ThemeColors {
 }
 
 export const lightColors: ThemeColors = {
-  // Primary Blue Brand
-  primary: '#1E70EB',
+  // Primary Blue Brand & Gradient
+  primary: '#2575E6',
   primaryDark: '#1558B5',
   primaryLight: '#EFF6FF',
   primaryPressed: '#175CD3',
+  primaryGradient: ['#2575E6', '#5B5BF0'] as const,
 
   // Clean White / Soft Cool-Gray Surfaces
   background: '#F8FAFC',
   surface: '#FFFFFF',
+  surfaceElevated: '#FFFFFF',
   surfaceVariant: '#F1F5F9',
   card: '#FFFFFF',
+
+  // Chips & Tab Bar
+  chipBackground: '#F1F5F9',
+  chipActiveBackground: '#2575E6',
+  chipBorder: '#E2E8F0',
+  tabBarBackground: 'rgba(255, 255, 255, 0.92)',
+  tabBarBorder: 'rgba(226, 232, 240, 0.8)',
+  glowColor: 'rgba(37, 117, 230, 0.35)',
 
   // High-Contrast Modern Slate Typography
   text: '#0F172A',
@@ -86,13 +106,13 @@ export const lightColors: ThemeColors = {
   placeholder: '#94A3B8',
 
   // Chat Colors: Brand Blue Sent / Soft Cool-Slate Received
-  messageSent: '#1E70EB',
+  messageSent: '#2575E6',
   messageSentText: '#FFFFFF',
   messageReceived: '#F1F5F9',
   messageReceivedText: '#0F172A',
   incomingMessage: '#F1F5F9',
   incomingMessageText: '#0F172A',
-  outgoingMessage: '#1E70EB',
+  outgoingMessage: '#2575E6',
   outgoingMessageText: '#FFFFFF',
   timestampIncoming: '#64748B',
   timestampOutgoing: 'rgba(255, 255, 255, 0.85)',
@@ -106,14 +126,14 @@ export const lightColors: ThemeColors = {
   warning: '#F59E0B',
   online: '#10B981',
   offline: '#94A3B8',
-  typing: '#1E70EB',
+  typing: '#2575E6',
 
   // Badges & Actions
-  badge: '#1E70EB',
+  badge: '#2575E6',
   badgeText: '#FFFFFF',
-  icon: '#1E70EB',
+  icon: '#2575E6',
   iconSecondary: '#64748B',
-  ripple: 'rgba(30, 112, 235, 0.12)',
+  ripple: 'rgba(37, 117, 230, 0.12)',
 
   // Invariants
   white: '#FFFFFF',
@@ -121,17 +141,27 @@ export const lightColors: ThemeColors = {
 };
 
 export const darkColors: ThemeColors = {
-  // Electric Royal Blue on Dark Navy
-  primary: '#2563EB',
+  // Electric Royal Blue on Dark Navy & Gradient
+  primary: '#3B82F6',
   primaryDark: '#1D4ED8',
   primaryLight: '#1E293B',
   primaryPressed: '#1D4ED8',
+  primaryGradient: ['#2575E6', '#5B5BF0'] as const,
 
   // Deep Navy Charcoal Surfaces (NOT pitch black)
   background: '#0B1120',
   surface: '#111C35',
+  surfaceElevated: '#192646',
   surfaceVariant: '#192646',
   card: '#111C35',
+
+  // Chips & Tab Bar
+  chipBackground: '#192646',
+  chipActiveBackground: '#2575E6',
+  chipBorder: '#1E2D4A',
+  tabBarBackground: 'rgba(17, 28, 53, 0.92)',
+  tabBarBorder: 'rgba(30, 45, 74, 0.8)',
+  glowColor: 'rgba(91, 91, 240, 0.45)',
 
   // High-Contrast Clean White / Slate Typography
   text: '#F8FAFC',
@@ -147,7 +177,7 @@ export const darkColors: ThemeColors = {
   placeholder: '#64748B',
 
   // Chat Colors: Electric Blue Sent / Dark Navy Slate Received
-  messageSent: '#2563EB',
+  messageSent: '#2575E6',
   messageSentText: '#FFFFFF',
   messageReceived: '#192646',
   messageReceivedText: '#F8FAFC',

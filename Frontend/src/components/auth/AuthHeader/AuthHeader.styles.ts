@@ -4,7 +4,7 @@ import { theme as defaultTheme, Theme } from '@/theme';
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
-      marginBottom: theme.spacing.xl,
+      marginBottom: 32,
       alignItems: 'center',
       width: '100%',
     },
@@ -14,7 +14,7 @@ export const createStyles = (theme: Theme) =>
       padding: theme.spacing.xs,
     },
     logoBadge: {
-      marginBottom: theme.spacing.lg,
+      marginBottom: 20,
       width: 76,
       height: 76,
       borderRadius: 22,
@@ -48,7 +48,7 @@ export const createStyles = (theme: Theme) =>
       ...theme.typography.heading,
       color: theme.colors.textPrimary,
       textAlign: 'center',
-      marginBottom: theme.spacing.xs,
+      marginBottom: 8,
     },
     subtitle: {
       ...theme.typography.body,

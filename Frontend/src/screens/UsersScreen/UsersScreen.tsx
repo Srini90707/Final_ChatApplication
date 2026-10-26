@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FlatList,
-  Image,
   RefreshControl,
+  ScrollView,
   Text,
   TouchableOpacity,
   View,
@@ -15,23 +15,25 @@ import {
   ConversationSearchBar,
   EmptyChatsState,
 } from '@/components/chat';
-import { ChatSkeletonList, ErrorView } from '@/components/common';
+import { ChatSkeletonList, ErrorView, FilterChip } from '@/components/common';
+import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
 import { useTheme, useThemedStyles } from '@/theme';
 import { User } from '@/types/chat';
 import { createStyles } from './UsersScreen.styles';
 
-const getInitials = (name?: string | null): string => {
-  if (!name || !name.trim()) return 'U';
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return parts[0].substring(0, 2).toUpperCase();
-};
+export interface UsersScreenProps {
+  isActive?: boolean;
+  onNavigateToPeople?: () => void;
+  onUnreadCountChange?: (count: number) => void;
+}
 
-export const UsersScreen: React.FC = () => {
+export const UsersScreen: React.FC<UsersScreenProps> = ({
+  isActive = true,
+  onNavigateToPeople,
+  onUnreadCountChange,
+}) => {
   const router = useRouter();
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -44,45 +46,49 @@ export const UsersScreen: React.FC = () => {
     error,
     searchQuery,
     setSearchQuery,
+    activeFilter,
+    setActiveFilter,
+    unreadCountTotal,
+    onlineCountTotal,
     refreshUsers,
   } = useChat();
+
+  // Notify parent of unread counts
+  React.useEffect(() => {
+    onUnreadCountChange?.(unreadCountTotal);
+  }, [unreadCountTotal, onUnreadCountChange]);
+
+  // When tab becomes active (e.g. switched from People to Chats), refresh conversations
+  React.useEffect(() => {
+    if (isActive) {
+      refreshUsers();
+    }
+  }, [isActive, refreshUsers]);
 
   React.useEffect(() => {
     const phone = currentUser?.mobileNumber || currentUser?.id;
     if (phone) {
+      import('@/services/notification/notifeeService').then(({ requestNotificationPermission }) => {
+        requestNotificationPermission();
+      });
       import('@/services/notification/notificationService').then(({ notificationService }) => {
         notificationService.registerForPushNotificationsAsync(phone);
       });
     }
   }, [currentUser]);
 
-  const currentUserImageUri = useMemo(() => {
-    if (!currentUser) return null;
-    if (currentUser.profileImage) {
-      return currentUser.profileImage.startsWith('data:')
-        ? currentUser.profileImage
-        : `data:image/jpeg;base64,${currentUser.profileImage}`;
-    }
-    if (currentUser.avatar) {
-      return currentUser.avatar;
-    }
-    return null;
-  }, [currentUser]);
-
-  const currentUserInitials = useMemo(
-    () => getInitials(currentUser?.name),
-    [currentUser?.name]
-  );
-
   const handleUserPress = (user: User) => {
-    router.push({
-      pathname: '/(main)/chat/[userId]',
-      params: { userId: user.id },
-    });
-  };
-
-  const handleNewChatPress = () => {
-    router.push('/(main)/new-chat');
+    if (user.isGroup && user.groupId) {
+      router.push({
+        pathname: '/(main)/groups/[groupId]' as any,
+        params: { groupId: user.groupId },
+      });
+    } else {
+      router.push({
+        pathname: '/(main)/chat/[userId]',
+        params: { userId: user.id },
+      });
+    }
   };
 
   const handleProfilePress = () => {
@@ -90,77 +96,77 @@ export const UsersScreen: React.FC = () => {
   };
 
   const hasConversations = users.length > 0;
-  const isSearchEmpty = hasConversations && filteredUsers.length === 0 && searchQuery.trim().length > 0;
+  const isSearching = searchQuery.trim().length > 0;
+  const isSearchEmpty = isSearching && filteredUsers.length === 0;
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      {/* 2. Redesigned Chat Header */}
+      {/* Global Active Safety Session Banner */}
+      <MeetSafeActiveBanner />
+
+      {/* Modern Header */}
       <View style={styles.header}>
-        {/* Top Bar: User Profile Avatar, Name, Online Indicator, and Action Buttons */}
-        <View style={styles.headerTopBar}>
-          <TouchableOpacity
-            style={styles.headerUserProfile}
-            onPress={handleProfilePress}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="View profile"
-          >
-            <View style={styles.headerAvatarContainer}>
-              {currentUserImageUri ? (
-                <Image
-                  source={{ uri: currentUserImageUri }}
-                  style={styles.headerAvatarImage}
-                />
-              ) : (
-                <View style={styles.headerAvatarPlaceholder}>
-                  <Text style={styles.headerAvatarInitials}>
-                    {currentUserInitials}
-                  </Text>
-                </View>
-              )}
-              {/* Online Indicator Dot on Avatar */}
-              <View style={styles.headerOnlineDot} />
-            </View>
-
-            <View style={styles.headerUserTextCol}>
-              <View style={styles.headerGreetingRow}>
-                <Text style={styles.headerGreeting}>Hey,</Text>
-                <View style={styles.headerOnlinePill}>
-                  <View style={styles.headerOnlinePillDot} />
-                  <Text style={styles.headerOnlinePillText}>Online</Text>
-                </View>
+        {/* Header Top Row: Title + Total Chats on left, Settings gear on right */}
+        <View style={styles.headerTopRow}>
+          <View style={styles.headerTitleContainer}>
+            <Text style={styles.headerLargeTitle}>Chats</Text>
+            {hasConversations && (
+              <View style={styles.headerCountBadge}>
+                <Text style={styles.headerCountText}>{users.length}</Text>
               </View>
-              <Text style={styles.headerUserName} numberOfLines={1}>
-                {currentUser?.name || 'You'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Right Status Pill to balance top bar */}
-          <View style={styles.headerStatusBadge}>
-            <Ionicons name="chatbubbles" size={13} color="#2675E8" />
-            <Text style={styles.headerStatusText}>
-              {hasConversations ? `${users.length} Active` : 'All Chats'}
-            </Text>
+            )}
           </View>
         </View>
 
-        {/* Screen Title: "Chats" with Count Badge */}
-        <View style={styles.headerTitleRow}>
-          <Text style={styles.headerLargeTitle}>Chats</Text>
-          {hasConversations && (
-            <View style={styles.headerCountBadge}>
-              <Text style={styles.headerCountText}>{users.length}</Text>
-            </View>
-          )}
-        </View>
-
-        {/* 3. Search Bar */}
+        {/* Full-width Search Bar with Focus Glow */}
         <ConversationSearchBar
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search conversations"
+          onClear={() => setSearchQuery('')}
+          placeholder="Search chats or messages..."
         />
+
+        {/* Filter Chips (All | Unread | Online) */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScroll}
+          keyboardShouldPersistTaps="handled"
+        >
+          <FilterChip
+            label="All"
+            count={users.length}
+            isActive={activeFilter === 'all'}
+            onPress={() => setActiveFilter('all')}
+          />
+          <FilterChip
+            label="Unread"
+            count={unreadCountTotal}
+            isActive={activeFilter === 'unread'}
+            onPress={() => setActiveFilter('unread')}
+          />
+          <FilterChip
+            label="Online"
+            count={onlineCountTotal}
+            isActive={activeFilter === 'online'}
+            onPress={() => setActiveFilter('online')}
+            showDot={true}
+          />
+        </ScrollView>
+
+        {/* Live Search Feedback Bar */}
+        {isSearching && (
+          <View style={styles.searchFeedbackRow}>
+            <Text style={styles.searchFeedbackText}>
+              {filteredUsers.length === 1
+                ? '1 conversation found'
+                : `${filteredUsers.length} conversations found`}
+            </Text>
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.searchFeedbackClear}>Clear</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {/* Main Content Area */}
@@ -173,35 +179,47 @@ export const UsersScreen: React.FC = () => {
           onRetry={refreshUsers}
           retryText="Try Again"
         />
-      ) : !hasConversations ? (
-        /* 4. Premium Empty State (Centered when no conversations) */
-        <EmptyChatsState onStartNewChat={handleNewChatPress} />
       ) : isSearchEmpty ? (
         /* Empty Search State */
         <View style={styles.emptySearchContainer}>
           <View style={styles.emptySearchIconCircle}>
             <Ionicons
               name="search-outline"
-              size={30}
-              color={theme.isDark ? '#94A3B8' : '#78869A'}
+              size={32}
+              color={theme.colors.primary}
             />
           </View>
           <Text style={styles.emptySearchTitle}>No conversations found</Text>
           <Text style={styles.emptySearchSubtitle}>
-            {`No contacts match "${searchQuery}"`}
+            {`No contacts or chats match "${searchQuery.trim()}"`}
           </Text>
-          <TouchableOpacity
-            style={styles.clearSearchBtn}
-            onPress={() => setSearchQuery('')}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-          >
-            <Text style={styles.clearSearchBtnText}>Clear Search</Text>
-          </TouchableOpacity>
+          <View style={styles.emptySearchActionsRow}>
+            <TouchableOpacity
+              style={styles.clearSearchBtn}
+              onPress={() => setSearchQuery('')}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.clearSearchBtnText}>Clear Search</Text>
+            </TouchableOpacity>
+            {onNavigateToPeople && (
+              <TouchableOpacity
+                style={styles.searchPeopleBtn}
+                onPress={onNavigateToPeople}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="people" size={15} color="#FFFFFF" />
+                <Text style={styles.searchPeopleBtnText}>Find in People</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
+      ) : !hasConversations ? (
+        /* Premium Empty State */
+        <EmptyChatsState
+          onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+        />
       ) : (
-        /* 5. Polished Conversation List */
+        /* Polished Conversation List */
         <View style={styles.contentArea}>
           <FlatList
             data={filteredUsers}
@@ -211,26 +229,17 @@ export const UsersScreen: React.FC = () => {
             )}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={refreshUsers}
-                tintColor="#2675E8"
-                colors={['#2675E8']}
+                tintColor={theme.colors.primary}
+                colors={[theme.colors.primary]}
               />
             }
           />
-
-          {/* 6. Floating Action Button (Only shown when conversations exist) */}
-          <TouchableOpacity
-            style={styles.fab}
-            onPress={handleNewChatPress}
-            activeOpacity={0.85}
-            accessibilityLabel="Start New Chat"
-            accessibilityRole="button"
-          >
-            <Ionicons name="chatbubble-ellipses" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
         </View>
       )}
     </SafeAreaView>

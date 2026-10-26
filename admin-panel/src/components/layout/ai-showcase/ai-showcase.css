@@ -1,0 +1,110 @@
+/* AI Showcase Animations */
+
+@keyframes showcaseOrbPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 50px rgba(255, 107, 26, 0.4), 0 0 100px rgba(96, 165, 250, 0.25), inset 0 0 30px rgba(255, 255, 255, 0.6);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 75px rgba(255, 107, 26, 0.6), 0 0 130px rgba(96, 165, 250, 0.4), inset 0 0 45px rgba(255, 255, 255, 0.8);
+  }
+}
+
+@keyframes showcaseSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes showcaseSpinReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes showcaseFloat1 {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-10px) rotate(1deg); }
+}
+
+@keyframes showcaseFloat2 {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(10px) rotate(-1deg); }
+}
+
+@keyframes showcaseFloat3 {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-7px) rotate(-1.5deg); }
+}
+
+@keyframes showcaseWave {
+  0%, 100% { height: 6px; }
+  50% { height: 22px; }
+}
+
+@keyframes showcaseDot {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-3px); }
+}
+
+@keyframes showcaseGlowShift {
+  0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.6; }
+  50% { transform: scale(1.15) translate(15px, -10px); opacity: 0.85; }
+}
+
+.showcase-orb-pulse {
+  animation: showcaseOrbPulse 4s ease-in-out infinite;
+}
+
+.showcase-spin-slow {
+  animation: showcaseSpin 22s linear infinite;
+}
+
+.showcase-spin-reverse {
+  animation: showcaseSpinReverse 28s linear infinite;
+}
+
+.showcase-float-1 {
+  animation: showcaseFloat1 5.8s ease-in-out infinite;
+}
+
+.showcase-float-2 {
+  animation: showcaseFloat2 6.8s ease-in-out infinite;
+}
+
+.showcase-float-3 {
+  animation: showcaseFloat3 5.2s ease-in-out infinite;
+}
+
+.showcase-glow-shift {
+  animation: showcaseGlowShift 8s ease-in-out infinite;
+}
+
+.showcase-wave-1 { animation: showcaseWave 1.1s ease-in-out infinite; }
+.showcase-wave-2 { animation: showcaseWave 0.85s ease-in-out 0.2s infinite; }
+.showcase-wave-3 { animation: showcaseWave 1.35s ease-in-out 0.4s infinite; }
+.showcase-wave-4 { animation: showcaseWave 1.05s ease-in-out 0.1s infinite; }
+.showcase-wave-5 { animation: showcaseWave 1.25s ease-in-out 0.3s infinite; }
+
+.showcase-dot-1 { animation: showcaseDot 1.3s ease-in-out infinite; }
+.showcase-dot-2 { animation: showcaseDot 1.3s ease-in-out 0.2s infinite; }
+.showcase-dot-3 { animation: showcaseDot 1.3s ease-in-out 0.4s infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-orb-pulse,
+  .showcase-spin-slow,
+  .showcase-spin-reverse,
+  .showcase-float-1,
+  .showcase-float-2,
+  .showcase-float-3,
+  .showcase-glow-shift,
+  .showcase-wave-1,
+  .showcase-wave-2,
+  .showcase-wave-3,
+  .showcase-wave-4,
+  .showcase-wave-5,
+  .showcase-dot-1,
+  .showcase-dot-2,
+  .showcase-dot-3 {
+    animation: none !important;
+  }
+}

@@ -6,6 +6,8 @@ import com.chatapp.websocket.dto.ChatMessageDto;
 import com.chatapp.websocket.entity.ChatMessage;
 import com.chatapp.websocket.mapper.ChatMessageMapper;
 import com.chatapp.websocket.repository.ChatMessageRepository;
+import com.chatapp.chat.repository.ChatGroupRepository;
+import com.chatapp.chat.repository.GroupMemberRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -37,6 +39,8 @@ public class MessageServiceImpl implements MessageService {
     private final SimpMessagingTemplate messagingTemplate;
     private final com.chatapp.notification.service.PushNotificationService pushNotificationService;
     private final ChatMessageMapper chatMessageMapper;
+    private final GroupMemberRepository groupMemberRepository;
+    private final ChatGroupRepository groupRepository;
 
     @Override
     @Transactional
@@ -50,11 +54,15 @@ public class MessageServiceImpl implements MessageService {
 
         // 1. Normalise sender and receiver IDs before persisting
         String normalisedSenderId = UserIdNormaliser.normalise(dto.getSenderId());
-        String normalisedReceiverId = UserIdNormaliser.normalise(dto.getReceiverId());
+        String normalisedReceiverId = (dto.getReceiverId() != null && !dto.getReceiverId().isBlank())
+                ? UserIdNormaliser.normalise(dto.getReceiverId())
+                : null;
+        String groupId = dto.getGroupId();
 
         ChatMessage entity = ChatMessage.builder()
                 .senderId(normalisedSenderId)
                 .receiverId(normalisedReceiverId)
+                .groupId(groupId)
                 .content(content)
                 .status("sent")
                 .messageType(type)
@@ -72,6 +80,7 @@ public class MessageServiceImpl implements MessageService {
                 .id(saved.getId())
                 .senderId(saved.getSenderId())
                 .receiverId(saved.getReceiverId())
+                .groupId(saved.getGroupId())
                 .text(saved.getContent())
                 .status(saved.getStatus())
                 .messageType(saved.getMessageType())
@@ -81,44 +90,93 @@ public class MessageServiceImpl implements MessageService {
                 .timestamp(createdTime.format(DateTimeFormatter.ISO_DATE_TIME))
                 .build();
 
-        // 3a. Push in real-time to the recipient's private queue: /user/{receiverId}/queue/messages
-        String receiver = saved.getReceiverId() != null ? saved.getReceiverId().trim() : "";
-        messagingTemplate.convertAndSendToUser(
-                receiver,
-                "/queue/messages",
-                responseDto
-        );
+        // 3a. If group message, broadcast to group room topic AND to all member queues
+        if (saved.getGroupId() != null && !saved.getGroupId().isBlank()) {
+            String groupTopic = "/topic/group." + saved.getGroupId();
+            messagingTemplate.convertAndSend(groupTopic, responseDto);
+            log.info("Broadcasted group message [{}] to {}", saved.getId(), groupTopic);
 
-        // Also send to alternate formatting (with or without '+') for compatibility
-        if (receiver.startsWith("+")) {
-            messagingTemplate.convertAndSendToUser(receiver.substring(1), "/queue/messages", responseDto);
-        } else {
-            messagingTemplate.convertAndSendToUser("+" + receiver, "/queue/messages", responseDto);
+            // Also push to every group member's private queue so their conversation list updates in real-time
+            try {
+                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(saved.getGroupId());
+                for (String memberId : memberUserIds) {
+                    if (memberId != null && !memberId.equals(saved.getSenderId())) {
+                        messagingTemplate.convertAndSendToUser(memberId, "/queue/messages", responseDto);
+                        if (memberId.startsWith("+")) {
+                            messagingTemplate.convertAndSendToUser(memberId.substring(1), "/queue/messages", responseDto);
+                        } else {
+                            messagingTemplate.convertAndSendToUser("+" + memberId, "/queue/messages", responseDto);
+                        }
+
+                        // Send push notification to group member
+                        try {
+                            pushNotificationService.sendChatNotification(
+                                    saved.getSenderId(),
+                                    memberId,
+                                    saved.getContent(),
+                                    saved.getMessageType()
+                            );
+                        } catch (Exception e) {
+                            log.debug("Push notification skipped for member {}: {}", memberId, e.getMessage());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to dispatch group message to individual member queues: {}", e.getMessage());
+            }
+
+            // Update group's updatedAt timestamp
+            try {
+                groupRepository.findById(saved.getGroupId()).ifPresent(group -> {
+                    group.setUpdatedAt(now);
+                    groupRepository.save(group);
+                });
+            } catch (Exception e) {
+                log.debug("Failed to update group timestamp: {}", e.getMessage());
+            }
         }
 
-        // 3b. Broadcast to the shared conversation room topic: /topic/chat.{roomId}
-        String roomId = getRoomId(saved.getSenderId(), saved.getReceiverId());
-        messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
+        // 3b. Push in real-time to the recipient's private queue: /user/{receiverId}/queue/messages (for direct 1-to-1)
+        String receiver = saved.getReceiverId() != null ? saved.getReceiverId().trim() : "";
+        if (!receiver.isEmpty()) {
+            messagingTemplate.convertAndSendToUser(
+                    receiver,
+                    "/queue/messages",
+                    responseDto
+            );
 
-        // Also broadcast to 10-digit room topic in case client connected with 10 digits
-        String room10 = getRoomId10(saved.getSenderId(), saved.getReceiverId());
-        if (!room10.equals(roomId)) {
-            messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
+            // Also send to alternate formatting (with or without '+') for compatibility
+            if (receiver.startsWith("+")) {
+                messagingTemplate.convertAndSendToUser(receiver.substring(1), "/queue/messages", responseDto);
+            } else {
+                messagingTemplate.convertAndSendToUser("+" + receiver, "/queue/messages", responseDto);
+            }
+
+            // Broadcast to the shared conversation room topic: /topic/chat.{roomId}
+            String roomId = getRoomId(saved.getSenderId(), saved.getReceiverId());
+            messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
+
+            // Also broadcast to 10-digit room topic in case client connected with 10 digits
+            String room10 = getRoomId10(saved.getSenderId(), saved.getReceiverId());
+            if (!room10.equals(roomId)) {
+                messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
+            }
         }
 
         log.info("Message [{}] successfully saved and dispatched", saved.getId());
-        log.debug("Message [{}] details: roomId={}, room10={}, receiver={}", saved.getId(), roomId, room10, receiver);
 
-        // 4. Send Firebase push notification to recipient's device
-        try {
-            pushNotificationService.sendChatNotification(
-                    saved.getSenderId(),
-                    saved.getReceiverId(),
-                    saved.getContent(),
-                    saved.getMessageType()
-            );
-        } catch (Exception e) {
-            log.warn("Push notification dispatch failed: {}", e.getMessage());
+        // 4. Send Firebase push notification to recipient's device if direct message
+        if (!receiver.isEmpty()) {
+            try {
+                pushNotificationService.sendChatNotification(
+                        saved.getSenderId(),
+                        saved.getReceiverId(),
+                        saved.getContent(),
+                        saved.getMessageType()
+                );
+            } catch (Exception e) {
+                log.warn("Push notification dispatch failed: {}", e.getMessage());
+            }
         }
 
         return responseDto;
@@ -176,6 +234,227 @@ public class MessageServiceImpl implements MessageService {
         Pageable pageable = PageRequest.of(0, 100, Sort.by(Sort.Direction.ASC, "createdAt"));
         Page<ChatMessage> pageResult = messageRepository.findChatHistory(u1, u2, pageable);
         return chatMessageMapper.toDtoList(pageResult.getContent());
+    }
+
+    @Override
+    @Transactional
+    public ChatMessageDto updateMessage(String messageId, String newContent, String senderId) {
+        // 1. Validation: Message ID and content must not be blank
+        if (messageId == null || messageId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message ID must not be blank");
+        }
+        if (newContent == null || newContent.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content must not be blank");
+        }
+
+        // 2. Lookup existing message entity in DB
+        ChatMessage message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found: " + messageId));
+
+        // 3. Security / Authorization: only original sender can edit their own message
+        String normalisedEditor = UserIdNormaliser.normalise(senderId);
+        String normalisedOriginalSender = UserIdNormaliser.normalise(message.getSenderId());
+
+        if (normalisedEditor == null || !normalisedEditor.equals(normalisedOriginalSender)) {
+            log.warn("Unauthorized edit attempt for message [{}] by user [{}] (actual sender: [{}])",
+                    messageId, senderId, message.getSenderId());
+            throw new AccessDeniedException("You are not authorized to edit this message");
+        }
+
+        // 4. Update the entity state
+        message.setContent(newContent.trim());
+        message.setIsEdited(true);
+        message.setUpdatedAt(LocalDateTime.now());
+
+        ChatMessage updated = messageRepository.save(message);
+        log.info("Message [{}] edited successfully by user [{}]", messageId, senderId);
+
+        // 5. Convert entity to DTO for response and real-time broadcasting
+        ChatMessageDto responseDto = chatMessageMapper.toDto(updated);
+
+        // 6. Real-time WebSocket synchronization
+        if (updated.getGroupId() != null && !updated.getGroupId().isBlank()) {
+            // Group chat: broadcast to group topic and all member queues
+            String groupTopic = "/topic/group." + updated.getGroupId();
+            messagingTemplate.convertAndSend(groupTopic, responseDto);
+
+            try {
+                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(updated.getGroupId());
+                for (String memberId : memberUserIds) {
+                    if (memberId != null) {
+                        dispatchToUserQueues(memberId, responseDto);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to dispatch edited group message to member queues: {}", e.getMessage());
+            }
+        } else {
+            // Direct 1-on-1 chat: broadcast to shared conversation room topic
+            String roomId = getRoomId(updated.getSenderId(), updated.getReceiverId());
+            messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
+
+            String room10 = getRoomId10(updated.getSenderId(), updated.getReceiverId());
+            if (!room10.equals(roomId)) {
+                messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
+            }
+
+            // Push to recipient's private queue
+            if (updated.getReceiverId() != null && !updated.getReceiverId().isBlank()) {
+                dispatchToUserQueues(updated.getReceiverId(), responseDto);
+            }
+
+            // Also push to sender's private queue (to sync other open tabs/devices)
+            dispatchToUserQueues(updated.getSenderId(), responseDto);
+        }
+
+        return responseDto;
+    }
+
+    @Override
+    @Transactional
+    public ChatMessageDto updateMessage(String messageId, String newContent) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
+            throw new AccessDeniedException("User is not authenticated");
+        }
+        return updateMessage(messageId, newContent, authentication.getName());
+    }
+
+    @Override
+    @Transactional
+    public ChatMessageDto deleteMessage(String messageId, String userId, String deleteType) {
+        // 1. Validation: Message ID must not be blank
+        if (messageId == null || messageId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message ID must not be blank");
+        }
+
+        // 2. Lookup existing message entity in DB
+        ChatMessage message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found: " + messageId));
+
+        String normalisedUser = UserIdNormaliser.normalise(userId);
+        String normalisedSender = UserIdNormaliser.normalise(message.getSenderId());
+        String normalisedReceiver = UserIdNormaliser.normalise(message.getReceiverId());
+
+        boolean isDeleteForEveryone = "FOR_EVERYONE".equalsIgnoreCase(deleteType);
+
+        if (isDeleteForEveryone) {
+            // Delete for everyone: only the original sender can delete for everyone
+            if (normalisedUser == null || !normalisedUser.equals(normalisedSender)) {
+                log.warn("Unauthorized delete for everyone attempt for message [{}] by user [{}] (actual sender: [{}])",
+                        messageId, userId, message.getSenderId());
+                throw new AccessDeniedException("You are not authorized to delete this message for everyone");
+            }
+
+            // Soft-delete tombstoning: wipe sensitive content and media attachments
+            message.setContent("This message was deleted");
+            message.setStatus("deleted");
+            message.setIsDeleted(true);
+            message.setAttachmentUrl(null);
+            message.setAttachmentName(null);
+            message.setAttachmentSize(null);
+            message.setUpdatedAt(LocalDateTime.now());
+
+            ChatMessage updated = messageRepository.save(message);
+            log.info("Message [{}] deleted for everyone by user [{}]", messageId, userId);
+
+            ChatMessageDto responseDto = chatMessageMapper.toDto(updated);
+            responseDto.setDeleteType("FOR_EVERYONE");
+
+            // Real-time WebSocket synchronization for all participants
+            broadcastDeletion(updated, responseDto);
+
+            return responseDto;
+        } else {
+            // Delete for me: either sender or recipient can delete for themselves
+            boolean isParticipant = (normalisedUser != null && (normalisedUser.equals(normalisedSender) || normalisedUser.equals(normalisedReceiver)));
+            if (!isParticipant && (message.getGroupId() == null || message.getGroupId().isBlank())) {
+                log.warn("Unauthorized delete for me attempt for message [{}] by non-participant [{}]",
+                        messageId, userId);
+                throw new AccessDeniedException("You are not authorized to delete this message");
+            }
+
+            String existing = message.getDeletedByUsers() != null ? message.getDeletedByUsers() : "";
+            if (!existing.contains("," + normalisedUser + ",")) {
+                message.setDeletedByUsers(existing + (existing.endsWith(",") ? "" : ",") + normalisedUser + ",");
+            }
+
+            ChatMessage updated = messageRepository.save(message);
+            log.info("Message [{}] deleted for me by user [{}]", messageId, userId);
+
+            ChatMessageDto responseDto = chatMessageMapper.toDto(updated);
+            responseDto.setDeleteType("FOR_ME");
+            responseDto.setStatus("deleted_for_me");
+
+            // Only push to the requesting user's private queue (to sync any other open tabs/devices)
+            if (userId != null && !userId.isBlank()) {
+                dispatchToUserQueues(userId, responseDto);
+            }
+
+            return responseDto;
+        }
+    }
+
+    @Override
+    @Transactional
+    public ChatMessageDto deleteMessage(String messageId, String senderId) {
+        return deleteMessage(messageId, senderId, "FOR_EVERYONE");
+    }
+
+    private void broadcastDeletion(ChatMessage updated, ChatMessageDto responseDto) {
+        if (updated.getGroupId() != null && !updated.getGroupId().isBlank()) {
+            // Group chat: broadcast deletion to group topic and all member queues
+            String groupTopic = "/topic/group." + updated.getGroupId();
+            messagingTemplate.convertAndSend(groupTopic, responseDto);
+
+            try {
+                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(updated.getGroupId());
+                for (String memberId : memberUserIds) {
+                    if (memberId != null) {
+                        dispatchToUserQueues(memberId, responseDto);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to dispatch deleted group message to member queues: {}", e.getMessage());
+            }
+        } else {
+            // Direct 1-on-1 chat: broadcast deletion to shared conversation room topic
+            String roomId = getRoomId(updated.getSenderId(), updated.getReceiverId());
+            messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
+
+            String room10 = getRoomId10(updated.getSenderId(), updated.getReceiverId());
+            if (!room10.equals(roomId)) {
+                messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
+            }
+
+            // Push to recipient's private queue
+            if (updated.getReceiverId() != null && !updated.getReceiverId().isBlank()) {
+                dispatchToUserQueues(updated.getReceiverId(), responseDto);
+            }
+
+            // Also push to sender's private queue (to sync other open tabs/devices)
+            dispatchToUserQueues(updated.getSenderId(), responseDto);
+        }
+    }
+
+    @Override
+    @Transactional
+    public ChatMessageDto deleteMessage(String messageId) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
+            throw new AccessDeniedException("User is not authenticated");
+        }
+        return deleteMessage(messageId, authentication.getName());
+    }
+
+    private void dispatchToUserQueues(String userId, ChatMessageDto dto) {
+        if (userId == null || userId.isBlank()) return;
+        messagingTemplate.convertAndSendToUser(userId, "/queue/messages", dto);
+        if (userId.startsWith("+")) {
+            messagingTemplate.convertAndSendToUser(userId.substring(1), "/queue/messages", dto);
+        } else {
+            messagingTemplate.convertAndSendToUser("+" + userId, "/queue/messages", dto);
+        }
     }
 
     private String getRoomId(String user1, String user2) {

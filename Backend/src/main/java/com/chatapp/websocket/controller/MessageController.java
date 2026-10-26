@@ -110,4 +110,51 @@ public class MessageController {
         ChatMessageDto savedMessage = messageService.sendMessage(messageDto);
         return ResponseEntity.ok(savedMessage);
     }
+
+    /**
+     * REST API: Updates an existing message's text content.
+     * PUT /messages/{messageId}
+     */
+    @PutMapping("/messages/{messageId}")
+    public ResponseEntity<ChatMessageDto> updateMessage(
+            @PathVariable("messageId") String messageId,
+            @RequestBody Map<String, String> payload,
+            Principal principal
+    ) {
+        String newContent = payload.getOrDefault("text", payload.get("content"));
+        String senderId = (principal != null) ? principal.getName() : payload.get("senderId");
+
+        ChatMessageDto updated = messageService.updateMessage(messageId, newContent, senderId);
+        return ResponseEntity.ok(updated);
+    }
+
+    @MessageMapping("/chat.edit")
+    public void handleEditMessage(@Payload ChatMessageDto messageDto, Principal principal) {
+        String senderId = (principal != null) ? principal.getName() : messageDto.getSenderId();
+        messageService.updateMessage(messageDto.getId(), messageDto.getText(), senderId);
+    }
+
+    
+    @DeleteMapping("/messages/{messageId}")
+    public ResponseEntity<ChatMessageDto> deleteMessage(
+            @PathVariable("messageId") String messageId,
+            @RequestParam(value = "senderId", required = false) String paramSenderId,
+            @RequestParam(value = "userId", required = false) String paramUserId,
+            @RequestParam(value = "deleteType", defaultValue = "FOR_EVERYONE") String deleteType,
+            Principal principal
+    ) {
+        String activeUser = (principal != null) ? principal.getName() : (paramUserId != null ? paramUserId : paramSenderId);
+        ChatMessageDto deleted = messageService.deleteMessage(messageId, activeUser, deleteType);
+        return ResponseEntity.ok(deleted);
+    }
+
+    
+    @MessageMapping("/chat.delete")
+    public void handleDeleteMessage(@Payload ChatMessageDto messageDto, Principal principal) {
+        String activeUser = (principal != null) ? principal.getName() : messageDto.getSenderId();
+        String deleteType = (messageDto.getDeleteType() != null && !messageDto.getDeleteType().isBlank())
+                ? messageDto.getDeleteType()
+                : "FOR_EVERYONE";
+        messageService.deleteMessage(messageDto.getId(), activeUser, deleteType);
+    }
 }

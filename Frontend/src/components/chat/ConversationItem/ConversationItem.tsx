@@ -1,27 +1,28 @@
 import React, { useMemo } from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useThemedStyles } from '@/theme';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { Avatar } from '@/components/common';
+import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 import { formatPreviewTime } from '@/utils/dateUtils';
-import { createStyles } from './ConversationItem.styles';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export interface ConversationItemProps {
   user: User;
   onPress: (user: User) => void;
 }
 
-const getInitials = (name?: string | null): string => {
-  if (!name || !name.trim()) return 'U';
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return parts[0].substring(0, 2).toUpperCase();
-};
-
 export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPress }) => {
-  const styles = useThemedStyles(createStyles);
+  const { theme } = useTheme();
+  const scale = useSharedValue(1);
+
   const hasUnread = (user.unreadCount ?? 0) > 0;
 
   const imageUri = useMemo(() => {
@@ -36,40 +37,85 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPres
     return null;
   }, [user.profileImage, user.avatar]);
 
-  const initials = useMemo(() => getInitials(user.name), [user.name]);
+  const firstName = useMemo(() => {
+    const parts = (user.name || '').trim().split(/\s+/);
+    return parts[0] || 'friend';
+  }, [user.name]);
+
+  const handlePressIn = () => {
+    scale.value = withSpring(0.98, { damping: 15, stiffness: 350 });
+  };
+
+  const handlePressOut = () => {
+    scale.value = withSpring(1, { damping: 15, stiffness: 350 });
+  };
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   return (
-    <TouchableOpacity
-      style={styles.container}
+    <AnimatedPressable
+      style={[
+        styles.container,
+        { backgroundColor: theme.colors.surface },
+        animStyle,
+      ]}
       onPress={() => onPress(user)}
-      activeOpacity={0.7}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       accessibilityRole="button"
       accessibilityLabel={`Conversation with ${user.name}`}
     >
-      {/* Avatar with optional online dot */}
+      {/* 52px Modern Avatar with Online Ring / Dot & Gradient Fallback */}
       <View style={styles.avatarWrapper}>
-        <View style={styles.avatar}>
-          {imageUri ? (
-            <Image source={{ uri: imageUri }} style={styles.avatarImage} />
-          ) : (
-            <Text style={styles.avatarInitials}>{initials}</Text>
-          )}
-        </View>
-        {user.isOnline && <View style={styles.onlineBadge} />}
+        <Avatar
+          name={user.name}
+          imageUri={imageUri}
+          size={52}
+          isOnline={user.isOnline}
+          showOnlineDot={!user.isGroup}
+          isGroup={user.isGroup}
+        />
       </View>
 
-      {/* Main Content */}
+      {/* Conversation Info */}
       <View style={styles.content}>
         <View style={styles.topRow}>
-          <Text
-            style={[styles.name, hasUnread && styles.nameUnread]}
-            numberOfLines={1}
-          >
-            {user.name}
-          </Text>
+          <View style={styles.nameContainer}>
+            <Text
+              style={[
+                styles.name,
+                { color: theme.colors.textPrimary },
+                hasUnread && styles.nameUnread,
+              ]}
+              numberOfLines={1}
+            >
+              {user.name}
+            </Text>
+            {user.isGroup && (
+              <View
+                style={[
+                  styles.groupTag,
+                  {
+                    backgroundColor: theme.isDark ? 'rgba(37, 117, 230, 0.2)' : '#EFF6FF',
+                    borderColor: theme.isDark ? '#2563EB' : '#DBEAFE',
+                  },
+                ]}
+              >
+                <Text style={styles.groupTagText}>Group</Text>
+              </View>
+            )}
+          </View>
 
           {user.lastMessageTime ? (
-            <Text style={[styles.time, hasUnread && styles.timeUnread]}>
+            <Text
+              style={[
+                styles.time,
+                { color: hasUnread ? '#2575E6' : theme.colors.textSecondary },
+                hasUnread && styles.timeUnread,
+              ]}
+            >
               {formatPreviewTime(user.lastMessageTime)}
             </Text>
           ) : null}
@@ -77,12 +123,12 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPres
 
         <View style={styles.bottomRow}>
           <View style={styles.messageRow}>
-            {/* Delivery/read checkmark if message exists and is not typing */}
+            {/* Delivery/read checkmark */}
             {user.lastMessage && !user.isTyping && (
               <Ionicons
                 name="checkmark-done"
                 size={16}
-                color={hasUnread ? '#2675E8' : '#78869A'}
+                color={hasUnread ? '#2575E6' : theme.colors.textSecondary}
                 style={styles.statusIcon}
               />
             )}
@@ -90,26 +136,133 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPres
             <Text
               style={[
                 styles.lastMessage,
-                hasUnread && styles.lastMessageUnread,
-                user.isTyping && styles.typingText,
+                { color: theme.colors.textSecondary },
+                hasUnread && [styles.lastMessageUnread, { color: theme.colors.textPrimary }],
+                user.isTyping && [styles.typingText, { color: '#2575E6' }],
+                !user.lastMessage && !user.isTyping && styles.emptyPromptText,
               ]}
               numberOfLines={1}
             >
-              {user.isTyping ? 'Typing...' : user.lastMessage || 'No messages yet'}
+              {user.isTyping
+                ? 'typing...'
+                : user.lastMessage || `Say hi to ${firstName}`}
             </Text>
           </View>
 
+          {/* Unread Pill Badge (Gradient) */}
           {hasUnread ? (
-            <View style={styles.unreadBadge}>
+            <LinearGradient
+              colors={['#2575E6', '#5B5BF0']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.unreadBadge}
+            >
               <Text style={styles.unreadText}>
                 {user.unreadCount && user.unreadCount > 99 ? '99+' : user.unreadCount}
               </Text>
-            </View>
+            </LinearGradient>
           ) : null}
         </View>
       </View>
-
-      <View style={styles.divider} />
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 };
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  avatarWrapper: {
+    marginRight: 14,
+  },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  nameContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  name: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  nameUnread: {
+    fontWeight: '700',
+  },
+  groupTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    marginLeft: 6,
+    borderWidth: 1,
+  },
+  groupTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#2575E6',
+  },
+  time: {
+    fontSize: 12,
+    fontWeight: '400',
+  },
+  timeUnread: {
+    fontWeight: '600',
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  messageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 10,
+  },
+  statusIcon: {
+    marginRight: 4,
+  },
+  lastMessage: {
+    fontSize: 14,
+    lineHeight: 18,
+    flex: 1,
+  },
+  lastMessageUnread: {
+    fontWeight: '600',
+  },
+  typingText: {
+    fontWeight: '600',
+    fontStyle: 'italic',
+  },
+  emptyPromptText: {
+    fontStyle: 'italic',
+    opacity: 0.8,
+  },
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+});

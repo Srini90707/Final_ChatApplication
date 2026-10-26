@@ -15,10 +15,17 @@ public interface ChatMessageMapper {
 
     @Mapping(target = "text", source = "content")
     @Mapping(target = "timestamp", source = "createdAt", qualifiedByName = "formatTimestamp")
+    @Mapping(target = "updatedAt", source = "updatedAt", qualifiedByName = "formatTimestamp")
+    @Mapping(target = "isEdited", source = "isEdited")
+    @Mapping(target = "isDeleted", source = "isDeleted")
+    @Mapping(target = "deleteType", ignore = true)
     ChatMessageDto toDto(ChatMessage message);
 
     @Mapping(target = "content", source = "text")
     @Mapping(target = "createdAt", ignore = true)
+    @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "isEdited", source = "isEdited")
+    @Mapping(target = "isDeleted", source = "isDeleted")
     ChatMessage toEntity(ChatMessageDto messageDto);
 
     List<ChatMessageDto> toDtoList(List<ChatMessage> messages);

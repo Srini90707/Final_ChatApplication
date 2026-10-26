@@ -18,4 +18,8 @@ public interface UserService {
     List<UserDto> getAllUsersExcept(String currentNumber);
 
     void updateFcmToken(String number, String token);
+
+    void updatePublicKey(String number, String publicKey);
+
+    String getPublicKey(String number);
 }

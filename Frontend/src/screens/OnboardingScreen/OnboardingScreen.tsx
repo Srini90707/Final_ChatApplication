@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { storageService } from '@/services/storage/storageService';
-import { useThemedStyles } from '@/theme';
+import { useTheme, useThemedStyles } from '@/theme';
 import { createStyles } from './OnboardingScreen.styles';
 
 const SLIDES = [
@@ -28,22 +28,27 @@ const SLIDES = [
     id: '2',
     image: require('../../../assets/images/onboarding-2.jpg'),
     title: 'Your World, In Chats',
-    subtitle: 'Message your friends, share moments, and stay close — always.',
+    subtitle: 'Message friends, share moments, and stay close — always.',
   },
   {
     id: '3',
     image: require('../../../assets/images/onboarding-3.jpg'),
     title: 'More Than Just Messages',
-    subtitle: 'Share photos, videos, voice notes, files and more.',
+    subtitle: 'Share photos, voice notes, files, and high-quality calls.',
   },
 ];
 
 export const OnboardingScreen: React.FC = () => {
   const router = useRouter();
+  const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { width, height } = useWindowDimensions();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
+
+  // Scaled down hero image dimensions
+  const cardWidth = Math.min(width * 0.78, 310);
+  const cardHeight = Math.min(height * 0.46, 370);
 
   const handleFinish = async () => {
     try {
@@ -65,6 +70,15 @@ export const OnboardingScreen: React.FC = () => {
     }
   };
 
+  const handleBack = () => {
+    if (activeIndex > 0) {
+      flatListRef.current?.scrollToIndex({
+        index: activeIndex - 1,
+        animated: true,
+      });
+    }
+  };
+
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const scrollOffset = event.nativeEvent.contentOffset.x;
     const index = Math.round(scrollOffset / width);
@@ -74,12 +88,21 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <StatusBar
+        barStyle={theme.isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
 
-      {/* Top Overlay: Skip Button */}
-      <SafeAreaView edges={['top']} style={styles.headerOverlay} pointerEvents="box-none">
-        {activeIndex < SLIDES.length - 1 && (
+      {/* Top Header: Brand Badge & Skip Button */}
+      <View style={styles.header}>
+        <View style={styles.brandBadge}>
+          <Ionicons name="chatbubbles" size={15} color={theme.colors.primary} />
+          <Text style={styles.brandBadgeText}>S Chat</Text>
+        </View>
+
+        {activeIndex < SLIDES.length - 1 ? (
           <TouchableOpacity
             style={styles.skipBtn}
             onPress={handleFinish}
@@ -88,35 +111,61 @@ export const OnboardingScreen: React.FC = () => {
             accessibilityLabel="Skip onboarding"
           >
             <Text style={styles.skipBtnText}>Skip</Text>
-          </TouchableOpacity>
-        )}
-      </SafeAreaView>
-
-      {/* Full-Screen Slides Pager */}
-      <FlatList
-        ref={flatListRef}
-        data={SLIDES}
-        keyExtractor={(item) => item.id}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        bounces={false}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        renderItem={({ item }) => (
-          <View style={[styles.slideItem, { width, height }]}>
-            <Image
-              source={item.image}
-              style={styles.image}
-              resizeMode="cover"
-              accessibilityLabel={`${item.title} - ${item.subtitle}`}
+            <Ionicons
+              name="chevron-forward"
+              size={14}
+              color={theme.colors.textSecondary}
             />
-          </View>
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 40 }} />
         )}
-      />
+      </View>
+
+      {/* Central Hero Slider */}
+      <View style={styles.pagerContainer}>
+        <FlatList
+          ref={flatListRef}
+          data={SLIDES}
+          keyExtractor={(item) => item.id}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          bounces={false}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+          renderItem={({ item }) => (
+            <View style={[styles.slideItem, { width }]}>
+              {/* Scaled-down Hero Card with Ambient Glow */}
+              <View style={styles.heroContainer}>
+                <View style={styles.ambientGlow} />
+                <View
+                  style={[
+                    styles.heroCard,
+                    { width: cardWidth, height: cardHeight },
+                  ]}
+                >
+                  <Image
+                    source={item.image}
+                    style={styles.image}
+                    resizeMode="cover"
+                    accessibilityLabel={`${item.title} - ${item.subtitle}`}
+                  />
+                </View>
+              </View>
+
+              {/* Slide Typography Block */}
+              <View style={styles.textContainer}>
+                <Text style={styles.slideTitle}>{item.title}</Text>
+                <Text style={styles.slideSubtitle}>{item.subtitle}</Text>
+              </View>
+            </View>
+          )}
+        />
+      </View>
 
       {/* Bottom Interactive Navigation */}
-      <SafeAreaView edges={['bottom']} style={styles.footerOverlay} pointerEvents="box-none">
+      <View style={styles.footer}>
         {/* Animated Dots */}
         <View style={styles.paginationDots}>
           {SLIDES.map((_, index) => (
@@ -130,30 +179,48 @@ export const OnboardingScreen: React.FC = () => {
           ))}
         </View>
 
-        {/* Action Button */}
-        {activeIndex < SLIDES.length - 1 ? (
-          <TouchableOpacity
-            style={styles.nextBtn}
-            onPress={handleNext}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Next slide"
-          >
-            <Ionicons name="arrow-forward" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={styles.startBtn}
-            onPress={handleFinish}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Let's start"
-          >
-            <Text style={styles.startBtnText}>{"Let's Start"}</Text>
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
-        )}
-      </SafeAreaView>
-    </View>
+        {/* Action Buttons: Back + Next/Get Started */}
+        <View style={styles.actionButtonsRow}>
+          {activeIndex > 0 && (
+            <TouchableOpacity
+              style={styles.backBtn}
+              onPress={handleBack}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Previous slide"
+            >
+              <Ionicons
+                name="arrow-back"
+                size={18}
+                color={theme.colors.textPrimary}
+              />
+            </TouchableOpacity>
+          )}
+
+          {activeIndex < SLIDES.length - 1 ? (
+            <TouchableOpacity
+              style={styles.nextBtn}
+              onPress={handleNext}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Next slide"
+            >
+              <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.startBtn}
+              onPress={handleFinish}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Get started"
+            >
+              <Text style={styles.startBtnText}>{"Get Started"}</Text>
+              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    </SafeAreaView>
   );
 };

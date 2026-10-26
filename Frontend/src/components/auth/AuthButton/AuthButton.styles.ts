@@ -12,6 +12,7 @@ export const createStyles = (theme: Theme) =>
       paddingHorizontal: theme.spacing.lg,
       flexDirection: 'row',
       gap: theme.spacing.sm,
+      width: '100%',
     },
     buttonDisabled: {
       backgroundColor: theme.colors.border,

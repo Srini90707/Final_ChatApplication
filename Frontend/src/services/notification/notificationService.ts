@@ -245,7 +245,7 @@ class NotificationService {
 
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: '💬 Verification Code',
+          title: 'Verification Code',
           body: `Your verification code is: ${otp}. Do not share this code with anyone.`,
           data: { type: 'otp', otp },
           sound: 'default',
@@ -276,7 +276,7 @@ class NotificationService {
 
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: senderName || '💬 New Message',
+          title: senderName || 'New Message',
           body: messageText || 'You received a new message',
           data: { type: 'chat', ...data },
           sound: 'default',

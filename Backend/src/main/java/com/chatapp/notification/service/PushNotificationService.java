@@ -6,13 +6,21 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.AndroidNotification;
 import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.Message;
+import com.google.firebase.messaging.MulticastMessage;
 import com.google.firebase.messaging.Notification;
+import com.chatapp.notification.dto.BroadcastNotificationRequest;
+import com.chatapp.notification.dto.BroadcastNotificationResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -26,8 +34,9 @@ public class PushNotificationService {
     }
 
     /**
-     * Send push notification for a chat message to the recipient's registered device.
+     * Send push notification for a chat message to the recipient's registered device asynchronously.
      */
+    @Async
     public void sendChatNotification(String senderNumber, String receiverNumber, String messageText, String messageType) {
         if (receiverNumber == null || receiverNumber.isBlank()) {
             return;
@@ -55,17 +64,18 @@ public class PushNotificationService {
         }
 
         // 3. Prepare notification body
+        boolean isEncrypted = messageText != null && messageText.startsWith("ENC:");
         String notificationBody;
         if ("image".equalsIgnoreCase(messageType)) {
-            notificationBody = (messageText != null && !messageText.isBlank()) 
+            notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
                     ? "📷 " + messageText 
                     : "📷 Photo";
         } else if ("pdf".equalsIgnoreCase(messageType) || "document".equalsIgnoreCase(messageType)) {
-            notificationBody = (messageText != null && !messageText.isBlank()) 
+            notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
                     ? "📄 " + messageText 
                     : "📄 Document";
         } else {
-            notificationBody = (messageText != null && !messageText.isBlank()) 
+            notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
                     ? messageText 
                     : "New message";
         }
@@ -257,5 +267,248 @@ public class PushNotificationService {
         } catch (Exception e) {
             log.error("Failed to send FCM Call notification to {}: {}", receiverNumber, e.getMessage());
         }
+    }
+
+    /**
+     * Send Meet Safe push notifications (Session start, Check-in prompt, Safety confirmation, or Emergency SOS).
+     */
+    @Async
+    public void sendMeetSafeNotification(
+            String recipientNumber,
+            String title,
+            String body,
+            String sessionId,
+            String eventType,
+            java.util.Map<String, String> additionalData
+    ) {
+        if (recipientNumber == null || recipientNumber.isBlank()) {
+            return;
+        }
+
+        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(recipientNumber);
+        if (recipientOpt.isEmpty()) {
+            log.debug("Meet Safe notification skipped: recipient not found for number {}", recipientNumber);
+            return;
+        }
+
+        User recipient = recipientOpt.get();
+        String fcmToken = recipient.getFcmToken();
+        if (!isValidFcmToken(fcmToken)) {
+            log.warn("Meet Safe notification skipped: recipient {} has no valid FCM token", recipientNumber);
+            return;
+        }
+
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Meet Safe notification to {}: [{}] - {} (Event: {})",
+                    recipientNumber, title, body, eventType);
+            return;
+        }
+
+        try {
+            boolean isEmergency = "EMERGENCY".equalsIgnoreCase(eventType);
+            Notification notification = Notification.builder()
+                    .setTitle(title)
+                    .setBody(body)
+                    .build();
+
+            AndroidConfig androidConfig = AndroidConfig.builder()
+                    .setPriority(AndroidConfig.Priority.HIGH)
+                    .setNotification(AndroidNotification.builder()
+                            .setChannelId(isEmergency ? "emergency" : "meetsafe")
+                            .setPriority(AndroidNotification.Priority.MAX)
+                            .setDefaultSound(true)
+                            .setDefaultVibrateTimings(true)
+                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
+                            .build())
+                    .build();
+
+            Message.Builder msgBuilder = Message.builder()
+                    .setToken(fcmToken)
+                    .setNotification(notification)
+                    .setAndroidConfig(androidConfig)
+                    .putData("type", "MEET_SAFE")
+                    .putData("eventType", eventType != null ? eventType : "UPDATE")
+                    .putData("sessionId", sessionId != null ? sessionId : "");
+
+            if (additionalData != null) {
+                additionalData.forEach((k, v) -> {
+                    if (k != null && v != null) {
+                        msgBuilder.putData(k, v);
+                    }
+                });
+            }
+
+            String response = FirebaseMessaging.getInstance().send(msgBuilder.build());
+            log.info("FCM Meet Safe notification sent to {} successfully: {}", recipientNumber, response);
+
+        } catch (Exception e) {
+            log.error("Failed to send FCM Meet Safe notification to {}: {}", recipientNumber, e.getMessage());
+        }
+    }
+
+    /**
+     * Send connection request / accepted push notification to target user.
+     */
+    public void sendConnectionNotification(String recipientNumber, String title, String body, String type, String senderNumber) {
+        if (recipientNumber == null || recipientNumber.isBlank()) {
+            return;
+        }
+
+        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(recipientNumber);
+        if (recipientOpt.isEmpty()) {
+            return;
+        }
+
+        String fcmToken = recipientOpt.get().getFcmToken();
+        if (!isValidFcmToken(fcmToken)) {
+            return;
+        }
+
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Connection notification to {}: [{}] - {}", recipientNumber, title, body);
+            return;
+        }
+
+        try {
+            Notification notification = Notification.builder()
+                    .setTitle(title)
+                    .setBody(body)
+                    .build();
+
+            AndroidConfig androidConfig = AndroidConfig.builder()
+                    .setPriority(AndroidConfig.Priority.HIGH)
+                    .setNotification(AndroidNotification.builder()
+                            .setChannelId("default")
+                            .setPriority(AndroidNotification.Priority.MAX)
+                            .setDefaultSound(true)
+                            .setDefaultVibrateTimings(true)
+                            .build())
+                    .build();
+
+            Message msg = Message.builder()
+                    .setToken(fcmToken)
+                    .setNotification(notification)
+                    .setAndroidConfig(androidConfig)
+                    .putData("type", type != null ? type : "CONNECTION_ALERT")
+                    .putData("senderId", senderNumber != null ? senderNumber : "")
+                    .build();
+
+            String response = FirebaseMessaging.getInstance().send(msg);
+            log.info("FCM Connection notification sent to {}: {}", recipientNumber, response);
+        } catch (Exception e) {
+            log.error("Failed to send FCM Connection notification to {}: {}", recipientNumber, e.getMessage());
+        }
+    }
+
+   
+    public BroadcastNotificationResponse sendBroadcastNotification(BroadcastNotificationRequest request) {
+        if (request == null || request.getTitle() == null || request.getTitle().isBlank()
+                || request.getBody() == null || request.getBody().isBlank()) {
+            return BroadcastNotificationResponse.builder()
+                    .success(false)
+                    .message("Invalid broadcast request: Title and Body are required")
+                    .sentAt(LocalDateTime.now())
+                    .build();
+        }
+
+        List<User> allUsers = userRepository.findAll();
+        int totalUsers = allUsers.size();
+
+        // Extract and filter unique valid device tokens
+        List<String> validTokens = allUsers.stream()
+                .map(User::getFcmToken)
+                .filter(this::isValidFcmToken)
+                .distinct()
+                .collect(Collectors.toList());
+
+        int eligibleTokens = validTokens.size();
+        log.info("Starting admin broadcast '{}' to {} eligible devices (out of {} total users)",
+                request.getTitle(), eligibleTokens, totalUsers);
+
+        if (eligibleTokens == 0) {
+            return BroadcastNotificationResponse.builder()
+                    .success(true)
+                    .message("No active devices with valid FCM tokens found to receive broadcast")
+                    .totalUsers(totalUsers)
+                    .eligibleTokens(0)
+                    .successCount(0)
+                    .failureCount(0)
+                    .sentAt(LocalDateTime.now())
+                    .build();
+        }
+
+        // Development fallback simulation when FirebaseApp credentials are not initialized
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Broadcast push dispatched to {} devices: [{}] - {}",
+                    eligibleTokens, request.getTitle(), request.getBody());
+            return BroadcastNotificationResponse.builder()
+                    .success(true)
+                    .message("[SIMULATION] Broadcast successfully dispatched to " + eligibleTokens + " devices (Firebase mock mode)")
+                    .totalUsers(totalUsers)
+                    .eligibleTokens(eligibleTokens)
+                    .successCount(eligibleTokens)
+                    .failureCount(0)
+                    .sentAt(LocalDateTime.now())
+                    .build();
+        }
+
+        java.util.concurrent.atomic.AtomicInteger totalSuccess = new java.util.concurrent.atomic.AtomicInteger(0);
+        java.util.concurrent.atomic.AtomicInteger totalFailure = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        Notification notification = Notification.builder()
+                .setTitle(request.getTitle())
+                .setBody(request.getBody())
+                .setImage(request.getImageUrl())
+                .build();
+
+        AndroidConfig androidConfig = AndroidConfig.builder()
+                .setPriority(AndroidConfig.Priority.HIGH)
+                .setNotification(AndroidNotification.builder()
+                        .setChannelId("default")
+                        .setPriority(AndroidNotification.Priority.MAX)
+                        .setDefaultSound(true)
+                        .setDefaultVibrateTimings(true)
+                        .setVisibility(AndroidNotification.Visibility.PUBLIC)
+                        .build())
+                .build();
+
+        validTokens.parallelStream().forEach(token -> {
+            try {
+                Message.Builder builder = Message.builder()
+                        .setToken(token)
+                        .setNotification(notification)
+                        .setAndroidConfig(androidConfig)
+                        .putData("type", "ADMIN_BROADCAST")
+                        .putData("title", request.getTitle())
+                        .putData("body", request.getBody())
+                        .putData("timestamp", LocalDateTime.now().toString());
+
+                if (request.getData() != null && !request.getData().isEmpty()) {
+                    builder.putAllData(request.getData());
+                }
+
+                String response = FirebaseMessaging.getInstance().send(builder.build());
+                log.debug("Broadcast notification delivered to token: {}", response);
+                totalSuccess.incrementAndGet();
+            } catch (Exception e) {
+                log.warn("Failed to dispatch broadcast to token {}: {}", token, e.getMessage());
+                totalFailure.incrementAndGet();
+            }
+        });
+
+        int successCount = totalSuccess.get();
+        int failureCount = totalFailure.get();
+        boolean overallSuccess = successCount > 0 || failureCount == 0;
+        String statusMessage = String.format("Broadcast processed for %d devices (%d delivered, %d failed)", eligibleTokens, successCount, failureCount);
+
+        return BroadcastNotificationResponse.builder()
+                .success(overallSuccess)
+                .message(statusMessage)
+                .totalUsers(totalUsers)
+                .eligibleTokens(eligibleTokens)
+                .successCount(successCount)
+                .failureCount(failureCount)
+                .sentAt(LocalDateTime.now())
+                .build();
     }
 }

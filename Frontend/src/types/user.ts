@@ -10,6 +10,10 @@ export interface User {
   lastMessage?: string;
   lastMessageTime?: string;
   unreadCount: number;
+  isGroup?: boolean;
+  groupId?: string;
+  memberCount?: number;
+  publicKey?: string;
 }
 
 export interface UserSearchResult {
@@ -20,6 +24,7 @@ export interface UserSearchResult {
   profileImage?: string;
   about?: string;
   isOnline: boolean;
+  publicKey?: string;
 }
 
 export type UserStatus = 'online' | 'offline' | 'typing';

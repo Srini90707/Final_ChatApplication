@@ -55,7 +55,8 @@ public class MediaController {
             // Determine message type
             String contentType = file.getContentType();
             String messageType = "document";
-            if (contentType != null && contentType.startsWith("image/")) {
+            if ((contentType != null && contentType.startsWith("image/"))
+                    || originalFileName.toLowerCase().matches(".*\\.(jpg|jpeg|png|webp|gif|bmp|heic)$")) {
                 messageType = "image";
             } else if ((contentType != null && contentType.equalsIgnoreCase("application/pdf"))
                     || originalFileName.toLowerCase().endsWith(".pdf")) {

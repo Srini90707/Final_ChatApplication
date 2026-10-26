@@ -13,10 +13,22 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
 
     @Query("""
         SELECT m FROM ChatMessage m
-        WHERE (m.senderId = :user1 AND m.receiverId = :user2)
-           OR (m.senderId = :user2 AND m.receiverId = :user1)
+        WHERE ((m.senderId = :user1 AND m.receiverId = :user2)
+           OR (m.senderId = :user2 AND m.receiverId = :user1))
+          AND (m.deletedByUsers IS NULL OR m.deletedByUsers NOT LIKE CONCAT('%,', :user1, ',%'))
     """)
     Page<ChatMessage> findChatHistory(@Param("user1") String user1,
                                       @Param("user2") String user2,
                                       Pageable pageable);
+
+    /**
+     * Retrieve paginated chat history for a specific group.
+     */
+    @Query("SELECT m FROM ChatMessage m WHERE m.groupId = :groupId ORDER BY m.createdAt DESC")
+    Page<ChatMessage> findGroupChatHistory(@Param("groupId") String groupId, Pageable pageable);
+
+    /**
+     * Retrieve the latest message in a group for conversation preview.
+     */
+    java.util.Optional<ChatMessage> findFirstByGroupIdOrderByCreatedAtDesc(String groupId);
 }

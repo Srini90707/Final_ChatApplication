@@ -1,46 +1,51 @@
 import { StyleSheet } from 'react-native';
 import { theme as defaultTheme, Theme } from '@/theme';
 
-export const createStyles = (theme: Theme) =>
-  StyleSheet.create({
+export const createStyles = (theme: Theme) => {
+  const isDark = theme.isDark;
+
+  return StyleSheet.create({
     container: {
-      paddingHorizontal: 20,
+      paddingHorizontal: 16,
       paddingTop: 4,
       paddingBottom: 8,
     },
     searchWrapper: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: theme.isDark ? '#192646' : '#EEF4FC',
-      borderRadius: 20,
+      backgroundColor: isDark ? '#162036' : '#F1F5F9',
+      borderRadius: 12,
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#E2ECF8',
-      paddingHorizontal: 16,
-      height: 48,
+      borderColor: isDark ? '#22314E' : '#E2E8F0',
+      paddingHorizontal: 12,
+      height: 42,
     },
     searchWrapperFocused: {
-      borderColor: '#2675E8',
-      backgroundColor: theme.isDark ? '#1E2D52' : '#FFFFFF',
-      shadowColor: '#2675E8',
+      borderColor: '#2563EB',
+      backgroundColor: isDark ? '#1A2644' : '#FFFFFF',
+      shadowColor: '#2563EB',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 1,
+      shadowOpacity: isDark ? 0.25 : 0.08,
+      shadowRadius: 6,
+      elevation: 2,
     },
     searchIcon: {
-      marginRight: 10,
+      marginRight: 8,
     },
     input: {
       flex: 1,
-      fontSize: 15,
-      fontWeight: '500',
-      color: theme.isDark ? '#F8FAFC' : '#172033',
+      fontSize: 14,
+      fontWeight: '400',
+      color: isDark ? '#F8FAFC' : '#0F172A',
       paddingVertical: 0,
+      paddingHorizontal: 0,
+      alignSelf: 'stretch',
     },
     clearBtn: {
       padding: 4,
-      marginLeft: 6,
+      marginLeft: 4,
     },
   });
+};
 
 export const styles = createStyles(defaultTheme);

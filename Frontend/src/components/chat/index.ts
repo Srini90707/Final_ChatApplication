@@ -9,3 +9,5 @@ export * from './ConversationSearchBar/ConversationSearchBar';
 export * from './EmptyChatsState/EmptyChatsState';
 export * from './UserListItem/UserListItem';
 export * from './UserSearchItem/UserSearchItem';
+export * from './ChatActionsSheet/ChatActionsSheet';
+export * from './ImageViewerModal/ImageViewerModal';

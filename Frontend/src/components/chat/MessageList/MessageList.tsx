@@ -1,12 +1,20 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { FlatList, Keyboard, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  Keyboard,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { EmptyState } from '@/components/common';
+import { useTheme, useThemedStyles } from '@/theme';
 import { Message, User } from '@/types/chat';
 import { TimelineItem, buildTimelineItems } from '@/utils/messageUtils';
 import { DateSeparator } from '../DateSeparator/DateSeparator';
 import { MessageBubble } from '../MessageBubble/MessageBubble';
 import { TypingIndicator } from '../TypingIndicator/TypingIndicator';
-import { useThemedStyles } from '@/theme';
 import { createStyles } from './MessageList.styles';
 
 interface MessageListProps {
@@ -16,6 +24,8 @@ interface MessageListProps {
   isTyping?: boolean;
   onQuickMessage?: (text: string) => void;
   onRetryMessage?: (message: Message) => void;
+  onEditMessage?: (message: Message) => void;
+  onDeleteMessage?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
 }
 
 export const MessageList: React.FC<MessageListProps> = ({
@@ -25,9 +35,13 @@ export const MessageList: React.FC<MessageListProps> = ({
   isTyping = false,
   onQuickMessage,
   onRetryMessage,
+  onEditMessage,
+  onDeleteMessage,
 }) => {
+  const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const flatListRef = useRef<FlatList<TimelineItem>>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const timelineItems = useMemo(() => {
     return buildTimelineItems(messages);
@@ -51,6 +65,18 @@ export const MessageList: React.FC<MessageListProps> = ({
     return () => showSub.remove();
   }, []);
 
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+    const paddingToBottom = 120;
+    const isCloseToBottom =
+      layoutMeasurement.height + contentOffset.y >= contentSize.height - paddingToBottom;
+    setShowScrollBottom(!isCloseToBottom && contentOffset.y > 100);
+  };
+
+  const scrollToBottom = () => {
+    flatListRef.current?.scrollToEnd({ animated: true });
+  };
+
   if (messages.length === 0) {
     return (
       <View style={styles.emptyContainer}>
@@ -58,14 +84,14 @@ export const MessageList: React.FC<MessageListProps> = ({
           iconName="chatbubbles-outline"
           title={chatPartner ? `Chat with ${chatPartner.name}` : 'No messages yet'}
           description="Send a message or tap below to start the conversation."
-          actionLabel="👋 Say Hello"
-          onAction={() => onQuickMessage?.('👋 Hi there!')}
+          actionLabel="Say Hello"
+          onAction={() => onQuickMessage?.('Hi there!')}
         />
       </View>
     );
   }
 
-  const renderItem = ({ item }: { item: TimelineItem }) => {
+  const renderItem = ({ item, index }: { item: TimelineItem; index: number }) => {
     if (item.type === 'date') {
       return <DateSeparator date={item.date} />;
     }
@@ -76,11 +102,32 @@ export const MessageList: React.FC<MessageListProps> = ({
       item.message.senderId === currentUserId ||
       (normSender.length >= 10 && normCurrent.length >= 10 && normSender === normCurrent);
 
+    // Grouping calculations:
+    const prev = timelineItems[index - 1];
+    const next = timelineItems[index + 1];
+
+    const isPrevSameSender =
+      prev &&
+      prev.type === 'message' &&
+      (prev.message.senderId || '').replace(/\D/g, '').slice(-10) === normSender;
+
+    const isNextSameSender =
+      next &&
+      next.type === 'message' &&
+      (next.message.senderId || '').replace(/\D/g, '').slice(-10) === normSender;
+
+    const isFirstInGroup = !isPrevSameSender;
+    const isLastInGroup = !isNextSameSender;
+
     return (
       <MessageBubble
         message={item.message}
         isCurrentUser={isCurrentUser}
+        isFirstInGroup={isFirstInGroup}
+        isLastInGroup={isLastInGroup}
         onRetry={onRetryMessage}
+        onEdit={onEditMessage}
+        onDelete={onDeleteMessage}
       />
     );
   };
@@ -94,14 +141,32 @@ export const MessageList: React.FC<MessageListProps> = ({
         renderItem={renderItem}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         ListFooterComponent={isTyping ? <TypingIndicator userName={chatPartner?.name} /> : null}
         onContentSizeChange={() => {
-          flatListRef.current?.scrollToEnd({ animated: false });
+          if (!showScrollBottom) {
+            flatListRef.current?.scrollToEnd({ animated: false });
+          }
         }}
         onLayout={() => {
           flatListRef.current?.scrollToEnd({ animated: false });
         }}
       />
+
+      {/* Floating Scroll to Bottom Button */}
+      {showScrollBottom && (
+        <TouchableOpacity
+          style={styles.scrollToBottomButton}
+          onPress={scrollToBottom}
+          activeOpacity={0.8}
+          accessibilityLabel="Scroll to bottom"
+          accessibilityRole="button"
+        >
+          <Ionicons name="chevron-down" size={22} color={theme.colors.primary} />
+        </TouchableOpacity>
+      )}
     </View>
   );
 };

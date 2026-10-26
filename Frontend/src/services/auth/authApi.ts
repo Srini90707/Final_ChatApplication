@@ -113,11 +113,8 @@ class AuthApi {
         { requiresAuth: false }
       );
       return Boolean(res && res.number);
-    } catch (err: unknown) {
-      if (ApiError.isApiError(err) && err.statusCode === 404) {
-        return false;
-      }
-      throw err;
+    } catch {
+      return false;
     }
   }
 

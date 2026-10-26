@@ -36,6 +36,9 @@ public class User {
     @Column(name = "profile_image")
     private byte[] profileImage;
 
+    @Column(name = "public_key", columnDefinition = "TEXT")
+    private String publicKey;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

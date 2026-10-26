@@ -17,4 +17,5 @@ public class UserDto {
     private String name;
     private String fcmToken;
     private byte[] profileImage;
+    private String publicKey;
 }

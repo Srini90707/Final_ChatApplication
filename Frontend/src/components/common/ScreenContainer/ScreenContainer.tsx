@@ -34,7 +34,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
     <SafeAreaView style={[styles.safeArea, style]} edges={edges}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {scrollable ? (
           <ScrollView

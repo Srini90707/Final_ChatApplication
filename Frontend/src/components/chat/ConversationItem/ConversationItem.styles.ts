@@ -24,15 +24,22 @@ export const createStyles = (theme: Theme) =>
       justifyContent: 'center',
       overflow: 'hidden',
     },
+    avatarPlaceholder: {
+      width: '100%',
+      height: '100%',
+      borderRadius: 26,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1.5,
+    },
     avatarImage: {
       width: '100%',
       height: '100%',
       borderRadius: 26,
     },
     avatarInitials: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: '#2675E8',
+      fontSize: 17,
+      fontWeight: '800',
       letterSpacing: 0.5,
     },
     onlineBadge: {
@@ -105,6 +112,11 @@ export const createStyles = (theme: Theme) =>
     typingText: {
       color: '#2675E8',
       fontWeight: '600',
+      fontStyle: 'italic',
+    },
+    emptyPromptText: {
+      color: theme.isDark ? '#64748B' : '#94A3B8',
+      fontSize: 13,
       fontStyle: 'italic',
     },
     unreadBadge: {

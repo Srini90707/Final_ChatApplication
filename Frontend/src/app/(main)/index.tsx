@@ -1,6 +1,6 @@
 import React from 'react';
-import { UsersScreen } from '@/screens';
+import { MainTabScreen } from '@/screens';
 
 export default function MainIndexRoute() {
-  return <UsersScreen />;
+  return <MainTabScreen />;
 }

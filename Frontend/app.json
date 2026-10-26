@@ -7,6 +7,9 @@
     "icon": "./assets/images/icon.png",
     "scheme": "chatapp",
     "userInterfaceStyle": "automatic",
+    "statusBar": {
+      "translucent": false
+    },
     "ios": {
       "icon": "./assets/images/icon.png"
     },
@@ -21,10 +24,13 @@
         "RECORD_AUDIO",
         "CAMERA",
         "MODIFY_AUDIO_SETTINGS",
-        "BLUETOOTH_CONNECT"
+        "BLUETOOTH_CONNECT",
+        "VIBRATE",
+        "USE_FULL_SCREEN_INTENT",
+        "POST_NOTIFICATIONS"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#1E70EB",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false
@@ -34,13 +40,14 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/withAndroidCallScreen",
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#1E70EB",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 150
         }
       ],
       "expo-secure-store",
@@ -58,7 +65,7 @@
             "usesCleartextTraffic": true,
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "extraProguardRules": "-keep class io.agora.** { *; }\n-dontwarn io.agora.**"
+            "extraProguardRules": "-keep class io.agora.** { *; }\n-dontwarn io.agora.**\n-keep class app.notifee.** { *; }\n-dontwarn app.notifee.**\n-keep class io.invertase.firebase.** { *; }\n-dontwarn io.invertase.firebase.**"
           }
         }
       ]

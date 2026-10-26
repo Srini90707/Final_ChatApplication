@@ -12,35 +12,29 @@ export const createStyles = (theme: Theme) =>
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: theme.spacing.xl,
-      paddingTop: theme.spacing.xl,
-      paddingBottom: theme.spacing.xxl,
-      justifyContent: 'space-between',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 24,
+      paddingVertical: 24,
     },
-    formContainer: {
-      flex: 1,
+    contentContainer: {
+      width: '100%',
+      maxWidth: 420,
+      alignItems: 'center',
+    },
+    inputWrapper: {
+      width: '100%',
+    },
+    buttonWrapper: {
+      width: '100%',
     },
     securityNote: {
       ...theme.typography.caption,
       color: theme.colors.textSecondary,
       textAlign: 'center',
-      marginTop: theme.spacing.lg,
+      marginTop: 16,
       lineHeight: 18,
-    },
-    footer: {
-      flexDirection: 'row',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginTop: theme.spacing.xl,
-      gap: 6,
-    },
-    footerText: {
-      ...theme.typography.body,
-      color: theme.colors.textSecondary,
-    },
-    footerLink: {
-      ...theme.typography.subtitle,
-      color: theme.colors.primary,
+      paddingHorizontal: theme.spacing.xs,
     },
   });
 

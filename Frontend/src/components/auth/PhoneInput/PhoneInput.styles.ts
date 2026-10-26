@@ -4,13 +4,14 @@ import { theme as defaultTheme, Theme } from '@/theme';
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
-      marginBottom: theme.spacing.lg,
+      marginBottom: 16,
+      width: '100%',
     },
     label: {
       ...theme.typography.caption,
       fontWeight: '600',
       color: theme.colors.textPrimary,
-      marginBottom: theme.spacing.xs,
+      marginBottom: 8,
     },
     inputRow: {
       flexDirection: 'row',

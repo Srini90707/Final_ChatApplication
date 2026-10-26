@@ -2,11 +2,15 @@ import { API_CONFIG } from '@/config/api';
 import { serverConfigService } from '@/services/config/serverConfigService';
 import { storageService } from '@/services/storage/storageService';
 import { Message, MessageStatus } from '@/types/chat';
+import { ConnectionDto } from '@/types/connection';
+import { cryptoService } from '../crypto/cryptoService';
 
 export type MessageCallback = (message: Message) => void;
 export type TypingCallback = (payload: { userId: string; isTyping: boolean }) => void;
 export type StatusChangeCallback = (payload: { userId: string; isOnline: boolean }) => void;
 export type MessageStatusCallback = (payload: { messageId: string; status: MessageStatus }) => void;
+export type ConnectionCallback = (connection: Partial<ConnectionDto> & { status: string }) => void;
+export type MeetSafeCallback = (session: any) => void;
 
 export function getChatRoomId(user1?: string, user2?: string): string {
   const d1 = (user1 || '').replace(/\D/g, '');
@@ -34,6 +38,8 @@ class WebSocketService {
   private statusListeners: Set<StatusChangeCallback> = new Set();
   private messageStatusListeners: Set<MessageStatusCallback> = new Set();
   private callListeners: Set<(payload: any) => void> = new Set();
+  private connectionListeners: Set<ConnectionCallback> = new Set();
+  private meetSafeListeners: Map<string, Set<MeetSafeCallback>> = new Map();
   private activeRoomSubscriptions: Map<string, MessageCallback> = new Map();
   private processedMessageIds: Set<string> = new Set();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -64,9 +70,11 @@ class WebSocketService {
     }
 
     const session = await storageService.getAuthSession();
-    const token = session?.token || '';
+    const directToken = !session?.token ? await storageService.getItem('chat_auth_access_token') : null;
+    const token = session?.token || directToken || '';
 
     const wsUrl = serverConfigService.getWsUrl();
+    console.log('[WebSocket Connecting]', wsUrl);
 
     try {
       if (this.socket) {
@@ -134,7 +142,7 @@ class WebSocketService {
   /**
    * Parses incoming STOMP frames (handles both LF and CRLF, multiple frames per chunk)
    */
-  private handleStompFrame(raw: string): void {
+  private async handleStompFrame(raw: string): Promise<void> {
     if (!raw || typeof raw !== 'string') return;
 
     // Split on STOMP NULL byte delimiter to process bundled frames
@@ -151,10 +159,18 @@ class WebSocketService {
         this.safeSend('SUBSCRIBE\nid:sub-messages\ndestination:/user/queue/messages\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-typing\ndestination:/user/queue/typing\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-call\ndestination:/user/queue/call\n\n\0');
+        this.safeSend('SUBSCRIBE\nid:sub-connections\ndestination:/user/queue/connections\n\n\0');
 
         // 2. Resubscribe to all active room topics
-        this.activeRoomSubscriptions.forEach((_, roomId) => {
-          this.safeSend(`SUBSCRIBE\nid:sub-room-${roomId}\ndestination:/topic/chat.${roomId}\n\n\0`);
+        this.activeRoomSubscriptions.forEach((_, destinationOrRoomId) => {
+          const dest = destinationOrRoomId.startsWith('/') ? destinationOrRoomId : `/topic/chat.${destinationOrRoomId}`;
+          const subId = `sub-${destinationOrRoomId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+          this.safeSend(`SUBSCRIBE\nid:${subId}\ndestination:${dest}\n\n\0`);
+        });
+
+        // 3. Resubscribe to all active MeetSafe session topics
+        this.meetSafeListeners.forEach((_, sessionId) => {
+          this.safeSend(`SUBSCRIBE\nid:sub-meetsafe-${sessionId}\ndestination:/topic/meetsafe.${sessionId}\n\n\0`);
         });
         continue;
       }
@@ -170,26 +186,80 @@ class WebSocketService {
 
         if (bodyIndex === -1) continue;
 
+        const headersPart = trimmed.slice(0, bodyIndex);
+        let frameDest = '';
+        const destMatch = headersPart.match(/destination:([^\r\n]+)/);
+        if (destMatch && destMatch[1]) {
+          frameDest = destMatch[1].trim();
+        }
+
         const body = trimmed.slice(bodyIndex + headerOffset).trim();
         if (!body) continue;
 
         try {
           const data = JSON.parse(body);
 
-          const rawText = data.text !== undefined ? data.text : data.content;
+          // Connection status events (NEW_REQUEST, ACCEPTED, REJECTED)
+          if (data.status && (data.status === 'PENDING' || data.status === 'ACCEPTED' || data.status === 'REJECTED' || data.status === 'BLOCKED')) {
+            this.connectionListeners.forEach((fn) => {
+              try { fn(data); } catch {}
+            });
+            continue;
+          }
+
+          // MeetSafe session updates: destination: /topic/meetsafe.{sessionId}
+          if (frameDest.startsWith('/topic/meetsafe.')) {
+            const sid = frameDest.replace('/topic/meetsafe.', '');
+            const listeners = this.meetSafeListeners.get(sid);
+            if (listeners) {
+              listeners.forEach((fn) => {
+                try { fn(data); } catch {}
+              });
+            }
+            continue;
+          }
+
+          let rawText = data.text !== undefined ? data.text : data.content;
           if (rawText !== undefined) {
+            // Decrypt message if encrypted
+            if (rawText && cryptoService.isEncrypted(rawText)) {
+              try {
+                if (data.groupId) {
+                  rawText = cryptoService.decryptGroupMessage(rawText, data.groupId);
+                } else if (data.senderId) {
+                  const isSenderMe = this.currentUserId && (
+                    data.senderId === this.currentUserId ||
+                    data.senderId.replace(/\D/g, '').slice(-10) === this.currentUserId.replace(/\D/g, '').slice(-10)
+                  );
+                  const partner = isSenderMe ? (data.receiverId || data.senderId) : data.senderId;
+                  rawText = await cryptoService.decryptTextMessage(rawText, partner, this.currentUserId || undefined);
+                }
+              } catch {}
+            }
+
             const msgId = data.id || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-            if (this.processedMessageIds.has(msgId)) continue;
+            const isEditOrDeleteUpdate = !!data.isEdited || !!data.isDeleted || !!data.updatedAt || !!data.deleteType;
+            if (!isEditOrDeleteUpdate && this.processedMessageIds.has(msgId)) continue;
             this.processedMessageIds.add(msgId);
 
             const message: Message = {
               id: msgId,
-              chatId: `chat-${data.receiverId || data.senderId}`,
+              chatId: data.groupId ? `group-${data.groupId}` : `chat-${data.receiverId || data.senderId}`,
               senderId: data.senderId,
               receiverId: data.receiverId,
+              groupId: data.groupId,
               text: rawText,
               timestamp: data.timestamp || new Date().toISOString(),
               status: (data.status as MessageStatus) || 'delivered',
+              messageType: data.messageType || 'text',
+              attachmentUrl: data.attachmentUrl,
+              attachmentName: data.attachmentName,
+              attachmentSize: data.attachmentSize,
+              isEdited: data.isEdited,
+              isDeleted: data.isDeleted,
+              updatedAt: data.updatedAt,
+              deleteType: data.deleteType,
+              deletedByUsers: data.deletedByUsers,
             };
 
             // Deliver to general message listeners
@@ -197,16 +267,37 @@ class WebSocketService {
               try { fn(message); } catch {}
             });
 
-            // Deliver to room topic listener (matches both 10-digit and full-digit room IDs)
-            const roomId = getChatRoomId(data.senderId, data.receiverId);
-            const roomIdFull = getFullChatRoomId(data.senderId, data.receiverId);
-            const cb1 = this.activeRoomSubscriptions.get(roomId);
-            const cb2 = this.activeRoomSubscriptions.get(roomIdFull);
-            if (cb1) {
-              try { cb1(message); } catch {}
+            // Deliver to destination-matched topic listener if present
+            if (frameDest) {
+              const destCb = this.activeRoomSubscriptions.get(frameDest);
+              if (destCb) {
+                try { destCb(message); } catch {}
+              }
             }
-            if (cb2 && cb2 !== cb1) {
-              try { cb2(message); } catch {}
+
+            // Deliver to group topic listener if present by groupId
+            if (data.groupId) {
+              const groupDest = `/topic/group.${data.groupId}`;
+              if (groupDest !== frameDest) {
+                const groupCb = this.activeRoomSubscriptions.get(groupDest);
+                if (groupCb) {
+                  try { groupCb(message); } catch {}
+                }
+              }
+            }
+
+            // Deliver to 1-on-1 room topic listener (matches both 10-digit and full-digit room IDs)
+            if (data.senderId && data.receiverId) {
+              const roomId = getChatRoomId(data.senderId, data.receiverId);
+              const roomIdFull = getFullChatRoomId(data.senderId, data.receiverId);
+              const cb1 = this.activeRoomSubscriptions.get(roomId);
+              const cb2 = this.activeRoomSubscriptions.get(roomIdFull);
+              if (cb1) {
+                try { cb1(message); } catch {}
+              }
+              if (cb2 && cb2 !== cb1) {
+                try { cb2(message); } catch {}
+              }
             }
           } else if (data.isTyping !== undefined && data.userId) {
             this.typingListeners.forEach((fn) => {
@@ -260,6 +351,26 @@ class WebSocketService {
   }
 
   /**
+   * Subscribes to a group conversation topic: /topic/group.{groupId}
+   */
+  subscribeToGroup(groupId: string, callback: MessageCallback): () => void {
+    const destination = `/topic/group.${groupId}`;
+    const subId = `sub-group-${groupId}`;
+    this.activeRoomSubscriptions.set(destination, callback);
+
+    if (this.isConnected) {
+      this.safeSend(`SUBSCRIBE\nid:${subId}\ndestination:${destination}\n\n\0`);
+    }
+
+    return () => {
+      this.activeRoomSubscriptions.delete(destination);
+      if (this.isConnected) {
+        this.safeSend(`UNSUBSCRIBE\nid:${subId}\n\n\0`);
+      }
+    };
+  }
+
+  /**
    * Disconnect the active WebSocket connection
    */
   disconnect(): void {
@@ -301,8 +412,13 @@ class WebSocketService {
       id: message.id,
       senderId: message.senderId,
       receiverId: message.receiverId,
+      groupId: message.groupId,
       text: message.text,
       status: 'sent',
+      messageType: message.messageType || 'text',
+      attachmentUrl: message.attachmentUrl,
+      attachmentName: message.attachmentName,
+      attachmentSize: message.attachmentSize,
     });
 
     const frame = `SEND\ndestination:/app/chat.send\ncontent-type:application/json\n\n${payload}\0`;
@@ -375,6 +491,45 @@ class WebSocketService {
     this.callListeners.add(callback);
     return () => {
       this.callListeners.delete(callback);
+    };
+  }
+
+  subscribeToConnections(callback: ConnectionCallback): () => void {
+    this.connectionListeners.add(callback);
+    return () => {
+      this.connectionListeners.delete(callback);
+    };
+  }
+
+  emitConnectionChange(connection: Partial<ConnectionDto> & { status: string }): void {
+    this.connectionListeners.forEach((fn) => {
+      try { fn(connection); } catch {}
+    });
+  }
+
+  subscribeToMeetSafe(sessionId: string, callback: MeetSafeCallback): () => void {
+    if (!sessionId) return () => {};
+
+    if (!this.meetSafeListeners.has(sessionId)) {
+      this.meetSafeListeners.set(sessionId, new Set());
+      if (this.isConnected) {
+        this.safeSend(`SUBSCRIBE\nid:sub-meetsafe-${sessionId}\ndestination:/topic/meetsafe.${sessionId}\n\n\0`);
+      }
+    }
+
+    this.meetSafeListeners.get(sessionId)!.add(callback);
+
+    return () => {
+      const set = this.meetSafeListeners.get(sessionId);
+      if (set) {
+        set.delete(callback);
+        if (set.size === 0) {
+          this.meetSafeListeners.delete(sessionId);
+          if (this.isConnected) {
+            this.safeSend(`UNSUBSCRIBE\nid:sub-meetsafe-${sessionId}\n\n\0`);
+          }
+        }
+      }
     };
   }
 }

@@ -14,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -39,6 +41,9 @@ public class UserServiceImpl implements UserService {
         if (userDto.getFcmToken() != null && !userDto.getFcmToken().isBlank()) {
             user.setFcmToken(userDto.getFcmToken().trim());
         }
+        if (userDto.getPublicKey() != null && !userDto.getPublicKey().isBlank()) {
+            user.setPublicKey(userDto.getPublicKey().trim());
+        }
         User savedUser = userRepository.save(user);
 
         UserDto userResponse = userMapper.toDto(savedUser);
@@ -62,8 +67,16 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findByNumber(normalizedNumber)
                 .orElseThrow(() -> new UserNotFoundException("User not found with number: " + normalizedNumber));
 
+        boolean updated = false;
         if (userDto.getFcmToken() != null && !userDto.getFcmToken().isBlank()) {
             user.setFcmToken(userDto.getFcmToken().trim());
+            updated = true;
+        }
+        if (userDto.getPublicKey() != null && !userDto.getPublicKey().isBlank()) {
+            user.setPublicKey(userDto.getPublicKey().trim());
+            updated = true;
+        }
+        if (updated) {
             userRepository.save(user);
         }
 
@@ -96,6 +109,10 @@ public class UserServiceImpl implements UserService {
 
         if (userDto.getProfileImage() != null) {
             existingUser.setProfileImage(userDto.getProfileImage());
+        }
+
+        if (userDto.getPublicKey() != null && !userDto.getPublicKey().trim().isEmpty()) {
+            existingUser.setPublicKey(userDto.getPublicKey().trim());
         }
 
         User updatedUser = userRepository.save(existingUser);
@@ -149,5 +166,52 @@ public class UserServiceImpl implements UserService {
             user.setFcmToken(token.trim());
             userRepository.save(user);
         });
+    }
+
+    @Override
+    public void updatePublicKey(String number, String publicKey) {
+        if (number == null || number.trim().isEmpty() || publicKey == null || publicKey.trim().isEmpty()) {
+            return;
+        }
+        String cleanNumber = number.trim();
+        List<User> users = userRepository.findAllByPhoneNormalized(cleanNumber);
+        if (users.isEmpty()) {
+            userRepository.findByNumber(cleanNumber).ifPresent(users::add);
+        }
+        if (users.isEmpty()) {
+            String digits = cleanNumber.replaceAll("[^0-9]", "");
+            if (digits.length() >= 10) {
+                users = userRepository.findAllByPhoneNormalized(digits.substring(digits.length() - 10));
+            }
+        }
+        for (User user : users) {
+            user.setPublicKey(publicKey.trim());
+            userRepository.save(user);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String getPublicKey(String number) {
+        if (number == null || number.trim().isEmpty()) {
+            return null;
+        }
+        String cleanNumber = number.trim();
+        List<User> users = userRepository.findAllByPhoneNormalized(cleanNumber);
+        if (users.isEmpty()) {
+            userRepository.findByNumber(cleanNumber).ifPresent(users::add);
+        }
+        if (users.isEmpty()) {
+            String digits = cleanNumber.replaceAll("[^0-9]", "");
+            if (digits.length() >= 10) {
+                users = userRepository.findAllByPhoneNormalized(digits.substring(digits.length() - 10));
+            }
+        }
+        for (User user : users) {
+            if (user.getPublicKey() != null && !user.getPublicKey().isBlank()) {
+                return user.getPublicKey().trim();
+            }
+        }
+        return null;
     }
 }

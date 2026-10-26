@@ -92,4 +92,54 @@ public class UserController {
         }
         return ResponseEntity.badRequest().body(java.util.Map.of("status", "error", "message", "number and fcmToken required"));
     }
+
+    /**
+     * Register or update user's E2EE public key
+     * POST /user/public-key or POST /user/keys
+     */
+    @PostMapping({"/public-key", "/keys"})
+    public ResponseEntity<java.util.Map<String, Object>> updatePublicKey(
+            @RequestBody java.util.Map<String, String> payload,
+            java.security.Principal principal
+    ) {
+        String number = payload.get("number");
+        if ((number == null || number.isBlank()) && principal != null) {
+            number = principal.getName();
+        }
+        String publicKey = payload.get("publicKey");
+        if (number != null && publicKey != null && !publicKey.isBlank()) {
+            userService.updatePublicKey(number, publicKey);
+            return ResponseEntity.ok(java.util.Map.of(
+                    "success", true,
+                    "message", "Public key registered successfully",
+                    "number", number
+            ));
+        }
+        return ResponseEntity.badRequest().body(java.util.Map.of(
+                "success", false,
+                "message", "number and publicKey are required"
+        ));
+    }
+
+    /**
+     * Retrieve recipient's E2EE public key for encrypting messages
+     * GET /user/public-key/{number} or GET /user/keys/{number}
+     */
+    @GetMapping({"/public-key/{number}", "/keys/{number}"})
+    public ResponseEntity<java.util.Map<String, Object>> getPublicKey(@PathVariable("number") String number) {
+        String publicKey = userService.getPublicKey(number);
+        if (publicKey == null || publicKey.isBlank()) {
+            return ResponseEntity.ok(java.util.Map.of(
+                    "success", false,
+                    "number", number,
+                    "publicKey", "",
+                    "message", "Public key not registered for user"
+            ));
+        }
+        return ResponseEntity.ok(java.util.Map.of(
+                "success", true,
+                "number", number,
+                "publicKey", publicKey
+        ));
+    }
 }
