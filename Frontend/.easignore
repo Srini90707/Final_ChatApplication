@@ -1,0 +1,6 @@
+android/
+node_modules/
+.expo/
+ChatApp.apk
+*.apk
+*.aab

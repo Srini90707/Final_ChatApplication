@@ -1,0 +1,9 @@
+Backend/
+admin-panel/
+*.bat
+Frontend/android/
+Frontend/node_modules/
+Frontend/.expo/
+Frontend/ChatApp.apk
+Frontend/*.apk
+Frontend/*.aab

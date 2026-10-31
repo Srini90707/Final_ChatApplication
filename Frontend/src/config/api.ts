@@ -1,5 +1,5 @@
-export const API_BASE = 'http://192.168.1.15:8085';
-export const WS_URL = 'ws://192.168.1.15:8085/ws';
+export const API_BASE = 'http://192.168.1.26:8085';
+export const WS_URL = 'ws://192.168.1.26:8085/ws';
 
 // Production Cloud URL (commented out)
 // export const API_BASE = "https://srinichat.duckdns.org";
@@ -56,6 +56,7 @@ export const CONNECTION_ENDPOINTS = {
   BLOCK: (targetNumber: string) => `/connection/block/${encodeURIComponent(targetNumber)}`,
   UNBLOCK: (targetNumber: string) => `/connection/unblock/${encodeURIComponent(targetNumber)}`,
   BLOCKED: '/connection/blocked',
+  BLOCK_STATUS: (targetNumber: string) => `/connection/block-status/${encodeURIComponent(targetNumber)}`,
 };
 
 export const GROUP_ENDPOINTS = {

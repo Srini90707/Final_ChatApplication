@@ -1,7 +1,7 @@
 import { storageService } from '@/services/storage/storageService';
 import { logger } from '@/utils/logger';
 
-export const DEFAULT_BACKEND_HOST = '192.168.1.15';
+export const DEFAULT_BACKEND_HOST = '192.168.1.26';
 export const DEFAULT_BACKEND_PORT = 8085;
 export const API_BASE = process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
 export const WS_URL = process.env.EXPO_PUBLIC_WS_URL || `ws://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}/ws`;
@@ -46,20 +46,24 @@ class ServerConfigService {
 
     try {
       const storedUrl = await storageService.getServerUrl();
-      if (
-        storedUrl &&
-        !storedUrl.includes('duckdns.org') &&
-        !storedUrl.includes('192.168.88.') &&
-        !storedUrl.includes('192.168.1.16') &&
-        !storedUrl.includes('192.168.88.11')
-      ) {
-        const validation = this.validateUrl(storedUrl);
-        if (validation.isValid && validation.normalizedUrl) {
-          this.activeBaseUrl = validation.normalizedUrl;
-          logger.info(`Restored custom server URL: ${this.activeBaseUrl}`);
-        } else {
+      if (storedUrl) {
+        // If stored URL points to an old IP that is not the current host, clear it to use the new default
+        if (
+          storedUrl.includes('192.168.') &&
+          !storedUrl.includes('192.168.1.26')
+        ) {
+          logger.info(`Clearing outdated server URL: ${storedUrl}`);
           await storageService.clearServerUrl();
           this.activeBaseUrl = DEFAULT_BASE_URL;
+        } else {
+          const validation = this.validateUrl(storedUrl);
+          if (validation.isValid && validation.normalizedUrl) {
+            this.activeBaseUrl = validation.normalizedUrl;
+            logger.info(`Restored custom server URL: ${this.activeBaseUrl}`);
+          } else {
+            await storageService.clearServerUrl();
+            this.activeBaseUrl = DEFAULT_BASE_URL;
+          }
         }
       } else {
         await storageService.clearServerUrl();

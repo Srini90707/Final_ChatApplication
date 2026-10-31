@@ -196,7 +196,7 @@ const ServerConfigDialog: React.FC<Pick<ServerConfigModalProps, 'onClose' | 'onS
             label="Backend Server URL"
             value={inputUrl}
             onChangeText={handleTextChange}
-            placeholder="http://192.168.1.100:8085"
+            placeholder="http://192.168.1.26:8085"
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
