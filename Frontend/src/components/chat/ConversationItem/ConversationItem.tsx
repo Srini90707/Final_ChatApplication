@@ -8,6 +8,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { Avatar } from '@/components/common';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 import { formatPreviewTime } from '@/utils/dateUtils';
@@ -108,17 +109,26 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPres
             )}
           </View>
 
-          {user.lastMessageTime ? (
-            <Text
-              style={[
-                styles.time,
-                { color: hasUnread ? '#2575E6' : theme.colors.textSecondary },
-                hasUnread && styles.timeUnread,
-              ]}
-            >
-              {formatPreviewTime(user.lastMessageTime)}
-            </Text>
-          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            {(user.isMuted || chatMuteApi.isChatMutedLocally(user.mobileNumber || user.id || user.groupId)) && (
+              <Ionicons
+                name="notifications-off-outline"
+                size={13}
+                color={theme.isDark ? '#9CA3AF' : '#6B7280'}
+              />
+            )}
+            {user.lastMessageTime ? (
+              <Text
+                style={[
+                  styles.time,
+                  { color: hasUnread ? '#2575E6' : theme.colors.textSecondary },
+                  hasUnread && styles.timeUnread,
+                ]}
+              >
+                {formatPreviewTime(user.lastMessageTime)}
+              </Text>
+            ) : null}
+          </View>
         </View>
 
         <View style={styles.bottomRow}>

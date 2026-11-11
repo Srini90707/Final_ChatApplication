@@ -88,15 +88,12 @@ class MessageServiceUpdateTest {
         assertEquals("Edited new text", result.getText());
         assertTrue(result.getIsEdited());
 
-        // Verify entity mutation
         assertEquals("Edited new text", existingMessage.getContent());
         assertTrue(existingMessage.getIsEdited());
         assertNotNull(existingMessage.getUpdatedAt());
 
-        // Verify database save
         verify(messageRepository, times(1)).save(existingMessage);
 
-        // Verify WebSocket broadcasts
         verify(messagingTemplate, atLeastOnce()).convertAndSend(anyString(), eq(result));
     }
 
@@ -153,13 +150,11 @@ class MessageServiceUpdateTest {
         assertTrue(result.getIsDeleted());
         assertEquals("deleted", result.getStatus());
 
-        // Verify entity mutation
         assertEquals("This message was deleted", existingMessage.getContent());
         assertTrue(existingMessage.getIsDeleted());
         assertEquals("deleted", existingMessage.getStatus());
         assertNull(existingMessage.getAttachmentUrl());
 
-        // Verify persistence & WebSocket broadcast
         verify(messageRepository, times(1)).save(existingMessage);
         verify(messagingTemplate, atLeastOnce()).convertAndSend(anyString(), eq(result));
     }
@@ -203,14 +198,12 @@ class MessageServiceUpdateTest {
                 .build();
         when(chatMessageMapper.toDto(any(ChatMessage.class))).thenReturn(expectedDto);
 
-        // Recipient (+919123456789) deletes "for me"
         ChatMessageDto result = messageService.deleteMessage("msg-123", "+919123456789", "FOR_ME");
 
         assertNotNull(result);
         assertEquals("FOR_ME", result.getDeleteType());
         assertEquals("deleted_for_me", result.getStatus());
 
-        // Message content remains intact for the other user
         assertEquals("Original hello message", existingMessage.getContent());
         assertFalse(existingMessage.getIsDeleted());
         assertTrue(existingMessage.getDeletedByUsers().contains("9123456789"));

@@ -11,3 +11,8 @@ export * from './UserListItem/UserListItem';
 export * from './UserSearchItem/UserSearchItem';
 export * from './ChatActionsSheet/ChatActionsSheet';
 export * from './ImageViewerModal/ImageViewerModal';
+export * from './ChatSearchBar/ChatSearchBar';
+export * from './AudioMessagePlayer';
+export * from './VideoMessagePlayer';
+export * from './VideoPlayerModal';
+export * from './MuteDurationModal/MuteDurationModal';

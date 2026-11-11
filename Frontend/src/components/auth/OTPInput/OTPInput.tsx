@@ -26,7 +26,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   length = 6,
 }) => {
   const styles = useThemedStyles(createStyles);
-  const inputRef = useRef<TextInput | null>(null);
+  const inputRef = useRef<any>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [cursorVisible, setCursorVisible] = useState(true);
 

@@ -143,7 +143,6 @@ class GroupServiceFlowTest {
         UserDto friend2 = UserDto.builder().number("+919999999999").name("Charlie").build();
         when(connectionService.getAcceptedFriends(NORM_CREATOR)).thenReturn(List.of(friend1, friend2));
 
-        // Group already has Bob
         when(groupMemberRepository.findUserIdsByGroupId(groupId)).thenReturn(List.of(NORM_CREATOR, NORM_FRIEND));
 
         List<UserDto> candidates = groupService.getEligibleCandidates(groupId, RAW_CREATOR);

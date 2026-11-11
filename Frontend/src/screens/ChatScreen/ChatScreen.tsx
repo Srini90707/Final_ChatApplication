@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -10,10 +10,11 @@ import {
 } from 'react-native';
 import { Edge, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ChatHeader, MessageInput, MessageList } from '@/components/chat';
+import { ChatHeader, ChatSearchBar, MessageInput, MessageList } from '@/components/chat';
 import { Loading } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { connectionApi } from '@/services/connection/connectionApi';
+import { websocketService } from '@/services/websocket/websocketService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { useAuth } from '@/hooks/useAuth';
 import { useMessages } from '@/hooks/useMessages';
@@ -33,25 +34,52 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
-  const [isBlocked, setIsBlocked] = useState(false);
+  const [blockStatus, setBlockStatus] = useState<{
+    blocked: boolean;
+    blockedByMe: boolean;
+    blockedByThem: boolean;
+  }>({
+    blocked: false,
+    blockedByMe: false,
+    blockedByThem: false,
+  });
+
+  // Search in chat state
+  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
 
   const checkBlockStatus = React.useCallback(async () => {
     if (!userId) return;
     try {
-      const blocked = await connectionApi.getBlockedUsers();
-      const targetPhone = userId.replace(/\D/g, '').slice(-10);
-      const isBlockedTarget = blocked.some((b) => {
-        const bPhone = (b.number || '').replace(/\D/g, '').slice(-10);
-        return bPhone === targetPhone;
-      });
-      setIsBlocked(isBlockedTarget);
+      const res = await connectionApi.getBlockStatus(userId);
+      setBlockStatus(res);
     } catch {
       // Non-blocking fallback
+      try {
+        const blocked = await connectionApi.getBlockedUsers();
+        const targetPhone = userId.replace(/\D/g, '').slice(-10);
+        const isBlockedTarget = blocked.some((b) => {
+          const bPhone = (b.number || '').replace(/\D/g, '').slice(-10);
+          return bPhone === targetPhone;
+        });
+        setBlockStatus({
+          blocked: isBlockedTarget,
+          blockedByMe: isBlockedTarget,
+          blockedByThem: false,
+        });
+      } catch {}
     }
   }, [userId]);
 
   useEffect(() => {
     checkBlockStatus();
+    const unsub = websocketService.subscribeToConnections(() => {
+      checkBlockStatus();
+    });
+    return () => {
+      unsub();
+    };
   }, [checkBlockStatus]);
 
   useEffect(() => {
@@ -97,6 +125,45 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     refreshMessages,
   } = useMessages(userId, currentUserId);
 
+  const matchingMessageIds = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return messages
+      .filter((m) => !m.isDeleted && m.text && m.text.toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [messages, searchQuery]);
+
+  useEffect(() => {
+    if (matchingMessageIds.length > 0) {
+      setCurrentMatchIndex((prev) => {
+        if (prev >= matchingMessageIds.length) return matchingMessageIds.length - 1;
+        return prev;
+      });
+    } else {
+      setCurrentMatchIndex(0);
+    }
+  }, [matchingMessageIds.length]);
+
+  const activeHighlightId = matchingMessageIds[currentMatchIndex];
+
+  const handleNextMatch = () => {
+    if (matchingMessageIds.length <= 1) return;
+    setCurrentMatchIndex((prev) => (prev + 1) % matchingMessageIds.length);
+  };
+
+  const handlePrevMatch = () => {
+    if (matchingMessageIds.length <= 1) return;
+    setCurrentMatchIndex((prev) =>
+      prev - 1 < 0 ? matchingMessageIds.length - 1 : prev - 1
+    );
+  };
+
+  const handleCloseSearch = () => {
+    setIsSearchActive(false);
+    setSearchQuery('');
+    setCurrentMatchIndex(0);
+  };
+
   const handleUpdateMessage = async (messageId: string, newText: string) => {
     try {
       await editMessage(messageId, newText);
@@ -131,7 +198,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
           onPress: async () => {
             try {
               await connectionApi.unblockUser(target);
-              setIsBlocked(false);
+              setBlockStatus({ blocked: false, blockedByMe: false, blockedByThem: false });
               Alert.alert('Unblocked', `${partner?.name || 'Contact'} has been unblocked.`);
             } catch (err: any) {
               const msg = err?.message || 'Unable to unblock contact. Please try again.';
@@ -147,17 +214,32 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* 1-to-1 Chat Header */}
-      <ChatHeader
-        user={partner}
-        onClearChat={clearConversation}
-        isBlocked={isBlocked}
-        onBlockUser={() => setIsBlocked(true)}
-        onUnblockUser={() => setIsBlocked(false)}
-      />
+      {/* 1-to-1 Chat Header or Search Bar */}
+      {isSearchActive ? (
+        <ChatSearchBar
+          query={searchQuery}
+          onChangeQuery={setSearchQuery}
+          onClose={handleCloseSearch}
+          matchCount={matchingMessageIds.length}
+          currentMatchIndex={currentMatchIndex}
+          onNextMatch={handleNextMatch}
+          onPrevMatch={handlePrevMatch}
+        />
+      ) : (
+        <ChatHeader
+          user={partner}
+          targetUserId={userId}
+          onClearChat={clearConversation}
+          onSearchInChat={() => setIsSearchActive(true)}
+          isBlocked={blockStatus.blocked}
+          isBlockedByThem={blockStatus.blockedByThem}
+          onBlockUser={() => setBlockStatus({ blocked: true, blockedByMe: true, blockedByThem: false })}
+          onUnblockUser={() => setBlockStatus({ blocked: false, blockedByMe: false, blockedByThem: false })}
+        />
+      )}
 
       {/* Active Safety Session Banner */}
-      <MeetSafeActiveBanner chatUserId={userId} />
+      {!blockStatus.blocked && <MeetSafeActiveBanner chatUserId={userId} />}
 
       <KeyboardAvoidingView
         style={styles.container}
@@ -184,12 +266,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             onRetryMessage={retryMessage}
             onEditMessage={(msg) => setEditingMessage(msg)}
             onDeleteMessage={handleDeleteMessage}
+            searchQuery={isSearchActive ? searchQuery : undefined}
+            activeHighlightId={isSearchActive ? activeHighlightId : undefined}
           />
         )}
 
         {/* Message Input Bar or Blocked Banner with safe inset padding */}
         <View style={{ paddingBottom: isKeyboardVisible ? 4 : Math.max(insets.bottom, 6) }}>
-          {isBlocked ? (
+          {blockStatus.blockedByThem ? (
+            <View style={styles.blockedBanner}>
+              <Ionicons name="ban-outline" size={18} color="#EF4444" />
+              <Text style={styles.blockedBannerText}>This user has blocked you.</Text>
+            </View>
+          ) : (blockStatus.blockedByMe || blockStatus.blocked) ? (
             <View style={styles.blockedBanner}>
               <Ionicons name="ban-outline" size={18} color="#EF4444" />
               <Text style={styles.blockedBannerText}>You blocked this contact.</Text>

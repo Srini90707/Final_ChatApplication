@@ -1,7 +1,7 @@
 import { User } from './user';
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'deleted' | 'deleted_for_me';
-export type MessageType = 'text' | 'image' | 'pdf' | 'document';
+export type MessageType = 'text' | 'image' | 'pdf' | 'document' | 'audio' | 'video';
 
 export interface Message {
   id: string;

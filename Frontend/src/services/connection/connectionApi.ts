@@ -2,7 +2,7 @@ import { CONNECTION_ENDPOINTS } from '@/config/api';
 import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
 import { BackendUserDto } from '@/types/auth';
-import { ConnectionDto, DiscoverUserDto } from '@/types/connection';
+import { BlockStatusDto, ConnectionDto, DiscoverUserDto } from '@/types/connection';
 
 class ConnectionApi {
   private async getCurrentUserId(): Promise<string | undefined> {
@@ -141,6 +141,18 @@ class ConnectionApi {
     return apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.BLOCKED, {
       params: currentUserId ? { userId: currentUserId } : undefined,
     });
+  }
+
+  /**
+   * Get mutual block status between current user and target user
+   */
+  async getBlockStatus(targetNumber: string): Promise<BlockStatusDto> {
+    const currentUserId = await this.getCurrentUserId();
+    const cleanTarget = (targetNumber || '').trim();
+    return apiClient.get<BlockStatusDto>(
+      CONNECTION_ENDPOINTS.BLOCK_STATUS(cleanTarget),
+      { params: currentUserId ? { userId: currentUserId } : undefined }
+    );
   }
 }
 

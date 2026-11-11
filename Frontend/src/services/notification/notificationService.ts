@@ -53,6 +53,19 @@ const isValidFcmToken = (token?: string | null): boolean => {
   );
 };
 
+const promiseWithTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMsg: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.then((res) => {
+      clearTimeout(timer);
+      return res;
+    }),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(errorMsg)), timeoutMs);
+    }),
+  ]);
+};
+
 class NotificationService {
   private registeredToken: string | null = null;
   private registrationPromise: Promise<string | null> | null = null;
@@ -113,34 +126,55 @@ class NotificationService {
           }
         }
 
-        // 2. Request permissions
-        const { status: existingStatus } = await Notifications.getPermissionsAsync();
-        let finalStatus = existingStatus;
+        // 2. Request permissions with timeout
+        let finalStatus = 'undetermined';
+        try {
+          const permResult = await promiseWithTimeout(
+            Notifications.getPermissionsAsync(),
+            2000,
+            'getPermissionsAsync timeout'
+          );
+          finalStatus = permResult.status;
 
-        if (existingStatus !== 'granted') {
-          const { status } = await Notifications.requestPermissionsAsync();
-          finalStatus = status;
+          if (finalStatus !== 'granted') {
+            const reqResult = await promiseWithTimeout(
+              Notifications.requestPermissionsAsync(),
+              3000,
+              'requestPermissionsAsync timeout'
+            );
+            finalStatus = reqResult.status;
+          }
+        } catch (permErr) {
+          console.warn('[NotificationService] Notification permission check timed out or failed:', permErr);
         }
 
         if (finalStatus !== 'granted') {
           console.warn('[NotificationService] Notification permission not granted');
         }
 
-        // 3. Obtain real native FCM device token
+        // 3. Obtain real native FCM device token (with strict timeout for emulators / missing Play Services)
         let freshToken = '';
         try {
-          const deviceData = await Notifications.getDevicePushTokenAsync();
+          const deviceData = await promiseWithTimeout(
+            Notifications.getDevicePushTokenAsync(),
+            2500,
+            'Native getDevicePushToken timed out'
+          );
           const rawToken = typeof deviceData.data === 'string' ? deviceData.data : JSON.stringify(deviceData.data);
           if (isValidFcmToken(rawToken)) {
             freshToken = rawToken.trim();
             console.log('[NotificationService] Successfully retrieved native device push token');
           }
         } catch (devErr) {
-          console.log('[NotificationService] Native getDevicePushToken failed, trying getExpoPushToken fallback...', devErr);
+          console.log('[NotificationService] Native getDevicePushToken failed or timed out, trying getExpoPushToken fallback...', devErr);
           try {
-            const expoData = await Notifications.getExpoPushTokenAsync({
-              projectId: 'c13ec517-5ad7-4cdc-bc45-ba9c4e6cc603',
-            });
+            const expoData = await promiseWithTimeout(
+              Notifications.getExpoPushTokenAsync({
+                projectId: 'c13ec517-5ad7-4cdc-bc45-ba9c4e6cc603',
+              }),
+              2500,
+              'Expo getExpoPushToken timed out'
+            );
             if (isValidFcmToken(expoData.data)) {
               freshToken = expoData.data.trim();
               console.log('[NotificationService] Successfully retrieved Expo push token');
@@ -229,7 +263,15 @@ class NotificationService {
       return cached;
     }
 
-    return this.registerForPushNotificationsAsync(userPhone);
+    try {
+      return await promiseWithTimeout(
+        this.registerForPushNotificationsAsync(userPhone),
+        3000,
+        'getOrFetchToken registration timed out'
+      );
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -317,6 +359,7 @@ class NotificationService {
    */
   addCallNotificationListener(
     callback: (callData: {
+      callId?: string;
       callerId: string;
       callerName?: string;
       receiverId: string;
@@ -333,7 +376,15 @@ class NotificationService {
     const handleCallData = (data: Record<string, unknown> | undefined) => {
       if (!data) return;
       const type = data.type as string | undefined;
-      if (type === 'VOICE_CALL' || type === 'VIDEO_CALL' || type === 'CALL_OFFER' || type === 'call') {
+      if (
+        type === 'VOICE_CALL' ||
+        type === 'VIDEO_CALL' ||
+        type === 'CALL_OFFER' ||
+        type === 'call' ||
+        type === 'incoming_call' ||
+        type === 'INCOMING_CALL'
+      ) {
+        const callId = (data.callId as string) || '';
         const callerId = (data.callerId as string) || '';
         const receiverId = (data.receiverId as string) || '';
         const channelName = (data.channelName as string) || '';
@@ -342,8 +393,9 @@ class NotificationService {
         const callerName = (data.callerName as string) || callerId;
         const callType = (data.callType as 'VOICE' | 'VIDEO') || (type === 'VIDEO_CALL' ? 'VIDEO' : 'VOICE');
 
-        if (channelName && agoraAppId && agoraToken) {
+        if (callId || channelName) {
           callback({
+            callId,
             callerId,
             callerName,
             receiverId,

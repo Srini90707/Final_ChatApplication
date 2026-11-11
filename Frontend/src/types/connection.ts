@@ -23,6 +23,12 @@ export interface DiscoverUserDto {
   connectionId?: string | null;
 }
 
+export interface BlockStatusDto {
+  blocked: boolean;
+  blockedByMe: boolean;
+  blockedByThem: boolean;
+}
+
 export interface QrTokenDto {
   token: string;
   userId: string;

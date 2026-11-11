@@ -1,24 +1,23 @@
 package com.chatapp.user.service.impl;
 
 import com.chatapp.notification.service.PushNotificationService;
+import com.chatapp.user.dto.BlockStatusDto;
 import com.chatapp.user.dto.ConnectionDto;
 import com.chatapp.user.dto.DiscoverUserDto;
 import com.chatapp.user.dto.UserDto;
 import com.chatapp.user.entity.User;
 import com.chatapp.user.entity.UserConnection;
 import com.chatapp.user.enums.ConnectionStatus;
-import com.chatapp.user.exception.UserNotFoundException;
+import com.chatapp.user.helper.ConnectionHelper;
 import com.chatapp.user.mapper.UserMapper;
 import com.chatapp.user.repository.UserConnectionRepository;
 import com.chatapp.user.repository.UserRepository;
 import com.chatapp.user.service.ConnectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -31,23 +30,19 @@ public class ConnectionServiceImpl implements ConnectionService {
     private final UserConnectionRepository connectionRepository;
     private final UserRepository userRepository;
     private final UserMapper userMapper;
-    private final SimpMessagingTemplate messagingTemplate;
     private final PushNotificationService pushNotificationService;
+    private final ConnectionHelper connectionHelper;
 
     @Override
     public ConnectionDto sendConnectionRequest(String senderId, String targetNumber) {
-        if (senderId == null || targetNumber == null) {
-            throw new IllegalArgumentException("Sender and target numbers must not be null");
-        }
+        User sender = connectionHelper.findUserOrThrow(senderId);
+        User target = connectionHelper.findUserOrThrow(targetNumber);
 
-        User sender = findUserOrThrow(senderId);
-        User target = findUserOrThrow(targetNumber);
-
-        if (sender.getNumber().equals(target.getNumber())) {
+        if (connectionHelper.isSamePhoneNumber(sender.getNumber(), target.getNumber())) {
             throw new IllegalArgumentException("You cannot send a connection request to yourself");
         }
 
-        Optional<UserConnection> existingOpt = connectionRepository.findBetweenUsers(
+        Optional<UserConnection> existingOpt = connectionRepository.findBetweenUsersFlexible(
                 sender.getNumber(), target.getNumber()
         );
 
@@ -59,20 +54,18 @@ public class ConnectionServiceImpl implements ConnectionService {
             }
 
             if (existing.getStatus() == ConnectionStatus.ACCEPTED) {
-                throw new IllegalStateException("You are already connected with " + target.getName());
+                return connectionHelper.toDto(existing, sender, target);
             }
 
             if (existing.getStatus() == ConnectionStatus.PENDING) {
-                if (existing.getSenderId().equals(sender.getNumber())) {
-                    throw new IllegalStateException("Connection request already sent and pending");
+                if (connectionHelper.isSamePhoneNumber(existing.getSenderId(), sender.getNumber())) {
+                    return connectionHelper.toDto(existing, sender, target);
                 } else {
-                    // Target had already sent a request to sender; auto-accept it!
                     existing.setStatus(ConnectionStatus.ACCEPTED);
                     connection = connectionRepository.save(existing);
                     log.info("Mutual connection request between {} and {} auto-accepted", sender.getNumber(), target.getNumber());
                 }
             } else {
-                // If previously REJECTED, permit re-sending the request
                 existing.setSenderId(sender.getNumber());
                 existing.setReceiverId(target.getNumber());
                 existing.setStatus(ConnectionStatus.PENDING);
@@ -87,12 +80,10 @@ public class ConnectionServiceImpl implements ConnectionService {
             connection = connectionRepository.save(connection);
         }
 
-        ConnectionDto dto = toDto(connection, sender, target);
+        ConnectionDto dto = connectionHelper.toDto(connection, sender, target);
 
-        // 1. Deliver live notification via WebSocket
-        notifyUser(target.getNumber(), dto);
+        connectionHelper.notifyUser(target.getNumber(), dto);
 
-        // 2. Dispatch background push notification
         if (connection.getStatus() == ConnectionStatus.PENDING) {
             pushNotificationService.sendConnectionNotification(
                     target.getNumber(),
@@ -102,7 +93,7 @@ public class ConnectionServiceImpl implements ConnectionService {
                     sender.getNumber()
             );
         } else if (connection.getStatus() == ConnectionStatus.ACCEPTED) {
-            notifyUser(sender.getNumber(), dto);
+            connectionHelper.notifyUser(sender.getNumber(), dto);
             pushNotificationService.sendConnectionNotification(
                     sender.getNumber(),
                     "Request Accepted",
@@ -117,31 +108,28 @@ public class ConnectionServiceImpl implements ConnectionService {
 
     @Override
     public ConnectionDto acceptConnectionRequest(String currentUserId, String connectionId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         UserConnection connection = connectionRepository.findById(connectionId)
                 .orElseThrow(() -> new IllegalArgumentException("Connection request not found with ID: " + connectionId));
 
-        if (!connection.getReceiverId().equals(currentUser.getNumber())) {
+        if (!connectionHelper.isSamePhoneNumber(connection.getReceiverId(), currentUser.getNumber())) {
             throw new IllegalArgumentException("You are not authorized to accept this connection request");
         }
 
-        // Idempotency: if already accepted, return existing connection without duplicate push
         if (connection.getStatus() == ConnectionStatus.ACCEPTED) {
-            User sender = findUserOrThrow(connection.getSenderId());
-            return toDto(connection, sender, currentUser);
+            User sender = connectionHelper.findUserOrThrow(connection.getSenderId());
+            return connectionHelper.toDto(connection, sender, currentUser);
         }
 
         connection.setStatus(ConnectionStatus.ACCEPTED);
         UserConnection saved = connectionRepository.save(connection);
 
-        User sender = findUserOrThrow(saved.getSenderId());
-        ConnectionDto dto = toDto(saved, sender, currentUser);
+        User sender = connectionHelper.findUserOrThrow(saved.getSenderId());
+        ConnectionDto dto = connectionHelper.toDto(saved, sender, currentUser);
 
-        // Notify both users in real time via WebSocket
-        notifyUser(sender.getNumber(), dto);
-        notifyUser(currentUser.getNumber(), dto);
+        connectionHelper.notifyUser(sender.getNumber(), dto);
+        connectionHelper.notifyUser(currentUser.getNumber(), dto);
 
-        // Send push notification to original requester
         pushNotificationService.sendConnectionNotification(
                 sender.getNumber(),
                 "Request Accepted",
@@ -155,42 +143,40 @@ public class ConnectionServiceImpl implements ConnectionService {
 
     @Override
     public ConnectionDto rejectConnectionRequest(String currentUserId, String connectionId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         UserConnection connection = connectionRepository.findById(connectionId)
                 .orElseThrow(() -> new IllegalArgumentException("Connection request not found with ID: " + connectionId));
 
-        if (!connection.getReceiverId().equals(currentUser.getNumber()) &&
-            !connection.getSenderId().equals(currentUser.getNumber())) {
+        if (!connectionHelper.isSamePhoneNumber(connection.getReceiverId(), currentUser.getNumber()) &&
+            !connectionHelper.isSamePhoneNumber(connection.getSenderId(), currentUser.getNumber())) {
             throw new IllegalArgumentException("You are not authorized to reject this connection request");
         }
 
-        // Idempotency: if already rejected, return cleanly
         if (connection.getStatus() == ConnectionStatus.REJECTED) {
-            User sender = findUserOrThrow(connection.getSenderId());
-            User receiver = findUserOrThrow(connection.getReceiverId());
-            return toDto(connection, sender, receiver);
+            User sender = connectionHelper.findUserOrThrow(connection.getSenderId());
+            User receiver = connectionHelper.findUserOrThrow(connection.getReceiverId());
+            return connectionHelper.toDto(connection, sender, receiver);
         }
 
         connection.setStatus(ConnectionStatus.REJECTED);
         UserConnection saved = connectionRepository.save(connection);
 
-        User sender = findUserOrThrow(saved.getSenderId());
-        User receiver = findUserOrThrow(saved.getReceiverId());
-        ConnectionDto dto = toDto(saved, sender, receiver);
+        User sender = connectionHelper.findUserOrThrow(saved.getSenderId());
+        User receiver = connectionHelper.findUserOrThrow(saved.getReceiverId());
+        ConnectionDto dto = connectionHelper.toDto(saved, sender, receiver);
 
-        // Notify via WebSocket so UI updates state
-        notifyUser(sender.getNumber(), dto);
-        notifyUser(receiver.getNumber(), dto);
+        connectionHelper.notifyUser(sender.getNumber(), dto);
+        connectionHelper.notifyUser(receiver.getNumber(), dto);
 
         return dto;
     }
 
     @Override
     public void removeConnection(String currentUserId, String targetNumber) {
-        User currentUser = findUserOrThrow(currentUserId);
-        User target = findUserOrThrow(targetNumber);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        User target = connectionHelper.findUserOrThrow(targetNumber);
 
-        Optional<UserConnection> connectionOpt = connectionRepository.findBetweenUsers(
+        Optional<UserConnection> connectionOpt = connectionRepository.findBetweenUsersFlexible(
                 currentUser.getNumber(), target.getNumber()
         );
 
@@ -205,8 +191,8 @@ public class ConnectionServiceImpl implements ConnectionService {
                     .status(ConnectionStatus.REJECTED)
                     .build();
 
-            notifyUser(currentUser.getNumber(), removalDto);
-            notifyUser(target.getNumber(), removalDto);
+            connectionHelper.notifyUser(currentUser.getNumber(), removalDto);
+            connectionHelper.notifyUser(target.getNumber(), removalDto);
             log.info("Connection between {} and {} removed", currentUser.getNumber(), target.getNumber());
         }
     }
@@ -214,23 +200,37 @@ public class ConnectionServiceImpl implements ConnectionService {
     @Override
     @Transactional(readOnly = true)
     public List<UserDto> getAcceptedFriends(String currentUserId) {
-        User currentUser = findUserOrThrow(currentUserId);
-        List<UserConnection> acceptedConnections = connectionRepository.findAllAcceptedForUser(currentUser.getNumber());
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        // Returns both ACCEPTED and BLOCKED connections so conversations remain visible in the Chats tab
+        List<UserConnection> activeConnections = connectionRepository.findAllActiveForUser(currentUser.getNumber());
 
-        if (acceptedConnections.isEmpty()) {
+        if (activeConnections.isEmpty()) {
             return Collections.emptyList();
         }
 
         Set<String> friendNumbers = new LinkedHashSet<>();
-        for (UserConnection c : acceptedConnections) {
-            if (c.getSenderId().equals(currentUser.getNumber())) {
+        for (UserConnection c : activeConnections) {
+            if (connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())) {
                 friendNumbers.add(c.getReceiverId());
             } else {
                 friendNumbers.add(c.getSenderId());
             }
         }
 
-        List<User> friends = userRepository.findAllById(friendNumbers);
+        List<User> friends = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        for (String num : friendNumbers) {
+            Optional<User> uOpt = userRepository.findByPhoneNormalized(num);
+            if (uOpt.isEmpty()) {
+                uOpt = userRepository.findById(num);
+            }
+            uOpt.ifPresent(u -> {
+                if (seenIds.add(u.getNumber())) {
+                    friends.add(u);
+                }
+            });
+        }
+
         return friends.stream()
                 .map(userMapper::toDto)
                 .collect(Collectors.toList());
@@ -239,7 +239,7 @@ public class ConnectionServiceImpl implements ConnectionService {
     @Override
     @Transactional(readOnly = true)
     public List<ConnectionDto> getIncomingPendingRequests(String currentUserId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         List<UserConnection> incoming = connectionRepository.findByReceiverIdAndStatusOrderByCreatedAtDesc(
                 currentUser.getNumber(), ConnectionStatus.PENDING
         );
@@ -251,7 +251,7 @@ public class ConnectionServiceImpl implements ConnectionService {
         return incoming.stream()
                 .map(c -> {
                     User sender = userRepository.findByPhoneNormalized(c.getSenderId()).orElse(null);
-                    return toDto(c, sender, currentUser);
+                    return connectionHelper.toDto(c, sender, currentUser);
                 })
                 .collect(Collectors.toList());
     }
@@ -259,7 +259,7 @@ public class ConnectionServiceImpl implements ConnectionService {
     @Override
     @Transactional(readOnly = true)
     public List<ConnectionDto> getOutgoingPendingRequests(String currentUserId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         List<UserConnection> outgoing = connectionRepository.findBySenderIdAndStatusOrderByCreatedAtDesc(
                 currentUser.getNumber(), ConnectionStatus.PENDING
         );
@@ -271,7 +271,7 @@ public class ConnectionServiceImpl implements ConnectionService {
         return outgoing.stream()
                 .map(c -> {
                     User receiver = userRepository.findByPhoneNormalized(c.getReceiverId()).orElse(null);
-                    return toDto(c, currentUser, receiver);
+                    return connectionHelper.toDto(c, currentUser, receiver);
                 })
                 .collect(Collectors.toList());
     }
@@ -279,14 +279,14 @@ public class ConnectionServiceImpl implements ConnectionService {
     @Override
     @Transactional(readOnly = true)
     public long getPendingRequestCount(String currentUserId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         return connectionRepository.countByReceiverIdAndStatus(currentUser.getNumber(), ConnectionStatus.PENDING);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DiscoverUserDto> getDiscoverUsers(String currentUserId) {
-        User currentUser = findUserOrThrow(currentUserId);
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
         List<User> allOtherUsers = userRepository.findByNumberNot(currentUser.getNumber());
 
         if (allOtherUsers.isEmpty()) {
@@ -296,15 +296,62 @@ public class ConnectionServiceImpl implements ConnectionService {
         List<UserConnection> allConnections = connectionRepository.findAllForUser(currentUser.getNumber());
         Map<String, UserConnection> connectionMap = new HashMap<>();
         for (UserConnection c : allConnections) {
-            String otherNumber = c.getSenderId().equals(currentUser.getNumber())
+            String otherNumber = connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())
                     ? c.getReceiverId()
                     : c.getSenderId();
             connectionMap.put(otherNumber, c);
+            String digits = otherNumber.replaceAll("\\D", "");
+            if (!digits.isEmpty()) {
+                connectionMap.put(digits, c);
+                if (digits.length() >= 10) {
+                    connectionMap.put(digits.substring(digits.length() - 10), c);
+                }
+            }
         }
 
         return allOtherUsers.stream()
+                .filter(u -> {
+                    // 1. Blocked check: neither blocker nor blocked user should ever see each other in discover
+                    if (connectionRepository.isBlockedBetween(currentUser.getNumber(), u.getNumber())) {
+                        return false;
+                    }
+
+                    // 2. Already connected/accepted friends belong in Chats tab, not Discover People
+                    if (connectionRepository.areConnected(currentUser.getNumber(), u.getNumber())) {
+                        return false;
+                    }
+
+                    // 3. Check connection from user's active connections map
+                    UserConnection c = connectionMap.get(u.getNumber());
+                    if (c == null) {
+                        String digits = u.getNumber().replaceAll("\\D", "");
+                        if (!digits.isEmpty()) {
+                            c = connectionMap.get(digits);
+                            if (c == null && digits.length() >= 10) {
+                                c = connectionMap.get(digits.substring(digits.length() - 10));
+                            }
+                        }
+                    }
+
+                    // Exclude blocked or accepted connections completely from Discover People
+                    if (c != null) {
+                        if (c.getStatus() == ConnectionStatus.BLOCKED || c.getStatus() == ConnectionStatus.ACCEPTED) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
                 .map(u -> {
                     UserConnection c = connectionMap.get(u.getNumber());
+                    if (c == null) {
+                        String digits = u.getNumber().replaceAll("\\D", "");
+                        if (!digits.isEmpty()) {
+                            c = connectionMap.get(digits);
+                            if (c == null && digits.length() >= 10) {
+                                c = connectionMap.get(digits.substring(digits.length() - 10));
+                            }
+                        }
+                    }
                     String status = "NONE";
                     String connectionId = null;
 
@@ -313,7 +360,7 @@ public class ConnectionServiceImpl implements ConnectionService {
                         if (c.getStatus() == ConnectionStatus.ACCEPTED) {
                             status = "ACCEPTED";
                         } else if (c.getStatus() == ConnectionStatus.PENDING) {
-                            if (c.getSenderId().equals(currentUser.getNumber())) {
+                            if (connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())) {
                                 status = "PENDING_SENT";
                             } else {
                                 status = "PENDING_RECEIVED";
@@ -351,36 +398,168 @@ public class ConnectionServiceImpl implements ConnectionService {
         return connectionRepository.areConnected(uA.get().getNumber(), uB.get().getNumber());
     }
 
-    // --- Private Helper Methods ---
+    @Override
+    @Transactional
+    public ConnectionDto blockUser(String currentUserId, String targetNumber) {
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        User target = connectionHelper.findUserOrThrow(targetNumber);
 
-    private User findUserOrThrow(String identifier) {
-        return userRepository.findByPhoneNormalized(identifier)
-                .orElseThrow(() -> new UserNotFoundException("User not found with phone/ID: " + identifier));
-    }
+        Optional<UserConnection> existingOpt = connectionRepository.findBetweenUsersFlexible(
+                currentUser.getNumber(), target.getNumber()
+        );
 
-    private ConnectionDto toDto(UserConnection connection, User sender, User receiver) {
-        return ConnectionDto.builder()
-                .id(connection.getId())
-                .senderId(connection.getSenderId())
-                .senderName(sender != null ? sender.getName() : connection.getSenderId())
-                .senderProfileImage(sender != null ? sender.getProfileImage() : null)
-                .receiverId(connection.getReceiverId())
-                .receiverName(receiver != null ? receiver.getName() : connection.getReceiverId())
-                .receiverProfileImage(receiver != null ? receiver.getProfileImage() : null)
-                .status(connection.getStatus())
-                .createdAt(connection.getCreatedAt() != null ? connection.getCreatedAt() : LocalDateTime.now())
-                .updatedAt(connection.getUpdatedAt() != null ? connection.getUpdatedAt() : LocalDateTime.now())
-                .build();
-    }
-
-    private void notifyUser(String recipientNumber, ConnectionDto dto) {
-        if (recipientNumber == null || recipientNumber.isBlank()) return;
-
-        messagingTemplate.convertAndSendToUser(recipientNumber, "/queue/connections", dto);
-        if (recipientNumber.startsWith("+")) {
-            messagingTemplate.convertAndSendToUser(recipientNumber.substring(1), "/queue/connections", dto);
+        UserConnection connection;
+        if (existingOpt.isPresent()) {
+            connection = existingOpt.get();
+            connection.setSenderId(currentUser.getNumber());
+            connection.setReceiverId(target.getNumber());
+            connection.setStatus(ConnectionStatus.BLOCKED);
         } else {
-            messagingTemplate.convertAndSendToUser("+" + recipientNumber, "/queue/connections", dto);
+            connection = UserConnection.builder()
+                    .senderId(currentUser.getNumber())
+                    .receiverId(target.getNumber())
+                    .status(ConnectionStatus.BLOCKED)
+                    .build();
         }
+
+        UserConnection saved = connectionRepository.save(connection);
+        ConnectionDto dto = connectionHelper.toDto(saved, currentUser, target);
+
+        connectionHelper.notifyUser(currentUser.getNumber(), dto);
+        connectionHelper.notifyUser(target.getNumber(), dto);
+        log.info("User {} blocked target {}", currentUser.getNumber(), target.getNumber());
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public ConnectionDto unblockUser(String currentUserId, String targetNumber) {
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        User target = connectionHelper.findUserOrThrow(targetNumber);
+
+        Optional<UserConnection> existingOpt = connectionRepository.findBetweenUsersFlexible(
+                currentUser.getNumber(), target.getNumber()
+        );
+
+        if (existingOpt.isEmpty() || existingOpt.get().getStatus() != ConnectionStatus.BLOCKED) {
+            return ConnectionDto.builder()
+                    .senderId(currentUser.getNumber())
+                    .receiverId(target.getNumber())
+                    .status(ConnectionStatus.ACCEPTED)
+                    .build();
+        }
+
+        UserConnection connection = existingOpt.get();
+        if (!connectionHelper.isSamePhoneNumber(connection.getSenderId(), currentUser.getNumber())) {
+            throw new IllegalArgumentException("Only the user who initiated the block can unblock");
+        }
+
+        // Restore directly to ACCEPTED so conversation continues normal flow without resending request
+        connection.setStatus(ConnectionStatus.ACCEPTED);
+        UserConnection saved = connectionRepository.save(connection);
+
+        ConnectionDto dto = connectionHelper.toDto(saved, currentUser, target);
+
+        connectionHelper.notifyUser(currentUser.getNumber(), dto);
+        connectionHelper.notifyUser(target.getNumber(), dto);
+        log.info("User {} unblocked target {}, restored to ACCEPTED", currentUser.getNumber(), target.getNumber());
+        return dto;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserDto> getBlockedUsers(String currentUserId) {
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        List<UserConnection> blockedConns = connectionRepository.findBlockedBySenderId(currentUser.getNumber());
+
+        if (blockedConns.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<String> blockedNumbers = blockedConns.stream()
+                .map(UserConnection::getReceiverId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        List<User> blockedUsers = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        for (String num : blockedNumbers) {
+            Optional<User> uOpt = userRepository.findByPhoneNormalized(num);
+            if (uOpt.isEmpty()) {
+                uOpt = userRepository.findById(num);
+            }
+            uOpt.ifPresent(u -> {
+                if (seenIds.add(u.getNumber())) {
+                    blockedUsers.add(u);
+                }
+            });
+        }
+        return blockedUsers.stream()
+                .map(userMapper::toDto)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isBlocked(String userA, String userB) {
+        if (userA == null || userB == null || userA.isBlank() || userB.isBlank()) {
+            return false;
+        }
+
+        Optional<User> uA = userRepository.findByPhoneNormalized(userA);
+        Optional<User> uB = userRepository.findByPhoneNormalized(userB);
+
+        if (uA.isEmpty() || uB.isEmpty()) {
+            return false;
+        }
+
+        return connectionRepository.isBlockedBetween(uA.get().getNumber(), uB.get().getNumber());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BlockStatusDto getBlockStatus(String currentUserId, String targetNumber) {
+        if (currentUserId == null || targetNumber == null || currentUserId.isBlank() || targetNumber.isBlank()) {
+            return BlockStatusDto.builder().blocked(false).blockedByMe(false).blockedByThem(false).build();
+        }
+
+        Optional<User> uA = userRepository.findByPhoneNormalized(currentUserId);
+        Optional<User> uB = userRepository.findByPhoneNormalized(targetNumber);
+
+        if (uA.isEmpty() || uB.isEmpty()) {
+            return BlockStatusDto.builder().blocked(false).blockedByMe(false).blockedByThem(false).build();
+        }
+
+        String numA = uA.get().getNumber();
+        String numB = uB.get().getNumber();
+
+        // 1. Direct check between the two users using flexible matching
+        Optional<UserConnection> connOpt = connectionRepository.findBetweenUsersFlexible(numA, numB);
+        if (connOpt.isPresent() && connOpt.get().getStatus() == ConnectionStatus.BLOCKED) {
+            UserConnection conn = connOpt.get();
+            boolean byMe = connectionHelper.isSamePhoneNumber(conn.getSenderId(), numA);
+            return BlockStatusDto.builder()
+                    .blocked(true)
+                    .blockedByMe(byMe)
+                    .blockedByThem(!byMe)
+                    .build();
+        }
+
+        // 2. Resilient check across user's connections (handling phone formatting/prefix variants)
+        List<UserConnection> allConns = connectionRepository.findAllForUser(numA);
+        for (UserConnection c : allConns) {
+            if (c.getStatus() == ConnectionStatus.BLOCKED) {
+                if (connectionHelper.isSamePhoneNumber(c.getSenderId(), numB) ||
+                    connectionHelper.isSamePhoneNumber(c.getReceiverId(), numB)) {
+                    boolean byMe = connectionHelper.isSamePhoneNumber(c.getSenderId(), numA);
+                    return BlockStatusDto.builder()
+                            .blocked(true)
+                            .blockedByMe(byMe)
+                            .blockedByThem(!byMe)
+                            .build();
+                }
+            }
+        }
+
+        return BlockStatusDto.builder().blocked(false).blockedByMe(false).blockedByThem(false).build();
     }
 }

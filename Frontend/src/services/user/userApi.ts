@@ -46,7 +46,7 @@ class UserApi {
       );
       return {
         id: result.number,
-        name: result.name || result.number,
+        name: result.name || 'User',
         mobileNumber: result.number,
         profileImage: result.profileImage,
         isOnline: false,
@@ -76,7 +76,7 @@ class UserApi {
       );
       return {
         id: result.number,
-        name: result.name || result.number,
+        name: result.name || 'User',
         mobileNumber: result.number,
         profileImage: result.profileImage,
         isOnline: false,

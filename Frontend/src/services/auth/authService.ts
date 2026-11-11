@@ -52,10 +52,13 @@ class AuthService {
 
     const mobileNumber = phoneCheck.value;
 
-    // 1. Ensure push notification permissions & obtain token
+    // 1. Ensure push notification permissions & obtain token (non-blocking with strict timeout)
     let fcmToken: string | null = null;
     try {
-      fcmToken = await notificationService.registerForPushNotificationsAsync(mobileNumber);
+      fcmToken = await Promise.race([
+        notificationService.registerForPushNotificationsAsync(mobileNumber),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
     } catch {
       // Continue even if initial registration encounters warning
     }
@@ -145,7 +148,15 @@ class AuthService {
 
       const exists = await authApi.checkUserExists(mobileNumber);
       if (exists) {
-        const pushToken = await notificationService.getOrFetchToken(mobileNumber);
+        let pushToken: string | null = null;
+        try {
+          pushToken = await Promise.race([
+            notificationService.getOrFetchToken(mobileNumber),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+          ]);
+        } catch {
+          // Continue even if token fetch encounters warning
+        }
         const response = await authApi.loginUser(mobileNumber, pushToken);
         await storageService.saveAuthSession(
           response.accessToken,
@@ -381,7 +392,15 @@ class AuthService {
       return authResponse;
     }
 
-    const pushToken = await notificationService.getOrFetchToken(mobileNumber);
+    let pushToken: string | null = null;
+    try {
+      pushToken = await Promise.race([
+        notificationService.getOrFetchToken(mobileNumber),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+    } catch {
+      // Continue even if token fetch encounters warning
+    }
     const response = await authApi.verifyLoginOtp({
       mobileNumber,
       otp: otpCheck.value,

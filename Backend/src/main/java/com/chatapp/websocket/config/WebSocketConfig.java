@@ -38,17 +38,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        // Broker channels to deliver messages back to subscribers:
-        // - /user:  Private 1-to-1 chat messages (e.g. /user/{mobile}/queue/messages)
-        // - /topic: Broadcast messages (e.g. user online/offline status, group chats)
-        // - /queue: General point-to-point queues
         registry.enableSimpleBroker("/user", "/topic", "/queue");
 
-        // Prefix for messages sent FROM client TO server (@MessageMapping methods in controllers)
-        // Example: client sends to /app/chat.send -> handled by @MessageMapping("/chat.send")
         registry.setApplicationDestinationPrefixes("/app");
 
-        // Prefix used for private 1-to-1 messaging via convertAndSendToUser(...)
         registry.setUserDestinationPrefix("/user");
     }
 
@@ -58,11 +51,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // Native WebSocket endpoint (used by mobile apps / React Native)
         registry.addEndpoint("/ws")
                 .setAllowedOriginPatterns("*");
 
-        // SockJS fallback endpoint (used by web browsers)
         registry.addEndpoint("/ws-sockjs")
                 .setAllowedOriginPatterns("*")
                 .withSockJS();
@@ -80,7 +71,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 StompHeaderAccessor accessor =
                         MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
 
-                // Only intercept CONNECT command (initial handshake authentication)
                 if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
                     authenticateStompConnection(accessor);
                 }
@@ -99,20 +89,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         if (token != null && jwtService.validateToken(token)) {
             String userNumber = jwtService.getNumberFromToken(token);
 
-            // Create Spring Security Authentication with the user's phone number as principal
             Authentication auth = new UsernamePasswordAuthenticationToken(
                     userNumber,
                     null,
                     Collections.emptyList()
             );
 
-            // Bind the authenticated user to this WebSocket session
             accessor.setUser(auth);
             log.info("WebSocket connected & authenticated for user: {}", userNumber);
             return;
         }
 
-        // Fallback: Check STOMP login header
         String loginUser = accessor.getLogin();
         if (loginUser != null && !loginUser.isBlank()) {
             Authentication fallbackAuth = new UsernamePasswordAuthenticationToken(
@@ -140,7 +127,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             return header;
         }
 
-        // Fallback: Some mobile STOMP libraries pass JWT in the passcode field
         return accessor.getPasscode();
     }
 }

@@ -50,14 +50,31 @@ export const DiscoverScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [users, incoming, outgoing, count] = await Promise.all([
+      const [users, incoming, outgoing, count, blockedList] = await Promise.all([
         connectionApi.getDiscoverUsers().catch(() => []),
         connectionApi.getIncomingRequests().catch(() => []),
         connectionApi.getOutgoingRequests().catch(() => []),
         connectionApi.getRequestCount().catch(() => 0),
+        connectionApi.getBlockedUsers().catch(() => []),
       ]);
 
-      setDiscoverUsers(users.filter((u) => u.connectionStatus !== 'ACCEPTED'));
+      const blockedPhoneSet = new Set(
+        blockedList.map((b) => (b.number || '').replace(/\D/g, '').slice(-10)).filter(Boolean)
+      );
+
+      // Filter out users who are already connected/accepted OR blocked
+      const availableUsers = users.filter((u) => {
+        if (u.connectionStatus === 'ACCEPTED' || u.connectionStatus === 'BLOCKED') {
+          return false;
+        }
+        const phone = (u.number || '').replace(/\D/g, '').slice(-10);
+        if (phone && blockedPhoneSet.has(phone)) {
+          return false;
+        }
+        return true;
+      });
+
+      setDiscoverUsers(availableUsers);
       setIncomingRequests(incoming);
       setOutgoingRequests(outgoing);
       setPendingCount(count);
@@ -215,7 +232,7 @@ export const DiscoverScreen: React.FC = () => {
 
   // Search filtering (excluding already accepted connections)
   const filteredDiscoverUsers = useMemo(() => {
-    const unaccepted = discoverUsers.filter((u) => u.connectionStatus !== 'ACCEPTED');
+    const unaccepted = discoverUsers.filter((u) => u.connectionStatus !== 'ACCEPTED' && u.connectionStatus !== 'BLOCKED');
     const q = searchQuery.trim().toLowerCase();
     if (!q) return unaccepted;
     return unaccepted.filter(
@@ -268,9 +285,6 @@ export const DiscoverScreen: React.FC = () => {
           <View style={styles.userInfo}>
             <Text style={styles.userName} numberOfLines={1}>
               {item.name}
-            </Text>
-            <Text style={styles.userNumber} numberOfLines={1}>
-              {formatDisplayPhone(item.number)}
             </Text>
           </View>
         </View>
@@ -353,9 +367,6 @@ export const DiscoverScreen: React.FC = () => {
             <Text style={styles.userName} numberOfLines={1}>
               {item.senderName}
             </Text>
-            <Text style={styles.userNumber} numberOfLines={1}>
-              {formatDisplayPhone(item.senderId)}
-            </Text>
             <View style={styles.badgeRow}>
               <View style={[styles.statusDot, { backgroundColor: '#F59E0B' }]} />
               <Text style={[styles.statusLabel, { color: '#F59E0B' }]}>Wants to connect</Text>
@@ -414,9 +425,6 @@ export const DiscoverScreen: React.FC = () => {
           <View style={styles.userInfo}>
             <Text style={styles.userName} numberOfLines={1}>
               {item.receiverName}
-            </Text>
-            <Text style={styles.userNumber} numberOfLines={1}>
-              {formatDisplayPhone(item.receiverId)}
             </Text>
             <View style={styles.badgeRow}>
               <View style={[styles.statusDot, { backgroundColor: theme.colors.textMuted }]} />

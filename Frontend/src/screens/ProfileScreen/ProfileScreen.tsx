@@ -334,9 +334,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
     );
   }, [logout, router]);
 
-  const handleNotificationPress = useCallback(() => {
-    Alert.alert('Notifications', 'Push notification preferences can be configured in your system settings.');
-  }, []);
 
   const handleOpenBlockedModal = useCallback(async () => {
     setShowBlockedModal(true);
@@ -521,25 +518,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             </View>
           </TouchableOpacity>
 
-          {/* 2. Notifications */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleNotificationPress}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="notifications-outline" size={20} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Notifications</Text>
-              <Text style={styles.menuSubtitle}>Sound, alerts & vibration</Text>
-            </View>
-            <View style={styles.menuTrailing}>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
-          </TouchableOpacity>
 
           {/* 3. Blocked Contacts */}
           <TouchableOpacity
@@ -962,7 +940,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                             style={[styles.blockedUserName, { color: theme.colors.textPrimary }]}
                             numberOfLines={1}
                           >
-                            {bUser.name || 'User'}
+                            {bUser.name && !/^\+?\d{7,15}$/.test(bUser.name.trim()) ? bUser.name : 'Blocked Contact'}
                           </Text>
                           <Text
                             style={[
@@ -970,7 +948,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                               { color: theme.colors.textSecondary },
                             ]}
                           >
-                            {formatDisplayPhone(bUser.number)}
+                            Blocked
                           </Text>
                         </View>
                       </View>

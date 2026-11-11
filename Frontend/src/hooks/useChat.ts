@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { chatService } from '@/services/chat/chatService';
 import { websocketService } from '@/services/websocket/websocketService';
 import { User } from '@/types/chat';
@@ -15,13 +16,16 @@ export function useChat() {
 
   const fetchUsers = useCallback(async () => {
     try {
+      chatMuteApi.syncActiveMutes().catch(() => {});
       const data = await chatService.getUsers();
       setUsers((prev) => {
         const prevMap = new Map(prev.map((u) => [u.id, u]));
         return data.map((u) => {
           const existing = prevMap.get(u.id);
+          const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
           return {
             ...u,
+            isMuted: isMuted ?? existing?.isMuted,
             lastMessage: u.lastMessage || existing?.lastMessage,
             lastMessageTime: u.lastMessageTime || existing?.lastMessageTime,
             isOnline: existing?.isOnline ?? u.isOnline,
@@ -93,7 +97,7 @@ export function useChat() {
     // Subscribe to connection changes (e.g. friend request accepted)
     const unsubConnections = websocketService.subscribeToConnections((event) => {
       if (!isMounted) return;
-      if (event.status === 'ACCEPTED' || event.status === 'REJECTED') {
+      if (event.status === 'ACCEPTED' || event.status === 'REJECTED' || event.status === 'BLOCKED') {
         fetchUsers();
       }
     });

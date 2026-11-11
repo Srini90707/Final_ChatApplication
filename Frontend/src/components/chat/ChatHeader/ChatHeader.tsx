@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Text,
@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Avatar, StatusIndicator } from '@/components/common';
 import { useCall } from '@/context/CallContext';
 import { useMeetSafe } from '@/context/MeetSafeContext';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { useTheme, useThemedStyles } from '@/theme';
 import { User } from '@/types/chat';
 import { ChatActionsSheet } from '../ChatActionsSheet/ChatActionsSheet';
@@ -17,18 +18,24 @@ import { createStyles } from './ChatHeader.styles';
 
 export interface ChatHeaderProps {
   user: User | null;
+  targetUserId?: string;
   onClearChat?: () => void;
   onBlockUser?: () => void;
   isBlocked?: boolean;
+  isBlockedByThem?: boolean;
   onUnblockUser?: () => void;
+  onSearchInChat?: () => void;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
   user,
+  targetUserId,
   onClearChat,
   onBlockUser,
-  isBlocked,
+  isBlocked = false,
+  isBlockedByThem = false,
   onUnblockUser,
+  onSearchInChat,
 }) => {
   const router = useRouter();
   const { theme } = useTheme();
@@ -36,6 +43,18 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const { startCall } = useCall();
   const { activeSession, openLiveTracking } = useMeetSafe();
   const [isActionsSheetVisible, setActionsSheetVisible] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+
+  const effectiveUserId = user?.id || targetUserId;
+  const effectiveUserName = user?.name || effectiveUserId;
+
+  useEffect(() => {
+    if (!effectiveUserId) return;
+    setIsMuted(chatMuteApi.isChatMutedLocally(effectiveUserId));
+    chatMuteApi.getMuteStatus(effectiveUserId).then((res) => {
+      setIsMuted(res.isMuted);
+    }).catch(() => {});
+  }, [effectiveUserId]);
 
   const isMeetSafeActiveWithUser = Boolean(
     activeSession &&
@@ -50,7 +69,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     if (!user) return;
     Alert.alert(
       user.name || 'Contact Info',
-      `Number / ID: ${user.id || 'N/A'}\nStatus: ${user.isOnline ? 'Online' : 'Offline'}`
+      `Status: ${user.isOnline ? 'Online' : 'Offline'}`
     );
   };
 
@@ -81,12 +100,22 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         />
 
         <View style={styles.nameBlock}>
-          <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
-            {user?.name || 'Chat'}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
+              {user?.name || 'Chat'}
+            </Text>
+            {isMuted && (
+              <Ionicons
+                name="notifications-off-outline"
+                size={14}
+                color={theme.isDark ? '#9CA3AF' : '#6B7280'}
+                style={{ marginTop: 1 }}
+              />
+            )}
+          </View>
           <View style={styles.statusRow}>
             <StatusIndicator isOnline={!!user?.isOnline} showText size={7} />
-            {isMeetSafeActiveWithUser && (
+            {isMeetSafeActiveWithUser && !isBlocked && (
               <TouchableOpacity
                 style={styles.meetSafeActiveChip}
                 onPress={openLiveTracking}
@@ -102,10 +131,20 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
 
       <View style={styles.actionButtons}>
         <TouchableOpacity
-          style={styles.callButton}
+          style={[styles.callButton, isBlocked && { opacity: 0.35 }]}
+          disabled={isBlocked}
           onPress={() => {
-            if (user?.id) {
-              startCall(user.id, user.name, 'VIDEO');
+            if (isBlocked) {
+              Alert.alert(
+                'Cannot Place Call',
+                isBlockedByThem
+                  ? 'This user has blocked you.'
+                  : 'You blocked this contact. Unblock to place calls.'
+              );
+              return;
+            }
+            if (effectiveUserId) {
+              startCall(effectiveUserId, effectiveUserName, 'VIDEO');
             }
           }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -113,14 +152,24 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Video Call"
           accessibilityRole="button"
         >
-          <Ionicons name="videocam" size={21} color="#2575E6" />
+          <Ionicons name="videocam" size={21} color={isBlocked ? '#9CA3AF' : '#2575E6'} />
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.callButton}
+          style={[styles.callButton, isBlocked && { opacity: 0.35 }]}
+          disabled={isBlocked}
           onPress={() => {
-            if (user?.id) {
-              startCall(user.id, user.name, 'VOICE');
+            if (isBlocked) {
+              Alert.alert(
+                'Cannot Place Call',
+                isBlockedByThem
+                  ? 'This user has blocked you.'
+                  : 'You blocked this contact. Unblock to place calls.'
+              );
+              return;
+            }
+            if (effectiveUserId) {
+              startCall(effectiveUserId, effectiveUserName, 'VOICE');
             }
           }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -128,7 +177,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Voice Call"
           accessibilityRole="button"
         >
-          <Ionicons name="call" size={19} color="#2575E6" />
+          <Ionicons name="call" size={19} color={isBlocked ? '#9CA3AF' : '#2575E6'} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -148,9 +197,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         onClose={() => setActionsSheetVisible(false)}
         user={user}
         onClearChat={onClearChat}
+        onSearchInChat={onSearchInChat}
         onBlockUser={onBlockUser}
         isBlocked={isBlocked}
+        isBlockedByThem={isBlockedByThem}
         onUnblockUser={onUnblockUser}
+        isMuted={isMuted}
+        onMuteChange={setIsMuted}
       />
     </View>
   );

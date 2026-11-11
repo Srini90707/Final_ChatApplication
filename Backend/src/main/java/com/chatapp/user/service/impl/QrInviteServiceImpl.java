@@ -120,12 +120,10 @@ public class QrInviteServiceImpl implements QrInviteService {
         connection.setStatus(status);
         connection = connectionRepository.save(connection);
 
-        // Real-time WebSocket sync for both users
         ConnectionDto dto = qrInviteHelper.toConnectionDto(connection, scanner, targetUser);
         qrInviteHelper.notifyUser(targetUser.getNumber(), dto);
         qrInviteHelper.notifyUser(scanner.getNumber(), dto);
 
-        // Push notification to target user
         String notifTitle = isInstant ? "New Connection!" : "New Chat Request";
         String notifBody = isInstant
                 ? scanner.getName() + " connected with you via QR Code."

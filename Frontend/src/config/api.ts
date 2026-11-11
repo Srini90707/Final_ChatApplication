@@ -1,5 +1,5 @@
-export const API_BASE = 'http://192.168.1.26:8085';
-export const WS_URL = 'ws://192.168.1.26:8085/ws';
+export const API_BASE = 'http://192.168.1.32:8085';
+export const WS_URL = 'ws://192.168.1.32:8085/ws';
 
 // Production Cloud URL (commented out)
 // export const API_BASE = "https://srinichat.duckdns.org";

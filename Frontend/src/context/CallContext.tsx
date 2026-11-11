@@ -12,9 +12,10 @@ interface CallContextType {
   isVideoMuted: boolean;
   isFrontCamera: boolean;
   remoteUid: number | null;
+  setIncomingCall: (signal: CallSignalPayload) => void;
   startCall: (receiverId: string, receiverName?: string, callType?: 'VOICE' | 'VIDEO') => Promise<void>;
-  acceptCall: () => Promise<void>;
-  rejectCall: () => void;
+  acceptCall: (incoming?: CallSignalPayload) => Promise<void>;
+  rejectCall: (incoming?: CallSignalPayload) => void;
   endCall: () => void;
   toggleMute: () => void;
   toggleSpeaker: () => void;
@@ -41,9 +42,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isVideoMuted={call.isVideoMuted}
         isFrontCamera={call.isFrontCamera}
         remoteUid={call.remoteUid}
-        onAccept={call.acceptCall}
-        onReject={call.rejectCall}
-        onEndCall={call.endCall}
+        onAccept={() => { call.acceptCall(); }}
+        onReject={() => { call.rejectCall(); }}
+        onEndCall={() => { call.endCall(); }}
         onToggleMute={call.toggleMute}
         onToggleSpeaker={call.toggleSpeaker}
         onSwitchCamera={call.switchCamera}

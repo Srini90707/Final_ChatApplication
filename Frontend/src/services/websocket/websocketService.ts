@@ -161,6 +161,22 @@ class WebSocketService {
         this.safeSend('SUBSCRIBE\nid:sub-call\ndestination:/user/queue/call\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-connections\ndestination:/user/queue/connections\n\n\0');
 
+        // Also subscribe directly to user call topic to ensure delivery across phone number variations
+        if (this.currentUserId) {
+          const rawUid = this.currentUserId.trim();
+          this.safeSend(`SUBSCRIBE\nid:sub-call-topic\ndestination:/topic/call.${rawUid}\n\n\0`);
+          const digits = rawUid.replace(/\D/g, '');
+          if (digits && digits !== rawUid) {
+            this.safeSend(`SUBSCRIBE\nid:sub-call-topic-digits\ndestination:/topic/call.${digits}\n\n\0`);
+          }
+          if (digits.length >= 10) {
+            const last10 = digits.slice(-10);
+            if (last10 !== digits && last10 !== rawUid) {
+              this.safeSend(`SUBSCRIBE\nid:sub-call-topic-last10\ndestination:/topic/call.${last10}\n\n\0`);
+            }
+          }
+        }
+
         // 2. Resubscribe to all active room topics
         this.activeRoomSubscriptions.forEach((_, destinationOrRoomId) => {
           const dest = destinationOrRoomId.startsWith('/') ? destinationOrRoomId : `/topic/chat.${destinationOrRoomId}`;
@@ -198,6 +214,23 @@ class WebSocketService {
 
         try {
           const data = JSON.parse(body);
+
+          // Call events (CALL_OFFER, CALL_ANSWER, CALL_REJECT, CALL_END, CALL_BUSY, incoming_call)
+          if (
+            (data.type && typeof data.type === 'string' && (data.type.toUpperCase().startsWith('CALL_') || data.type.toUpperCase().includes('CALL'))) ||
+            frameDest === '/user/queue/call' ||
+            frameDest.startsWith('/topic/call.')
+          ) {
+            const normalizedData = {
+              ...data,
+              type: data.type === 'incoming_call' ? 'CALL_OFFER' : data.type,
+            };
+            console.log('[WebSocket Received Call Signal]', normalizedData.type, 'callId:', normalizedData.callId, 'caller:', normalizedData.callerId);
+            this.callListeners.forEach((fn) => {
+              try { fn(normalizedData); } catch (e) { console.warn('Error in call listener:', e); }
+            });
+            continue;
+          }
 
           // Connection status events (NEW_REQUEST, ACCEPTED, REJECTED)
           if (data.status && (data.status === 'PENDING' || data.status === 'ACCEPTED' || data.status === 'REJECTED' || data.status === 'BLOCKED')) {
@@ -485,6 +518,16 @@ class WebSocketService {
   sendCallSignal(signal: unknown): void {
     const payload = JSON.stringify(signal);
     this.safeSend(`SEND\ndestination:/app/call.signal\ncontent-type:application/json\n\n${payload}\0`);
+  }
+
+  subscribeToCallRoom(callId: string): () => void {
+    if (!callId) return () => {};
+    const topic = `/topic/call.${callId.trim()}`;
+    const subId = `sub-call-${callId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    this.safeSend(`SUBSCRIBE\nid:${subId}\ndestination:${topic}\n\n\0`);
+    return () => {
+      this.safeSend(`UNSUBSCRIBE\nid:${subId}\n\n\0`);
+    };
   }
 
   subscribeToCall(callback: (payload: any) => void): () => void {

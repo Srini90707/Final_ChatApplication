@@ -6,6 +6,12 @@ const { withAndroidManifest } = require('@expo/config-plugins');
  */
 const withAndroidCallScreen = (config) => {
   return withAndroidManifest(config, (config) => {
+    if (!config.modResults.manifest.$) {
+      config.modResults.manifest.$ = {};
+    }
+    if (!config.modResults.manifest.$['xmlns:tools']) {
+      config.modResults.manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    }
     const mainApplication = config.modResults.manifest.application?.[0];
     const mainActivity = mainApplication?.activity?.find(
       (a) => a.$?.['android:name'] === '.MainActivity'

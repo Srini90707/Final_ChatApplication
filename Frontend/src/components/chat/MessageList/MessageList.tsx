@@ -26,6 +26,8 @@ interface MessageListProps {
   onRetryMessage?: (message: Message) => void;
   onEditMessage?: (message: Message) => void;
   onDeleteMessage?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
+  searchQuery?: string;
+  activeHighlightId?: string;
 }
 
 export const MessageList: React.FC<MessageListProps> = ({
@@ -37,6 +39,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   onRetryMessage,
   onEditMessage,
   onDeleteMessage,
+  searchQuery,
+  activeHighlightId,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -48,13 +52,33 @@ export const MessageList: React.FC<MessageListProps> = ({
   }, [messages]);
 
   useEffect(() => {
+    if (searchQuery) return; // Do not auto-scroll to end while searching
     if (timelineItems.length > 0 || isTyping) {
       const timer = setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [timelineItems.length, isTyping]);
+  }, [timelineItems.length, isTyping, searchQuery]);
+
+  useEffect(() => {
+    if (!activeHighlightId) return;
+    const targetIdx = timelineItems.findIndex(
+      (item) => item.type === 'message' && item.message.id === activeHighlightId
+    );
+    if (targetIdx !== -1) {
+      const timer = setTimeout(() => {
+        try {
+          flatListRef.current?.scrollToIndex({
+            index: targetIdx,
+            animated: true,
+            viewPosition: 0.5,
+          });
+        } catch {}
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [activeHighlightId, timelineItems]);
 
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () => {
@@ -128,6 +152,8 @@ export const MessageList: React.FC<MessageListProps> = ({
         onRetry={onRetryMessage}
         onEdit={onEditMessage}
         onDelete={onDeleteMessage}
+        searchQuery={searchQuery}
+        isFocusedMatch={item.message.id === activeHighlightId}
       />
     );
   };
@@ -144,14 +170,24 @@ export const MessageList: React.FC<MessageListProps> = ({
         keyboardShouldPersistTaps="handled"
         onScroll={handleScroll}
         scrollEventThrottle={16}
-        ListFooterComponent={isTyping ? <TypingIndicator userName={chatPartner?.name} /> : null}
+        ListFooterComponent={isTyping ? <TypingIndicator userName={chatPartner?.name} /> : undefined}
+        onScrollToIndexFailed={(info) => {
+          setTimeout(() => {
+            flatListRef.current?.scrollToOffset({
+              offset: info.averageItemLength * info.index,
+              animated: true,
+            });
+          }, 100);
+        }}
         onContentSizeChange={() => {
-          if (!showScrollBottom) {
+          if (!searchQuery && !showScrollBottom) {
             flatListRef.current?.scrollToEnd({ animated: false });
           }
         }}
         onLayout={() => {
-          flatListRef.current?.scrollToEnd({ animated: false });
+          if (!searchQuery) {
+            flatListRef.current?.scrollToEnd({ animated: false });
+          }
         }}
       />
 

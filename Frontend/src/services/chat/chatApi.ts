@@ -64,12 +64,13 @@ class ChatApi {
 
     try {
       // Fetch accepted friends, discover list, and custom groups concurrently
-      const [friendsRes, discoverRes, groupsRes] = await Promise.allSettled([
+      const [friendsRes, discoverRes, groupsRes, blockedRes] = await Promise.allSettled([
         apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.FRIENDS, {
           params: currentUserNumber ? { userId: currentUserNumber } : undefined,
         }),
         connectionApi.getDiscoverUsers().catch(() => []),
         groupApi.getUserGroups().catch(() => []),
+        connectionApi.getBlockedUsers().catch(() => []),
       ]);
 
       const userMap = new Map<string, User>();
@@ -142,6 +143,27 @@ class ChatApi {
             lastMessage: g.lastMessage || undefined,
             lastMessageTime: g.lastMessageTime || g.updatedAt || g.createdAt,
           });
+        });
+      }
+
+            // 4. Process blocked users to ensure conversations remain visible in the Chats list
+      if (blockedRes.status === 'fulfilled' && Array.isArray(blockedRes.value)) {
+        blockedRes.value.forEach((u: BackendUserDto) => {
+          if (!u || !u.number || isCurrentUser(u.number)) return;
+          const key = getPhoneKey(u.number) || u.number;
+          if (!userMap.has(key)) {
+            userMap.set(key, {
+              id: u.number,
+              name: u.name,
+              mobileNumber: u.number,
+              profileImage: u.profileImage,
+              avatar: u.profileImage
+                ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+                : undefined,
+              isOnline: false,
+              unreadCount: 0,
+            });
+          }
         });
       }
 

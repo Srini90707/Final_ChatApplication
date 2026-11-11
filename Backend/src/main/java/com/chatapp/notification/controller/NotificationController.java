@@ -21,7 +21,6 @@ public class NotificationController {
 
     private final PushNotificationService pushNotificationService;
 
-    // Cache of recent broadcasts for admin history viewing
     private final Deque<Map<String, Object>> recentBroadcasts = new ConcurrentLinkedDeque<>();
 
     /**
@@ -36,7 +35,6 @@ public class NotificationController {
 
         BroadcastNotificationResponse result = pushNotificationService.sendBroadcastNotification(request);
 
-        // Record to recent broadcast history
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("id", UUID.randomUUID().toString());
         record.put("title", request.getTitle());
@@ -56,7 +54,6 @@ public class NotificationController {
             recentBroadcasts.removeLast();
         }
 
-        // Return wrapped ApiResponse compatible with both REST clients and Admin Panel
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("success", true);
         response.put("message", result.getMessage());

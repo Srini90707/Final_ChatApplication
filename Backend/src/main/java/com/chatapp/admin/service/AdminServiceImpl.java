@@ -33,7 +33,6 @@ public class AdminServiceImpl implements AdminService {
         AdminUser admin = adminUserRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
-        // Verify password (checks BCrypt hash or plain-text fallback)
         boolean passwordMatches = passwordEncoder.matches(password, admin.getPassword())
                 || password.equals(admin.getPassword());
 
@@ -44,11 +43,9 @@ public class AdminServiceImpl implements AdminService {
 
         log.info("Admin [{}] successfully verified login credentials", normalizedEmail);
 
-        // Map entity to DTO (clear password from response DTO for security)
         AdminUserDto adminDto = adminUserMapper.toDto(admin);
         adminDto.setPassword(null);
 
-        // Generate JWT tokens
         String accessToken = jwtService.generateAccessToken(admin.getEmail());
         String refreshToken = jwtService.generateRefreshToken(admin.getEmail());
 
@@ -65,12 +62,10 @@ public class AdminServiceImpl implements AdminService {
     public String resetPassword(String email, String newPassword) {
         String normalizedEmail = email.trim().toLowerCase();
 
-        // 1. Verify admin exists in the database
         AdminUser admin = adminUserRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Admin user with email [" + normalizedEmail + "] not found"));
 
-        // 2. If newPassword is provided, update password in the database
         if (newPassword != null && !newPassword.trim().isEmpty()) {
             admin.setPassword(passwordEncoder.encode(newPassword.trim()));
             adminUserRepository.save(admin);
@@ -78,7 +73,6 @@ public class AdminServiceImpl implements AdminService {
             return "Password has been successfully updated. You can now log in with your new password.";
         }
 
-        // 3. If no newPassword provided, serves as email existence verification
         log.info("Admin email [{}] verified in database for password reset", normalizedEmail);
         return "Admin email verified successfully.";
     }

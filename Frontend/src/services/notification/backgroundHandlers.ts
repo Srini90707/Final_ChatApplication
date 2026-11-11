@@ -3,12 +3,12 @@ import notifee, {
   AndroidImportance,
   AndroidVisibility,
   EventType,
-} from '@notifee/react-native';
+} from './notifeeWrapper';
 import {
   getMessaging,
   setBackgroundMessageHandler,
   type RemoteMessage,
-} from '@react-native-firebase/messaging';
+} from './firebaseMessagingWrapper';
 import {
   declineCallOnServer,
   markChatAsReadOnServer,
@@ -61,10 +61,15 @@ setBackgroundMessageHandler(getMessaging(), async (remoteMessage: RemoteMessage)
     const callId = data.callId as string;
     const startedAtStr = data.startedAt as string;
 
-    // Discard stale call push if older than 45 seconds
+    // Discard stale call push if older than 45 seconds (handling timezone safely)
     if (startedAtStr) {
-      const startedTime = Date.parse(startedAtStr);
-      if (!isNaN(startedTime) && Date.now() - startedTime > 45000) {
+      const normalizedIso = startedAtStr.endsWith('Z') || startedAtStr.includes('+')
+        ? startedAtStr
+        : `${startedAtStr}Z`;
+      const startedTime = Date.parse(normalizedIso);
+      const diff = Date.now() - startedTime;
+      if (!isNaN(startedTime) && diff > 90000 && diff < 86400000) {
+        console.log('[Background Call Push] Discarding stale call push, diff ms:', diff);
         return;
       }
     }

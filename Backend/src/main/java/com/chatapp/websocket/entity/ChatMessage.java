@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "chat_messages", indexes = {
-    @Index(name = "idx_chat_messages_group", columnList = "group_id")
+    @Index(name = "idx_chat_messages_group", columnList = "group_id"),
+    @Index(name = "idx_chat_messages_sender_client_id", columnList = "sender_id, client_message_id")
 })
 @Getter
 @Setter
@@ -21,6 +22,9 @@ public class ChatMessage {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
+
+    @Column(name = "client_message_id", length = 64)
+    private String clientMessageId;
 
     @Column(name = "sender_id", nullable = false, length = 20)
     private String senderId;
@@ -39,7 +43,7 @@ public class ChatMessage {
 
     @Column(name = "message_type", length = 20)
     @Builder.Default
-    private String messageType = "text"; // "text", "image", "pdf"
+    private String messageType = "text"; // "text", "image", "pdf", "document", "audio", "video"
 
     @Column(name = "attachment_url", columnDefinition = "TEXT")
     private String attachmentUrl;

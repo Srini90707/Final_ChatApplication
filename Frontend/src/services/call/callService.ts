@@ -2,7 +2,19 @@ import { apiClient } from '@/services/api/apiClient';
 import { websocketService } from '@/services/websocket/websocketService';
 
 export interface CallSignalPayload {
-  type: 'CALL_OFFER' | 'CALL_ANSWER' | 'CALL_REJECT' | 'CALL_END' | 'CALL_INITIATED' | 'CALL_BUSY';
+  type:
+    | 'CALL_OFFER'
+    | 'CALL_ANSWER'
+    | 'CALL_REJECT'
+    | 'CALL_END'
+    | 'CALL_INITIATED'
+    | 'CALL_BUSY'
+    | 'ACCEPTED'
+    | 'RINGING'
+    | 'DECLINED'
+    | 'ENDED'
+    | 'CANCELLED'
+    | (string & {});
   callId?: string;
   callerId: string;
   callerName?: string;
@@ -56,7 +68,14 @@ class CallService {
   }
 
   /**
-   * 5. Fetch call details via REST
+   * 5. End active or ongoing call via REST
+   */
+  async endCall(callId: string): Promise<CallSignalPayload> {
+    return apiClient.post<CallSignalPayload>(`/api/calls/${encodeURIComponent(callId)}/end`);
+  }
+
+  /**
+   * 6. Fetch call details via REST
    */
   async getCallDetails(callId: string): Promise<CallSignalPayload> {
     return apiClient.get<CallSignalPayload>(`/api/calls/${encodeURIComponent(callId)}`);
@@ -72,6 +91,13 @@ class CallService {
   /**
    * 7. Listen for incoming calls & call events on /user/queue/call
    */
+  /**
+   * Subscribe directly to this call room's topic for guaranteed signaling
+   */
+  subscribeToCallRoom(callId: string): () => void {
+    return websocketService.subscribeToCallRoom(callId);
+  }
+
   subscribeToCallSignals(callback: (signal: CallSignalPayload) => void): () => void {
     return websocketService.subscribeToCall(callback);
   }

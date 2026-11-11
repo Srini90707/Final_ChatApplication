@@ -10,8 +10,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CallSignalDto {
-    // "CALL_OFFER", "CALL_ANSWER", "CALL_REJECT", "CALL_END", "CALL_BUSY"
-    private String type;
+    private String type; // CALL_OFFER, CALL_ANSWER, CALL_REJECT, CALL_END, CALL_INITIATED, CALL_BUSY, CALL_CANCELLED, CALL_MISSED
+
+    private String callId;
 
     private String callerId;
     private String callerName;
@@ -25,4 +26,7 @@ public class CallSignalDto {
 
     @Builder.Default
     private String callType = "VOICE";
+
+    private String startedAt;
+    private String reason;
 }

@@ -1,7 +1,9 @@
 import { useContext, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { ViewStyle, TextStyle, ImageStyle } from 'react-native';
 import { Theme } from './lightTheme';
 import { ThemeContext, ThemeContextValue } from './ThemeProvider';
+
+type NamedStyles<T> = { [P in keyof T]: ViewStyle | TextStyle | ImageStyle };
 
 export const useTheme = (): ThemeContextValue => {
   const context = useContext(ThemeContext);
@@ -16,7 +18,7 @@ export const useTheme = (): ThemeContextValue => {
  * Re-runs only when the active theme mode changes.
  */
 export function useThemedStyles<
-  T extends StyleSheet.NamedStyles<T> | StyleSheet.NamedStyles<unknown>
+  T extends NamedStyles<T> | NamedStyles<any>
 >(createStyles: (theme: Theme) => T): T {
   const { theme } = useTheme();
   return useMemo(() => createStyles(theme), [theme, createStyles]);

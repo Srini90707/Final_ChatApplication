@@ -1,10 +1,11 @@
-import notifee, { AndroidImportance, EventType, Notification } from '@notifee/react-native';
+import notifee, { AndroidImportance, EventType, Notification } from './notifeeWrapper';
 import {
   getMessaging,
   onMessage,
   type RemoteMessage,
-} from '@react-native-firebase/messaging';
+} from './firebaseMessagingWrapper';
 import { isChatActive } from './activeChatTracker';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { ensureMessagesChannel } from './backgroundHandlers';
 import {
   declineCallOnServer,
@@ -53,7 +54,7 @@ export function setupNotifeeForeground(
   }
 
   if (isForegroundConfigured) {
-    return () => {};
+    return () => { };
   }
   isForegroundConfigured = true;
 
@@ -81,8 +82,8 @@ export function setupNotifeeForeground(
 
     if (!chatId) return;
 
-    // Suppress notification if user is actively in this conversation
-    if (isChatActive(chatId)) {
+    // Suppress notification if user is actively in this conversation or if chat is muted
+    if (isChatActive(chatId) || chatMuteApi.isChatMutedLocally(chatId)) {
       return;
     }
 

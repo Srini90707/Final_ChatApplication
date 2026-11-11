@@ -28,7 +28,6 @@ public class MessageController {
      */
     @MessageMapping("/chat.send")
     public void handleIncomingMessage(@Payload ChatMessageDto messageDto, Principal principal) {
-        // If senderId was omitted, use the authenticated WebSocket user
         if (principal != null && (messageDto.getSenderId() == null || messageDto.getSenderId().isBlank())) {
             messageDto.setSenderId(principal.getName());
         }
@@ -109,6 +108,24 @@ public class MessageController {
 
         ChatMessageDto savedMessage = messageService.sendMessage(messageDto);
         return ResponseEntity.ok(savedMessage);
+    }
+
+    /**
+     * REST API: Marks all messages from a contact as READ
+     * POST /messages/{contactNumber}/read
+     */
+    @PostMapping("/messages/{contactNumber}/read")
+    public ResponseEntity<Map<String, Object>> markChatAsRead(
+            @PathVariable("contactNumber") String contactNumber,
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userIdParam
+    ) {
+        String activeUser = (principal != null) ? principal.getName() : userIdParam;
+        if (activeUser == null || activeUser.isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+        }
+        int count = messageService.markChatAsRead(activeUser, contactNumber);
+        return ResponseEntity.ok(Map.of("status", "success", "updatedCount", count));
     }
 
     /**

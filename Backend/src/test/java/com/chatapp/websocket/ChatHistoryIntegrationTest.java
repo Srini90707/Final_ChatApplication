@@ -86,7 +86,6 @@ class ChatHistoryIntegrationTest {
         List<ChatMessage> messages = new ArrayList<>(120);
 
         for (int i = 0; i < 120; i++) {
-            // Alternate sender/receiver between USER_A and USER_B
             String sender = (i % 2 == 0) ? USER_A : USER_B;
             String receiver = (i % 2 == 0) ? USER_B : USER_A;
             String messageId = UUID.randomUUID().toString();
@@ -99,7 +98,6 @@ class ChatHistoryIntegrationTest {
             );
         }
 
-        // Fetch page 0 with size 50
         ChatHistoryResponse response = messageService.getChatHistory(USER_B, 0, 50);
 
         assertNotNull(response);
@@ -109,7 +107,6 @@ class ChatHistoryIntegrationTest {
         assertEquals(0, response.getPage());
         assertEquals(50, response.getSize());
 
-        // Assert that messages within page 0 are in ascending createdAt order
         List<ChatMessageDto> messageList = response.getMessages();
         for (int i = 0; i < messageList.size() - 1; i++) {
             String currentTimestamp = messageList.get(i).getTimestamp();
@@ -122,7 +119,6 @@ class ChatHistoryIntegrationTest {
             );
         }
 
-        // Verify page 0 contains the latest 50 messages (sequence #70 to #119)
         assertEquals("Message sequence #70", messageList.get(0).getText());
         assertEquals("Message sequence #119", messageList.get(49).getText());
     }
@@ -142,7 +138,6 @@ class ChatHistoryIntegrationTest {
         LocalDateTime time1 = LocalDateTime.of(2026, 2, 1, 9, 0, 0);
         LocalDateTime time2 = LocalDateTime.of(2026, 2, 1, 9, 5, 0);
 
-        // 1. Seed raw unnormalised rows directly with SQL (pre-migration state)
         jdbcTemplate.update(
                 "INSERT INTO chat_messages (id, sender_id, receiver_id, content, status, message_type, created_at) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -154,7 +149,6 @@ class ChatHistoryIntegrationTest {
                 messageId2, preMigrationReceiver, preMigrationSender, "Pre-migration reply 2", "sent", "text", time2
         );
 
-        // 2. Execute the migration script statements
         String updateSenderSql = """
                 UPDATE chat_messages SET sender_id = RIGHT(regexp_replace(sender_id, '\\D', '', 'g'), 10)
                   WHERE sender_id IS NOT NULL AND sender_id <> RIGHT(regexp_replace(sender_id, '\\D', '', 'g'), 10)
@@ -177,11 +171,9 @@ class ChatHistoryIntegrationTest {
         jdbcTemplate.execute(indexSenderReceiverSql);
         jdbcTemplate.execute(indexReceiverSenderSql);
 
-        // 3. Query chat history using +91-prefixed user id or 10-digit user id
         setAuthenticatedUser("+919988776655");
         ChatHistoryResponse response = messageService.getChatHistory("+918877665544", 0, 50);
 
-        // 4. Assert the history query successfully finds both migrated messages
         assertNotNull(response);
         assertEquals(2, response.getMessages().size(), "Must find both migrated messages");
         assertEquals(2, response.getTotalElements());
@@ -270,7 +262,6 @@ class ChatHistoryIntegrationTest {
         assertEquals("9876543210", saved.getSenderId());
         assertEquals("9123456789", saved.getReceiverId());
 
-        // Verify in database
         ChatMessage inDb = chatMessageRepository.findById(saved.getId()).orElseThrow();
         assertEquals("9876543210", inDb.getSenderId());
         assertEquals("9123456789", inDb.getReceiverId());

@@ -14,6 +14,8 @@ export interface User {
   groupId?: string;
   memberCount?: number;
   publicKey?: string;
+  isMuted?: boolean;
+  mutedUntil?: string | null;
 }
 
 export interface UserSearchResult {

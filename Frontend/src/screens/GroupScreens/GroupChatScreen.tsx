@@ -16,10 +16,11 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { MessageInput } from '@/components/chat';
+import { MessageInput, SendMediaParams } from '@/components/chat';
 import { useAuth } from '@/hooks/useAuth';
 import { chatApi } from '@/services/chat/chatApi';
 import { groupApi } from '@/services/group/groupApi';
+import { mediaService } from '@/services/media/mediaService';
 import { websocketService } from '@/services/websocket/websocketService';
 import { useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
@@ -227,6 +228,69 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       } catch {}
       setMessages((prev) =>
         prev.map((m) => (m.id === localId ? { ...m, status: 'sent' } : m))
+      );
+    }
+  };
+
+  const handleSendMediaMessage = async (params: SendMediaParams) => {
+    if (!groupId) return;
+
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const caption = (params.caption || '').trim();
+    const optimisticMsg: Message = {
+      id: localId,
+      chatId: `group-${groupId}`,
+      groupId,
+      senderId: currentUserId,
+      text: caption,
+      timestamp: new Date().toISOString(),
+      status: 'sending',
+      messageType: params.messageType,
+      attachmentUrl: params.uri,
+      attachmentName: params.name,
+      attachmentSize: params.size,
+    };
+
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 50);
+
+    try {
+      const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType);
+      const encryptedCaption = caption ? cryptoService.encryptGroupMessage(caption, groupId) : '';
+
+      const payloadToSend: Message = {
+        ...optimisticMsg,
+        text: encryptedCaption,
+        messageType: uploaded.messageType || params.messageType,
+        attachmentUrl: uploaded.fileUrl,
+        attachmentName: uploaded.fileName || params.name,
+        attachmentSize: uploaded.fileSize || params.size,
+      };
+
+      const saved = await chatApi.postMessage(payloadToSend);
+      try {
+        websocketService.sendMessage(saved || payloadToSend);
+      } catch {}
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === localId
+            ? {
+                ...m,
+                id: saved?.id || m.id,
+                status: 'sent',
+                attachmentUrl: uploaded.fileUrl,
+                messageType: uploaded.messageType || params.messageType,
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      console.error('[GroupChatScreen] Failed to upload/send media:', err);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === localId ? { ...m, status: 'failed' } : m))
       );
     }
   };
@@ -509,6 +573,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
         <View style={{ paddingBottom: isKeyboardVisible ? 4 : Math.max(insets.bottom, 6) }}>
           <MessageInput
             onSendMessage={handleSendMessage}
+            onSendMediaMessage={handleSendMediaMessage}
             disabled={loading}
             editingMessage={editingMessage}
             onCancelEdit={() => setEditingMessage(null)}

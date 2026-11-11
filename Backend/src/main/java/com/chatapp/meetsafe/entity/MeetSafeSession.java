@@ -126,8 +126,6 @@ public class MeetSafeSession {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    // --- Domain Helper Methods ---
-
     public boolean isActive() {
         return this.status == MeetSafeStatus.ACTIVE;
     }

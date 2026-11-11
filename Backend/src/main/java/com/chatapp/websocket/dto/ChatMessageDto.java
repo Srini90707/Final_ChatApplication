@@ -14,13 +14,14 @@ import java.time.LocalDateTime;
 public class ChatMessageDto {
 
     private String id;              // Unique message ID (UUID or generated on client)
+    private String clientMessageId; // Client-generated UUID for idempotency
     private String senderId;        // Mobile number of the sender (e.g. "+917672010079")
     private String receiverId;      // Mobile number of the recipient (for 1-on-1 direct messages)
     private String groupId;         // Group ID (for multi-user group chat broadcasts)
     private String text;            // Message text body
     private String timestamp;       // ISO timestamp string
     private String status;          // "sending", "sent", "delivered", "read"
-    private String messageType;     // "text", "image", "pdf"
+    private String messageType;     // "text", "image", "pdf", "document", "audio", "video"
     private String attachmentUrl;   // URL to download/view the uploaded media
     private String attachmentName;  // Original file name (e.g. document.pdf)
     private Long attachmentSize;    // File size in bytes

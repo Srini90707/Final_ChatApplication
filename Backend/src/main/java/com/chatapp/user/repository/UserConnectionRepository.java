@@ -13,39 +13,112 @@ import java.util.Optional;
 @Repository
 public interface UserConnectionRepository extends JpaRepository<UserConnection, String> {
 
-    // Find connection in a specific direction
     Optional<UserConnection> findBySenderIdAndReceiverId(String senderId, String receiverId);
 
-    // Find connection between two users in either direction
     @Query("SELECT c FROM UserConnection c WHERE " +
            "(c.senderId = :userA AND c.receiverId = :userB) OR " +
            "(c.senderId = :userB AND c.receiverId = :userA)")
     Optional<UserConnection> findBetweenUsers(@Param("userA") String userA, @Param("userB") String userB);
 
-    // Check if two users have an ACCEPTED connection
+    @Query("SELECT c FROM UserConnection c WHERE " +
+           "(c.senderId = :userA AND c.receiverId = :userB) OR " +
+           "(c.senderId = :userB AND c.receiverId = :userA) OR " +
+           "(c.senderId LIKE %:uA10% AND c.receiverId LIKE %:uB10%) OR " +
+           "(c.senderId LIKE %:uB10% AND c.receiverId LIKE %:uA10%)")
+    Optional<UserConnection> findBetweenUsersFlexible(
+            @Param("userA") String userA,
+            @Param("userB") String userB,
+            @Param("uA10") String uA10,
+            @Param("uB10") String uB10
+    );
+
+    default Optional<UserConnection> findBetweenUsersFlexible(String userA, String userB) {
+        String dA = userA != null ? userA.replaceAll("\\D", "") : "";
+        String dB = userB != null ? userB.replaceAll("\\D", "") : "";
+        String uA10 = dA.length() >= 10 ? dA.substring(dA.length() - 10) : dA;
+        String uB10 = dB.length() >= 10 ? dB.substring(dB.length() - 10) : dB;
+        return findBetweenUsersFlexible(userA, userB, uA10, uB10);
+    }
+
     @Query("SELECT CASE WHEN COUNT(c) > 0 THEN TRUE ELSE FALSE END FROM UserConnection c WHERE " +
            "c.status = com.chatapp.user.enums.ConnectionStatus.ACCEPTED AND (" +
            "(c.senderId = :userA AND c.receiverId = :userB) OR " +
            "(c.senderId = :userB AND c.receiverId = :userA))")
     boolean areConnected(@Param("userA") String userA, @Param("userB") String userB);
 
-    // List all ACCEPTED connections involving this user
+    @Query("SELECT c FROM UserConnection c WHERE " +
+           "(c.status = com.chatapp.user.enums.ConnectionStatus.ACCEPTED OR c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED) AND " +
+           "(c.senderId = :userId OR c.receiverId = :userId OR c.senderId LIKE %:last10% OR c.receiverId LIKE %:last10%) " +
+           "ORDER BY c.updatedAt DESC")
+    List<UserConnection> findAllActiveForUser(@Param("userId") String userId, @Param("last10") String last10);
+
+    default List<UserConnection> findAllActiveForUser(String userId) {
+        String digits = userId != null ? userId.replaceAll("\\D", "") : "";
+        String last10 = digits.length() >= 10 ? digits.substring(digits.length() - 10) : digits;
+        return findAllActiveForUser(userId, last10);
+    }
+
     @Query("SELECT c FROM UserConnection c WHERE " +
            "c.status = com.chatapp.user.enums.ConnectionStatus.ACCEPTED AND " +
            "(c.senderId = :userId OR c.receiverId = :userId) " +
            "ORDER BY c.updatedAt DESC")
     List<UserConnection> findAllAcceptedForUser(@Param("userId") String userId);
 
-    // List incoming pending requests sent to this user
     List<UserConnection> findByReceiverIdAndStatusOrderByCreatedAtDesc(String receiverId, ConnectionStatus status);
 
-    // List outgoing pending requests sent by this user
     List<UserConnection> findBySenderIdAndStatusOrderByCreatedAtDesc(String senderId, ConnectionStatus status);
 
-    // Count pending incoming requests (for notification badge)
     long countByReceiverIdAndStatus(String receiverId, ConnectionStatus status);
 
-    // Find all connections (pending, accepted, etc.) for a user (used by Discover People)
-    @Query("SELECT c FROM UserConnection c WHERE c.senderId = :userId OR c.receiverId = :userId")
-    List<UserConnection> findAllForUser(@Param("userId") String userId);
+    @Query("SELECT c FROM UserConnection c WHERE " +
+           "c.senderId = :userId OR c.receiverId = :userId OR " +
+           "c.senderId = :digits OR c.receiverId = :digits OR " +
+           "c.senderId LIKE %:last10% OR c.receiverId LIKE %:last10%")
+    List<UserConnection> findAllForUser(
+            @Param("userId") String userId,
+            @Param("digits") String digits,
+            @Param("last10") String last10
+    );
+
+    default List<UserConnection> findAllForUser(String userId) {
+        String digits = userId != null ? userId.replaceAll("\\D", "") : "";
+        String last10 = digits.length() >= 10 ? digits.substring(digits.length() - 10) : digits;
+        return findAllForUser(userId, digits, last10);
+    }
+
+    @Query("SELECT c FROM UserConnection c WHERE " +
+           "c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED AND " +
+           "(c.senderId = :userId OR c.senderId LIKE %:last10%) " +
+           "ORDER BY c.updatedAt DESC")
+    List<UserConnection> findBlockedBySenderId(
+            @Param("userId") String userId,
+            @Param("last10") String last10
+    );
+
+    default List<UserConnection> findBlockedBySenderId(String userId) {
+        String digits = userId != null ? userId.replaceAll("\\D", "") : "";
+        String last10 = digits.length() >= 10 ? digits.substring(digits.length() - 10) : digits;
+        return findBlockedBySenderId(userId, last10);
+    }
+
+    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN TRUE ELSE FALSE END FROM UserConnection c WHERE " +
+           "c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED AND (" +
+           "(c.senderId = :userA AND c.receiverId = :userB) OR " +
+           "(c.senderId = :userB AND c.receiverId = :userA) OR " +
+           "(c.senderId LIKE %:uA10% AND c.receiverId LIKE %:uB10%) OR " +
+           "(c.senderId LIKE %:uB10% AND c.receiverId LIKE %:uA10%))")
+    boolean isBlockedBetween(
+            @Param("userA") String userA,
+            @Param("userB") String userB,
+            @Param("uA10") String uA10,
+            @Param("uB10") String uB10
+    );
+
+    default boolean isBlockedBetween(String userA, String userB) {
+        String dA = userA != null ? userA.replaceAll("\\D", "") : "";
+        String dB = userB != null ? userB.replaceAll("\\D", "") : "";
+        String uA10 = dA.length() >= 10 ? dA.substring(dA.length() - 10) : dA;
+        String uB10 = dB.length() >= 10 ? dB.substring(dB.length() - 10) : dB;
+        return isBlockedBetween(userA, userB, uA10, uB10);
+    }
 }

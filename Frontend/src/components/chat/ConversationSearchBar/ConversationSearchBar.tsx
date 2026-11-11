@@ -29,7 +29,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
 }) => {
   const { theme } = useTheme();
   const [isFocused, setIsFocused] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<any>(null);
 
   const focusAnim = useSharedValue(0);
 

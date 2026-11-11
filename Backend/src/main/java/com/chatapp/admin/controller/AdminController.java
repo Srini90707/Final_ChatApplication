@@ -32,7 +32,6 @@ public class AdminController {
         response.put("message", "Login successful");
         response.put("data", loginResponse);
 
-        // Also expose root-level properties for versatile frontend consumption
         response.put("accessToken", loginResponse.getAccessToken());
         response.put("refreshToken", loginResponse.getRefreshToken());
         response.put("tokenType", loginResponse.getTokenType());
@@ -51,8 +50,6 @@ public class AdminController {
         response.put("message", "Logged out successfully");
         return ResponseEntity.ok(response);
     }
-
-
 
     @PostMapping({"/api/admin/auth/reset-password", "/api/admin/auth/forgot-password", "/reset-password", "/forgot-password"})
     public ResponseEntity<Map<String, Object>> resetPassword(@RequestBody Map<String, String> payload) {

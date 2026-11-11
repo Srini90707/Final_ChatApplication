@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { chatService } from '@/services/chat/chatService';
 import { mediaService } from '@/services/media/mediaService';
 import { getChatRoomId, getFullChatRoomId, websocketService } from '@/services/websocket/websocketService';
-import { Message, User } from '@/types/chat';
+import { Message, MessageType, User } from '@/types/chat';
 
 // Helper to normalize phone numbers (matches last 10 digits regardless of +91, 91, or spaces)
 const normalizePhone = (val?: string) => (val || '').replace(/\D/g, '').slice(-10);
@@ -257,7 +257,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       name: string;
       mimeType?: string;
       size?: number;
-      messageType: 'image' | 'pdf' | 'document';
+      messageType: MessageType;
       caption?: string;
     }) => {
       if (!userId) return;

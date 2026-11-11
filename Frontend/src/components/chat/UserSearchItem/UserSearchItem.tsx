@@ -43,12 +43,9 @@ export const UserSearchItem: React.FC<UserSearchItemProps> = ({
         <Text style={styles.name} numberOfLines={1}>
           {user.name}
         </Text>
-        <Text style={styles.phone}>{formatDisplayPhone(user.mobileNumber)}</Text>
-        {user.about ? (
-          <Text style={styles.about} numberOfLines={2}>
-            {user.about}
-          </Text>
-        ) : null}
+        <Text style={styles.about} numberOfLines={1}>
+          {user.about || 'Available'}
+        </Text>
       </View>
 
       <TouchableOpacity

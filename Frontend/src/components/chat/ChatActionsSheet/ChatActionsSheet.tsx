@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BottomSheet, BottomSheetOption } from '@/components/common';
+import { MuteDurationModal } from '@/components/chat/MuteDurationModal/MuteDurationModal';
 import { useMeetSafe } from '@/context/MeetSafeContext';
+import { chatMuteApi, MuteDuration } from '@/services/chat/chatMuteApi';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { User } from '@/types/chat';
 
@@ -14,7 +16,10 @@ export interface ChatActionsSheetProps {
   onSearchInChat?: () => void;
   onBlockUser?: () => void;
   isBlocked?: boolean;
+  isBlockedByThem?: boolean;
   onUnblockUser?: () => void;
+  isMuted?: boolean;
+  onMuteChange?: (isMuted: boolean) => void;
 }
 
 export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
@@ -25,13 +30,20 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   onSearchInChat,
   onBlockUser,
   isBlocked = false,
+  isBlockedByThem = false,
   onUnblockUser,
+  isMuted = false,
+  onMuteChange,
 }) => {
   const router = useRouter();
   const { activeSession, openStartModal, openLiveTracking } = useMeetSafe();
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [showConfirmBlock, setShowConfirmBlock] = useState(false);
   const [showConfirmUnblock, setShowConfirmUnblock] = useState(false);
+  const [showConfirmUnmute, setShowConfirmUnmute] = useState(false);
+  const [showMuteDurationModal, setShowMuteDurationModal] = useState(false);
+
+  const targetId = (user?.mobileNumber || user?.id || '').trim();
 
   const isMeetSafeActiveWithUser = Boolean(
     activeSession &&
@@ -65,12 +77,42 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
     }
   };
 
-  const handleMute = () => {
+  const handleMutePress = () => {
     onClose();
-    Alert.alert(
-      'Mute Notifications',
-      `Notifications from ${user?.name || 'this contact'} have been muted.`
-    );
+    setShowMuteDurationModal(true);
+  };
+
+  const handleConfirmMute = async (duration: MuteDuration) => {
+    setShowMuteDurationModal(false);
+    if (!targetId) return;
+
+    try {
+      await chatMuteApi.muteChat(targetId, duration);
+      onMuteChange?.(true);
+      Alert.alert(
+        'Muted',
+        `Notifications from ${user?.name || 'this contact'} have been muted.`
+      );
+    } catch {
+      Alert.alert('Error', 'Unable to mute notifications. Please check your connection.');
+    }
+  };
+
+  const confirmUnmuteExecution = async () => {
+    setShowConfirmUnmute(false);
+    onClose();
+    if (!targetId) return;
+
+    try {
+      await chatMuteApi.unmuteChat(targetId);
+      onMuteChange?.(false);
+      Alert.alert(
+        'Unmuted',
+        `Notifications from ${user?.name || 'this contact'} have been restored.`
+      );
+    } catch {
+      Alert.alert('Error', 'Unable to unmute notifications. Please try again.');
+    }
   };
 
   const handleClear = () => {
@@ -86,11 +128,10 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   const confirmBlockExecution = async () => {
     setShowConfirmBlock(false);
     onClose();
-    const target = (user?.mobileNumber || user?.id || '').trim();
-    if (!target) return;
+    if (!targetId) return;
 
     try {
-      await connectionApi.blockUser(target);
+      await connectionApi.blockUser(targetId);
       Alert.alert(
         'Blocked',
         `${user?.name || 'User'} has been blocked and will no longer be able to message you.`
@@ -109,11 +150,10 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   const confirmUnblockExecution = async () => {
     setShowConfirmUnblock(false);
     onClose();
-    const target = (user?.mobileNumber || user?.id || '').trim();
-    if (!target) return;
+    if (!targetId) return;
 
     try {
-      await connectionApi.unblockUser(target);
+      await connectionApi.unblockUser(targetId);
       Alert.alert(
         'Unblocked',
         `${user?.name || 'Contact'} has been unblocked.`
@@ -138,19 +178,33 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
       color: '#3B82F6',
       onPress: handleSearch,
     },
-    {
-      label: 'Mute notifications',
-      icon: 'notifications-off-outline',
-      color: '#F59E0B',
-      onPress: handleMute,
-    },
+    isMuted
+      ? {
+          label: 'Unmute notifications',
+          icon: 'notifications-outline',
+          color: '#10B981',
+          onPress: () => setShowConfirmUnmute(true),
+        }
+      : {
+          label: 'Mute notifications',
+          icon: 'notifications-off-outline',
+          color: '#F59E0B',
+          onPress: handleMutePress,
+        },
     {
       label: 'Clear chat history',
       icon: 'trash-outline',
       destructive: true,
       onPress: handleClear,
     },
-    isBlocked
+    isBlockedByThem
+      ? {
+          label: 'Block',
+          icon: 'ban-outline',
+          destructive: true,
+          onPress: () => setShowConfirmBlock(true),
+        }
+      : isBlocked
       ? {
           label: 'Unblock',
           icon: 'lock-open-outline',
@@ -168,10 +222,44 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   return (
     <>
       <BottomSheet
-        visible={visible && !showConfirmClear && !showConfirmBlock && !showConfirmUnblock}
+        visible={
+          visible &&
+          !showConfirmClear &&
+          !showConfirmBlock &&
+          !showConfirmUnblock &&
+          !showConfirmUnmute
+        }
         onClose={onClose}
         title="Chat Options"
         options={options}
+      />
+
+      {/* Mute Duration Selector Modal */}
+      <MuteDurationModal
+        visible={showMuteDurationModal}
+        onClose={() => setShowMuteDurationModal(false)}
+        onConfirm={handleConfirmMute}
+        targetName={user?.name || 'this contact'}
+      />
+
+      {/* Confirmation Bottom Sheet - Unmute Notifications */}
+      <BottomSheet
+        visible={showConfirmUnmute}
+        onClose={() => setShowConfirmUnmute(false)}
+        title="Unmute Notifications?"
+        subtitle={`Restore notification sounds and alerts for ${user?.name || 'this contact'}?`}
+        options={[
+          {
+            label: 'Unmute',
+            icon: 'notifications-outline',
+            color: '#10B981',
+            onPress: confirmUnmuteExecution,
+          },
+          {
+            label: 'Cancel',
+            onPress: () => setShowConfirmUnmute(false),
+          },
+        ]}
       />
 
       {/* Confirmation Bottom Sheet - Clear History */}
@@ -199,7 +287,7 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
         visible={showConfirmBlock}
         onClose={() => setShowConfirmBlock(false)}
         title="Block Contact?"
-        subtitle="Blocked contacts will no longer be able to send you messages or start calls with you. This conversation will be removed from your friends list."
+        subtitle="Blocked contacts will no longer be able to send you messages or start calls with you."
         options={[
           {
             label: 'Block',

@@ -34,7 +34,6 @@ public class MeetSafeScheduler {
     public void processWatchdogCheckins() {
         LocalDateTime now = LocalDateTime.now();
 
-        // Phase 1: Meeting timer ended -> Trigger safety check-in prompt modal & notification
         List<MeetSafeSession> dueForPrompt = repository.findDueForCheckinPrompt(MeetSafeStatus.ACTIVE, now);
         for (MeetSafeSession session : dueForPrompt) {
             session.setStatus(MeetSafeStatus.AWAITING_CHECKIN);
@@ -45,7 +44,6 @@ public class MeetSafeScheduler {
             helper.notifyUserCheckinPrompt(session);
         }
 
-        // Phase 2: 5-minute grace period expired without confirmation -> Emergency escalation
         List<MeetSafeSession> overdue = repository.findOverdueForEmergency(MeetSafeStatus.AWAITING_CHECKIN, now);
         for (MeetSafeSession session : overdue) {
             session.triggerEmergency();

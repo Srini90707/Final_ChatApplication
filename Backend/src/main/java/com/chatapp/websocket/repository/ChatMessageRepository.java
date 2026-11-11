@@ -31,4 +31,17 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
      * Retrieve the latest message in a group for conversation preview.
      */
     java.util.Optional<ChatMessage> findFirstByGroupIdOrderByCreatedAtDesc(String groupId);
+
+    java.util.Optional<ChatMessage> findBySenderIdAndClientMessageId(String senderId, String clientMessageId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("""
+        UPDATE ChatMessage m
+        SET m.status = 'READ'
+        WHERE (m.senderId = :senderId OR m.senderId LIKE CONCAT('%', :senderId))
+          AND (m.receiverId = :receiverId OR m.receiverId LIKE CONCAT('%', :receiverId))
+          AND (m.status IS NULL OR m.status != 'READ')
+    """)
+    int markMessagesAsRead(@Param("senderId") String senderId, @Param("receiverId") String receiverId);
 }

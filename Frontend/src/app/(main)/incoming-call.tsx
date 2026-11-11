@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import notifee from '@notifee/react-native';
+import notifee from '@/services/notification/notifeeWrapper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCall } from '@/context/CallContext';
 import { callService } from '@/services/call/callService';
@@ -30,15 +30,40 @@ export default function IncomingCallScreen() {
 
   const { callId, callerId, callerName, callType, channelName, agoraAppId, agoraToken } = params;
   const isVideo = (callType || '').toUpperCase() === 'VIDEO';
-  const displayName = callerName || callerId || 'Unknown Caller';
+  const isPhone = (str?: string) => !str || /^\+?\d{7,15}$/.test(str.trim());
+  const displayName = callerName && !isPhone(callerName) ? callerName : 'Incoming Call';
   const initials = displayName.substring(0, 2).toUpperCase();
 
-  const { acceptCall, rejectCall } = useCall();
+  const { acceptCall, rejectCall, setIncomingCall, callState } = useCall();
   const [callStatusText, setCallStatusText] = useState(
     isVideo ? 'Incoming video call...' : 'Incoming voice call...'
   );
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
+
+  // Auto-dismiss this screen if call connects in global CallModal
+  useEffect(() => {
+    if (callState === 'CONNECTED') {
+      dismissAndClose();
+    }
+  }, [callState]);
+
+  // Sync call details with CallContext on entry
+  useEffect(() => {
+    if (callId) {
+      setIncomingCall({
+        type: 'CALL_OFFER',
+        callId,
+        callerId: callerId || '',
+        callerName: displayName,
+        receiverId: params.receiverId || '',
+        channelName: channelName || '',
+        agoraAppId: agoraAppId || '',
+        agoraToken: agoraToken || '',
+        callType: isVideo ? 'VIDEO' : 'VOICE',
+      });
+    }
+  }, [callId, callerId, displayName, params.receiverId, channelName, agoraAppId, agoraToken, isVideo, setIncomingCall]);
 
   // Pulsing animation for avatar
   const pulseAnim1 = useRef(new Animated.Value(1)).current;
@@ -120,6 +145,7 @@ export default function IncomingCallScreen() {
 
   // 2. Listen for live WebSocket call signals (CALL_END, CALL_REJECT, CALL_CANCELLED)
   useEffect(() => {
+    const unsubRoom = callId ? callService.subscribeToCallRoom(callId) : () => {};
     const unsubscribe = callService.subscribeToCallSignals((signal) => {
       if (signal.callId && signal.callId === callId) {
         if (signal.type === 'CALL_END' || signal.type === 'CALL_REJECT') {
@@ -128,7 +154,10 @@ export default function IncomingCallScreen() {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubRoom();
+      unsubscribe();
+    };
   }, [callId]);
 
   // Action: Accept Call
@@ -143,14 +172,32 @@ export default function IncomingCallScreen() {
 
     try {
       // Validate with server that call is still ringing
-      const result = await callService.acceptCall(callId || '');
-      if (result.type === 'CALL_END' || result.reason) {
+      let result: any = null;
+      try {
+        result = await callService.acceptCall(callId || '');
+      } catch (err) {
+        console.warn('[incoming-call] acceptCall server warning:', err);
+      }
+
+      if (result && (result.type === 'CALL_END' || result.type === 'CALL_REJECT' || result.type === 'ENDED' || result.type === 'DECLINED')) {
         dismissAndClose('Call ended');
         return;
       }
 
+      const callPayload = {
+        ...result,
+        callId: result.callId || callId,
+        callerId: result.callerId || callerId || '',
+        callerName: result.callerName || displayName,
+        receiverId: result.receiverId || params.receiverId || '',
+        channelName: result.channelName || channelName || '',
+        agoraAppId: result.agoraAppId || agoraAppId || '',
+        agoraToken: result.agoraToken || agoraToken || '',
+        callType: (result.callType || (isVideo ? 'VIDEO' : 'VOICE')) as 'VOICE' | 'VIDEO',
+      };
+
       // Proceed with Agora joining via CallContext
-      await acceptCall();
+      await acceptCall(callPayload);
       if (router.canGoBack()) {
         router.back();
       } else {
@@ -167,17 +214,28 @@ export default function IncomingCallScreen() {
     setIsProcessing(true);
     setCallStatusText('Call declined');
 
+    const callPayload = {
+      type: 'CALL_REJECT' as const,
+      callId,
+      callerId: callerId || '',
+      receiverId: params.receiverId || '',
+      channelName: channelName || '',
+      agoraAppId: agoraAppId || '',
+      agoraToken: agoraToken || '',
+      callType: (isVideo ? 'VIDEO' : 'VOICE') as 'VOICE' | 'VIDEO',
+    };
+
     if (callId) {
       await notifee.cancelNotification(callId);
       await callService.declineCall(callId, 'DECLINED').catch(() => {});
     }
-    rejectCall();
+    rejectCall(callPayload);
     dismissAndClose();
   };
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0B1120" />
+      <StatusBar style="light" />
 
       {/* Top Header */}
       <View style={styles.topSection}>
@@ -218,7 +276,6 @@ export default function IncomingCallScreen() {
         <Text style={styles.callerName} numberOfLines={1}>
           {displayName}
         </Text>
-        {callerId ? <Text style={styles.callerPhone}>{callerId}</Text> : null}
       </View>
 
       {/* Bottom Actions: Decline (Red) & Accept (Green) */}

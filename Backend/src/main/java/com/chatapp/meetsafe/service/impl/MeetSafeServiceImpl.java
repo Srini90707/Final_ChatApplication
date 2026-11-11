@@ -44,10 +44,8 @@ public class MeetSafeServiceImpl implements MeetSafeService {
             throw new IllegalArgumentException("You cannot select yourself as a trusted friend.");
         }
 
-        // Verify trusted friend exists and is a registered contact
         User friend = helper.findUserOrThrow(friendId);
 
-        // Enforce maximum of one active session per initiator
         if (repository.existsByUserIdAndStatusIn(initiatorId, List.of(MeetSafeStatus.ACTIVE, MeetSafeStatus.AWAITING_CHECKIN))) {
             throw new IllegalStateException("You already have an active Meet Safe session in progress.");
         }

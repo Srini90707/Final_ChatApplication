@@ -50,7 +50,6 @@ public class OtpServiceImpl implements OtpService {
 
         Otp savedOtp = otpRepository.save(otpEntity);
 
-        // Dispatch push notification to user's device
         try {
             pushNotificationService.sendOtpNotification(normalizedNumber, otpValue, fcmToken);
         } catch (Exception e) {

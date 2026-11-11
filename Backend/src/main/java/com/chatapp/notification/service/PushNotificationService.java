@@ -38,11 +38,19 @@ public class PushNotificationService {
      */
     @Async
     public void sendChatNotification(String senderNumber, String receiverNumber, String messageText, String messageType) {
+        sendChatNotification(senderNumber, receiverNumber, messageText, messageType, null, null);
+    }
+
+    /**
+     * Send push notification for a chat message to the recipient's registered device asynchronously.
+     * Uses a DATA-ONLY payload so that headless JS handlers (Notifee inline reply) execute properly on Android.
+     */
+    @Async
+    public void sendChatNotification(String senderNumber, String receiverNumber, String messageText, String messageType, String messageId, String groupId) {
         if (receiverNumber == null || receiverNumber.isBlank()) {
             return;
         }
 
-        // 1. Look up recipient to find their FCM token
         Optional<User> recipientOpt = userRepository.findByPhoneNormalized(receiverNumber);
         if (recipientOpt.isEmpty()) {
             log.debug("Push notification skipped: recipient not found for number {}", receiverNumber);
@@ -56,20 +64,26 @@ public class PushNotificationService {
             return;
         }
 
-        // 2. Look up sender to show sender's display name
         String senderTitle = senderNumber;
         Optional<User> senderOpt = userRepository.findByPhoneNormalized(senderNumber);
         if (senderOpt.isPresent() && senderOpt.get().getName() != null && !senderOpt.get().getName().isBlank()) {
             senderTitle = senderOpt.get().getName();
         }
 
-        // 3. Prepare notification body
         boolean isEncrypted = messageText != null && messageText.startsWith("ENC:");
         String notificationBody;
         if ("image".equalsIgnoreCase(messageType)) {
             notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
                     ? "📷 " + messageText 
                     : "📷 Photo";
+        } else if ("video".equalsIgnoreCase(messageType)) {
+            notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
+                    ? "🎥 " + messageText 
+                    : "🎥 Video";
+        } else if ("audio".equalsIgnoreCase(messageType)) {
+            notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
+                    ? "🎤 " + messageText 
+                    : "🎤 Voice message";
         } else if ("pdf".equalsIgnoreCase(messageType) || "document".equalsIgnoreCase(messageType)) {
             notificationBody = (messageText != null && !messageText.isBlank() && !isEncrypted) 
                     ? "📄 " + messageText 
@@ -80,41 +94,36 @@ public class PushNotificationService {
                     : "New message";
         }
 
-        // 4. Send notification or simulate in dev mode
         if (FirebaseApp.getApps().isEmpty()) {
-            log.info("[FCM DEV SIMULATION] Push notification to: {} (Token: {}): [{}] - {}",
+            log.info("[FCM DEV SIMULATION] Push notification (DATA-ONLY) to: {} (Token: {}): [{}] - {}",
                     receiverNumber, fcmToken, senderTitle, notificationBody);
             return;
         }
 
         try {
-            Notification notification = Notification.builder()
-                    .setTitle(senderTitle)
-                    .setBody(notificationBody)
-                    .build();
-
             AndroidConfig androidConfig = AndroidConfig.builder()
                     .setPriority(AndroidConfig.Priority.HIGH)
-                    .setNotification(AndroidNotification.builder()
-                            .setChannelId("default")
-                            .setPriority(AndroidNotification.Priority.MAX)
-                            .setDefaultSound(true)
-                            .setDefaultVibrateTimings(true)
-                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
-                            .build())
                     .build();
+
+            String finalChatId = (groupId != null && !groupId.isBlank()) ? groupId : senderNumber;
+            String finalMessageId = (messageId != null && !messageId.isBlank()) ? messageId : java.util.UUID.randomUUID().toString();
 
             Message msg = Message.builder()
                     .setToken(fcmToken)
-                    .setNotification(notification)
                     .setAndroidConfig(androidConfig)
+                    .putData("type", "chat_message")
+                    .putData("chatId", finalChatId)
+                    .putData("messageId", finalMessageId)
+                    .putData("senderName", senderTitle)
+                    .putData("text", notificationBody)
                     .putData("senderId", senderNumber)
                     .putData("receiverId", receiverNumber)
                     .putData("messageType", messageType != null ? messageType : "text")
+                    .putData("groupId", groupId != null ? groupId : "")
                     .build();
 
             String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("FCM push notification sent to {} successfully: {}", receiverNumber, response);
+            log.info("FCM data-only push notification sent to {} successfully: {}", receiverNumber, response);
 
         } catch (Exception e) {
             log.error("Failed to send FCM push notification to {}: {}", receiverNumber, e.getMessage());
@@ -196,38 +205,138 @@ public class PushNotificationService {
     }
 
     /**
-     * Send incoming call push notification to the recipient's registered device with complete Agora credentials.
+     * Send incoming call push notification (DATA-ONLY, HIGH priority, 45s TTL)
      */
-    public void sendCallNotification(String callerNumber, String receiverNumber, String channelName, String agoraAppId, String agoraToken, String callType) {
-        if (receiverNumber == null || receiverNumber.isBlank()) {
+    @Async
+    public void sendIncomingCallPush(String callId, String callerPhone, String callerName, String receiverPhone,
+                                     String callType, String channelName, String agoraAppId, String receiverToken,
+                                     String startedAt) {
+        if (receiverPhone == null || receiverPhone.isBlank()) {
             return;
         }
 
-        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(receiverNumber);
+        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(receiverPhone);
         if (recipientOpt.isEmpty()) {
-            log.debug("Call push notification skipped: recipient not found for number {}", receiverNumber);
+            log.debug("Call push notification skipped: recipient not found for number {}", receiverPhone);
             return;
         }
 
         User recipient = recipientOpt.get();
         String fcmToken = recipient.getFcmToken();
         if (!isValidFcmToken(fcmToken)) {
-            log.warn("Call push notification skipped: recipient {} has no valid FCM token", receiverNumber);
+            log.warn("Call push notification skipped: recipient {} has no valid FCM token", receiverPhone);
             return;
         }
 
-        String callerName = callerNumber;
-        Optional<User> senderOpt = userRepository.findByPhoneNormalized(callerNumber);
-        if (senderOpt.isPresent() && senderOpt.get().getName() != null && !senderOpt.get().getName().isBlank()) {
-            callerName = senderOpt.get().getName();
-        }
-
-        boolean isVideo = "VIDEO".equalsIgnoreCase(callType);
-        String title = isVideo ? "Incoming Video Call" : "Incoming Voice Call";
-        String body = callerName + " is calling you" + (isVideo ? " (video)" : "") + "...";
+        String displayName = (callerName != null && !callerName.isBlank()) ? callerName : callerPhone;
+        String normalizedCallType = (callType != null) ? callType.toLowerCase() : "voice";
 
         if (FirebaseApp.getApps().isEmpty()) {
-            log.info("[FCM DEV SIMULATION] Call notification to {}: [{}] - {}", receiverNumber, title, body);
+            log.info("[FCM DEV SIMULATION] Incoming call push (DATA-ONLY) to {}: caller={}, type={}, callId={}",
+                    receiverPhone, displayName, normalizedCallType, callId);
+            return;
+        }
+
+        try {
+            AndroidConfig androidConfig = AndroidConfig.builder()
+                    .setPriority(AndroidConfig.Priority.HIGH)
+                    .setTtl(45_000L) // 45 seconds TTL
+                    .build();
+
+            Message msg = Message.builder()
+                    .setToken(fcmToken)
+                    .setAndroidConfig(androidConfig)
+                    .putData("type", "incoming_call")
+                    .putData("callId", callId != null ? callId : "")
+                    .putData("callerId", callerPhone != null ? callerPhone : "")
+                    .putData("callerName", displayName)
+                    .putData("receiverId", receiverPhone)
+                    .putData("callType", normalizedCallType)
+                    .putData("channelName", channelName != null ? channelName : "")
+                    .putData("agoraAppId", agoraAppId != null ? agoraAppId : "")
+                    .putData("agoraToken", receiverToken != null ? receiverToken : "")
+                    .putData("startedAt", startedAt != null ? startedAt : java.time.LocalDateTime.now().toString())
+                    .build();
+
+            String response = FirebaseMessaging.getInstance().send(msg);
+            log.info("FCM incoming_call data push sent to {} successfully: {}", receiverPhone, response);
+        } catch (Exception e) {
+            log.error("Failed to send FCM incoming_call push to {}: {}", receiverPhone, e.getMessage());
+        }
+    }
+
+    /**
+     * Send call_cancelled data push notification to dismiss ringing UI on callee device.
+     */
+    @Async
+    public void sendCallCancelledPush(String receiverPhone, String callId, String reason) {
+        if (receiverPhone == null || receiverPhone.isBlank()) {
+            return;
+        }
+
+        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(receiverPhone);
+        if (recipientOpt.isEmpty()) {
+            return;
+        }
+
+        User recipient = recipientOpt.get();
+        String fcmToken = recipient.getFcmToken();
+        if (!isValidFcmToken(fcmToken)) {
+            return;
+        }
+
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Call cancelled push to {}: callId={}, reason={}", receiverPhone, callId, reason);
+            return;
+        }
+
+        try {
+            AndroidConfig androidConfig = AndroidConfig.builder()
+                    .setPriority(AndroidConfig.Priority.HIGH)
+                    .setTtl(30_000L)
+                    .build();
+
+            Message msg = Message.builder()
+                    .setToken(fcmToken)
+                    .setAndroidConfig(androidConfig)
+                    .putData("type", "call_cancelled")
+                    .putData("callId", callId != null ? callId : "")
+                    .putData("reason", reason != null ? reason : "CANCELLED")
+                    .build();
+
+            String response = FirebaseMessaging.getInstance().send(msg);
+            log.info("FCM call_cancelled push sent to {} successfully: {}", receiverPhone, response);
+        } catch (Exception e) {
+            log.error("Failed to send FCM call_cancelled push to {}: {}", receiverPhone, e.getMessage());
+        }
+    }
+
+    /**
+     * Send missed call notification (displays in notification shade).
+     */
+    @Async
+    public void sendMissedCallNotification(String receiverPhone, String callerName, String callType, String callId) {
+        if (receiverPhone == null || receiverPhone.isBlank()) {
+            return;
+        }
+
+        Optional<User> recipientOpt = userRepository.findByPhoneNormalized(receiverPhone);
+        if (recipientOpt.isEmpty()) {
+            return;
+        }
+
+        User recipient = recipientOpt.get();
+        String fcmToken = recipient.getFcmToken();
+        if (!isValidFcmToken(fcmToken)) {
+            return;
+        }
+
+        boolean isVideo = "VIDEO".equalsIgnoreCase(callType) || "video".equalsIgnoreCase(callType);
+        String title = "Missed " + (isVideo ? "Video Call" : "Voice Call");
+        String body = (callerName != null && !callerName.isBlank() ? callerName : "Someone") + " called you";
+
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Missed call notification to {}: [{}] - {}", receiverPhone, title, body);
             return;
         }
 
@@ -238,13 +347,10 @@ public class PushNotificationService {
                     .build();
 
             AndroidConfig androidConfig = AndroidConfig.builder()
-                    .setPriority(AndroidConfig.Priority.HIGH)
                     .setNotification(AndroidNotification.builder()
                             .setChannelId("calls")
-                            .setPriority(AndroidNotification.Priority.MAX)
+                            .setPriority(AndroidNotification.Priority.DEFAULT)
                             .setDefaultSound(true)
-                            .setDefaultVibrateTimings(true)
-                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
                             .build())
                     .build();
 
@@ -252,21 +358,31 @@ public class PushNotificationService {
                     .setToken(fcmToken)
                     .setNotification(notification)
                     .setAndroidConfig(androidConfig)
-                    .putData("type", isVideo ? "VIDEO_CALL" : "VOICE_CALL")
-                    .putData("callType", isVideo ? "VIDEO" : "VOICE")
-                    .putData("channelName", channelName != null ? channelName : "")
-                    .putData("callerId", callerNumber != null ? callerNumber : "")
-                    .putData("callerName", callerName)
-                    .putData("receiverId", receiverNumber)
-                    .putData("agoraAppId", agoraAppId != null ? agoraAppId : "")
-                    .putData("agoraToken", agoraToken != null ? agoraToken : "")
+                    .putData("type", "missed_call")
+                    .putData("callId", callId != null ? callId : "")
+                    .putData("callerName", callerName != null ? callerName : "")
+                    .putData("callType", isVideo ? "video" : "voice")
                     .build();
 
             String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("FCM Call push notification sent to {} successfully: {}", receiverNumber, response);
+            log.info("FCM missed_call notification sent to {} successfully: {}", receiverPhone, response);
         } catch (Exception e) {
-            log.error("Failed to send FCM Call notification to {}: {}", receiverNumber, e.getMessage());
+            log.error("Failed to send FCM missed_call notification to {}: {}", receiverPhone, e.getMessage());
         }
+    }
+
+    public void sendCallNotification(String callerNumber, String receiverNumber, String channelName, String agoraAppId, String agoraToken, String callType) {
+        sendIncomingCallPush(
+                java.util.UUID.randomUUID().toString(),
+                callerNumber,
+                callerNumber,
+                receiverNumber,
+                callType,
+                channelName,
+                agoraAppId,
+                agoraToken,
+                java.time.LocalDateTime.now().toString()
+        );
     }
 
     /**
@@ -414,7 +530,6 @@ public class PushNotificationService {
         List<User> allUsers = userRepository.findAll();
         int totalUsers = allUsers.size();
 
-        // Extract and filter unique valid device tokens
         List<String> validTokens = allUsers.stream()
                 .map(User::getFcmToken)
                 .filter(this::isValidFcmToken)
@@ -437,7 +552,6 @@ public class PushNotificationService {
                     .build();
         }
 
-        // Development fallback simulation when FirebaseApp credentials are not initialized
         if (FirebaseApp.getApps().isEmpty()) {
             log.info("[FCM DEV SIMULATION] Broadcast push dispatched to {} devices: [{}] - {}",
                     eligibleTokens, request.getTitle(), request.getBody());

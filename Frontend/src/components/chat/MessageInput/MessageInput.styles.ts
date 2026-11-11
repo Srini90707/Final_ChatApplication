@@ -129,6 +129,47 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    recordingCapsule: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.14)' : 'rgba(239, 68, 68, 0.08)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(239, 68, 68, 0.35)',
+      borderRadius: 22,
+      paddingHorizontal: 14,
+      marginRight: 8,
+      height: 44,
+    },
+    recordingLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    recordingDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: '#EF4444',
+      marginRight: 8,
+    },
+    recordingTimer: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: '#EF4444',
+    },
+    recordingCancelBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+    },
+    recordingCancelText: {
+      fontSize: 13,
+      fontWeight: '500',
+      color: theme.colors.textMuted,
+      marginLeft: 4,
+    },
   });
 
 export const styles = createStyles(defaultTheme);

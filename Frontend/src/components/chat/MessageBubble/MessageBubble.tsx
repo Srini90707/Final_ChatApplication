@@ -17,6 +17,8 @@ import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
 import { formatMessageTime } from '@/utils/dateUtils';
 import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
+import { AudioMessagePlayer } from '../AudioMessagePlayer';
+import { VideoMessagePlayer } from '../VideoMessagePlayer';
 import { createStyles } from './MessageBubble.styles';
 
 export interface MessageBubbleProps {
@@ -28,6 +30,8 @@ export interface MessageBubbleProps {
   onEdit?: (message: Message) => void;
   onDelete?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
   onReply?: (message: Message) => void;
+  searchQuery?: string;
+  isFocusedMatch?: boolean;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
@@ -38,6 +42,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onRetry,
   onEdit,
   onDelete,
+  searchQuery,
+  isFocusedMatch = false,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -55,12 +61,27 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const isDeleted = !!message.isDeleted || message.status === 'deleted';
 
+  const isVideo =
+    message.messageType === 'video' ||
+    (!!message.attachmentUrl && /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(message.attachmentUrl)) ||
+    (!!message.attachmentName && /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(message.attachmentName));
+
+  const isAudio =
+    !isVideo &&
+    (message.messageType === 'audio' ||
+      (!!message.attachmentUrl && /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(message.attachmentUrl)) ||
+      (!!message.attachmentName && /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(message.attachmentName)));
+
   const isImage =
-    message.messageType === 'image' ||
-    (!!message.attachmentUrl && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentUrl)) ||
-    (!!message.attachmentName && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentName));
+    !isVideo &&
+    !isAudio &&
+    (message.messageType === 'image' ||
+      (!!message.attachmentUrl && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentUrl)) ||
+      (!!message.attachmentName && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentName)));
 
   const isDoc =
+    !isVideo &&
+    !isAudio &&
     !isImage &&
     (message.messageType === 'pdf' ||
       message.messageType === 'document' ||
@@ -181,6 +202,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const bubbleRadiusStyle = [
     isCurrentUser ? styles.gradientBubble : styles.incomingBubble,
     isLastInGroup && (isCurrentUser ? styles.tailOutgoing : styles.tailIncoming),
+    isFocusedMatch && {
+      borderWidth: 2,
+      borderColor: '#F59E0B',
+    },
   ];
 
   const content = (
@@ -257,6 +282,36 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </TouchableOpacity>
           )}
 
+          {/* Video Attachment Card */}
+          {isVideo && !!message.attachmentUrl && (
+            <View style={{ padding: 4 }}>
+              <VideoMessagePlayer
+                sourceUrl={message.attachmentUrl}
+                attachmentName={message.attachmentName}
+                attachmentSize={message.attachmentSize}
+                status={message.status}
+              />
+              {!message.text && (
+                <View style={styles.imageOverlayPill}>
+                  <Text style={styles.imageOverlayTimestamp}>
+                    {formatMessageTime(message.timestamp)}
+                  </Text>
+                  {isCurrentUser && <View style={styles.statusContainer}>{renderStatusIcon()}</View>}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* Audio / Voice Note Card */}
+          {isAudio && !!message.attachmentUrl && (
+            <AudioMessagePlayer
+              sourceUrl={message.attachmentUrl}
+              isCurrentUser={isCurrentUser}
+              attachmentName={message.attachmentName}
+              attachmentSize={message.attachmentSize}
+            />
+          )}
+
           {/* Document / PDF Attachment Card */}
           {isDoc && (
             <View style={{ padding: 6 }}>
@@ -315,7 +370,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
           {/* Message Text / Caption */}
           {!!message.text && (
-            <View style={[styles.bubbleContent, (isImage || isDoc) && styles.captionText]}>
+            <View style={[styles.bubbleContent, (isImage || isDoc || isVideo || isAudio) && styles.captionText]}>
               <Text
                 style={[
                   styles.messageText,
@@ -323,7 +378,32 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 ]}
                 selectable
               >
-                {message.text}
+                {(() => {
+                  if (!searchQuery || !searchQuery.trim() || !message.text) {
+                    return message.text;
+                  }
+                  const clean = searchQuery.trim();
+                  const regex = new RegExp(`(${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+                  const parts = message.text.split(regex);
+                  if (parts.length <= 1) return message.text;
+                  return parts.map((part, idx) => {
+                    if (part.toLowerCase() === clean.toLowerCase()) {
+                      return (
+                        <Text
+                          key={idx}
+                          style={{
+                            backgroundColor: '#FDE047',
+                            color: '#000000',
+                            fontWeight: '700',
+                          }}
+                        >
+                          {part}
+                        </Text>
+                      );
+                    }
+                    return part;
+                  });
+                })()}
               </Text>
 
               {/* Timestamp & Status Footer */}
@@ -353,8 +433,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </View>
           )}
 
-          {/* Footer for standalone doc without text */}
-          {!message.text && isDoc && (
+          {/* Footer for standalone doc or audio without text */}
+          {!message.text && (isDoc || isAudio) && (
             <View style={[styles.footer, { paddingHorizontal: 10, paddingBottom: 6 }]}>
               <Text
                 style={[

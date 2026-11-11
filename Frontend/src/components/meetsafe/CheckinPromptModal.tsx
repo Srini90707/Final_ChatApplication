@@ -27,7 +27,9 @@ export const CheckinPromptModal: React.FC = () => {
     return null;
   }
 
-  const guardianName = activeSession.trustedFriendName || activeSession.trustedFriendId;
+  const guardianName = activeSession.trustedFriendName && !/^\+?\d+$/.test(activeSession.trustedFriendName.trim())
+    ? activeSession.trustedFriendName
+    : 'your designated guardian';
 
   return (
     <Modal

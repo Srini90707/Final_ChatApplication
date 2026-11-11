@@ -43,6 +43,13 @@ export const formatFileSize = (bytes?: number): string => {
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
 };
 
+export const formatDuration = (seconds?: number): string => {
+  if (!seconds || seconds <= 0 || isNaN(seconds)) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+};
+
 class MediaService {
   /**
    * Pre-compresses and downscales photos to max 1024px width at 0.6 JPEG quality.
@@ -82,10 +89,18 @@ class MediaService {
     let cleanFileName = name || `file_${Date.now()}.jpg`;
     let cleanMime = mimeType;
 
-    // Detect if the file is an image
+    // Detect media types
     const isImage =
       (cleanMime && cleanMime.startsWith('image/')) ||
       /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(cleanFileName);
+
+    const isVideo =
+      (cleanMime && cleanMime.startsWith('video/')) ||
+      /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(cleanFileName);
+
+    const isAudio =
+      (cleanMime && cleanMime.startsWith('audio/')) ||
+      /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(cleanFileName);
 
     if (isImage) {
       // Compress and resize image natively before network transmission
@@ -93,6 +108,21 @@ class MediaService {
       uploadUri = optimized.uri;
       cleanFileName = optimized.name;
       cleanMime = optimized.mimeType;
+    } else if (isVideo) {
+      if (!cleanMime || cleanMime === 'application/octet-stream') {
+        const ext = cleanFileName.split('.').pop()?.toLowerCase();
+        if (ext === 'mov') cleanMime = 'video/quicktime';
+        else if (ext === 'webm') cleanMime = 'video/webm';
+        else cleanMime = 'video/mp4';
+      }
+    } else if (isAudio) {
+      if (!cleanMime || cleanMime === 'application/octet-stream') {
+        const ext = cleanFileName.split('.').pop()?.toLowerCase();
+        if (ext === 'mp3') cleanMime = 'audio/mpeg';
+        else if (ext === 'wav') cleanMime = 'audio/wav';
+        else if (ext === 'aac') cleanMime = 'audio/aac';
+        else cleanMime = 'audio/m4a';
+      }
     } else if (!cleanMime || cleanMime === 'application/octet-stream') {
       const ext = cleanFileName.split('.').pop()?.toLowerCase();
       if (ext === 'pdf') cleanMime = 'application/pdf';
@@ -117,7 +147,7 @@ class MediaService {
         xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       }
 
-      xhr.timeout = 45000;
+      xhr.timeout = 120000; // 2 minutes timeout for videos/audio
 
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {

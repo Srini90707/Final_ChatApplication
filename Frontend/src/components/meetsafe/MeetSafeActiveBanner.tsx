@@ -87,8 +87,8 @@ export const MeetSafeActiveBanner: React.FC<MeetSafeActiveBannerProps> = ({
           </View>
           <Text style={styles.bannerSubtitle} numberOfLines={1}>
             {isInitiator
-              ? `Guardian: ${activeSession.trustedFriendName || activeSession.trustedFriendId}`
-              : `Tracking: ${activeSession.userName || activeSession.userId}`}
+              ? `Guardian: ${activeSession.trustedFriendName && !/^\+?\d+$/.test(activeSession.trustedFriendName.trim()) ? activeSession.trustedFriendName : 'Trusted Friend'}`
+              : `Tracking: ${activeSession.userName && !/^\+?\d+$/.test(activeSession.userName.trim()) ? activeSession.userName : 'Friend'}`}
             {' • '}
             {formatTime(secondsRemaining)} left
           </Text>

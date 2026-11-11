@@ -48,3 +48,11 @@ serviceAccountKey*.json*
 # Archives
 *.zip
 **/*.zip
+
+# APKs and binaries
+*.apk
+**/*.apk
+
+# Local scripts
+Launch_Android_Emulator.bat
+

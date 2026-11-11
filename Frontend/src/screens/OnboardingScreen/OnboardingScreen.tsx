@@ -4,12 +4,12 @@ import {
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  StatusBar,
   Text,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -89,11 +89,7 @@ export const OnboardingScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <StatusBar
-        barStyle={theme.isDark ? 'light-content' : 'dark-content'}
-        backgroundColor="transparent"
-        translucent
-      />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
 
       {/* Top Header: Brand Badge & Skip Button */}
       <View style={styles.header}>

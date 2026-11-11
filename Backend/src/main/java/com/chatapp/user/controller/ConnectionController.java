@@ -1,8 +1,10 @@
 package com.chatapp.user.controller;
 
+import com.chatapp.user.dto.BlockStatusDto;
 import com.chatapp.user.dto.ConnectionDto;
 import com.chatapp.user.dto.DiscoverUserDto;
 import com.chatapp.user.dto.UserDto;
+import com.chatapp.user.helper.ConnectionHelper;
 import com.chatapp.user.service.ConnectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,191 +18,146 @@ import java.util.Map;
 
 @Slf4j
 @RestController
-@RequestMapping("/connection")
+@RequestMapping({"/connection", "/api/v1/connection"})
 @RequiredArgsConstructor
 public class ConnectionController {
 
     private final ConnectionService connectionService;
+    private final ConnectionHelper connectionHelper;
 
-    private String resolveUserId(Principal principal, String fallbackId) {
-        if (fallbackId != null && !fallbackId.isBlank()) {
-            return fallbackId.trim();
-        }
-        if (principal != null && !"anonymousUser".equalsIgnoreCase(principal.getName()) && !principal.getName().isBlank()) {
-            return principal.getName().trim();
-        }
-        return null;
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException ex) {
-        return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
-    }
-
-    @ExceptionHandler(IllegalStateException.class)
-    public ResponseEntity<Map<String, String>> handleIllegalState(IllegalStateException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", ex.getMessage()));
-    }
-
-    /**
-     * POST /connection/request
-     * Send a connection request to a target phone number.
-     * Body: { "targetNumber": "+919876543210", "senderId": "+919876543211" }
-     */
     @PostMapping("/request")
     public ResponseEntity<ConnectionDto> sendConnectionRequest(
             @RequestBody Map<String, String> payload,
             Principal principal
     ) {
-        String senderId = resolveUserId(principal, payload.get("senderId"));
-        String targetNumber = payload.get("targetNumber");
-
-        if (senderId == null || targetNumber == null || targetNumber.isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
-
+        String senderId = connectionHelper.resolveUserId(principal, payload != null ? payload.get("senderId") : null);
+        String targetNumber = payload != null ? payload.get("targetNumber") : null;
         ConnectionDto response = connectionService.sendConnectionRequest(senderId, targetNumber);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
-    /**
-     * POST /connection/accept/{connectionId}
-     * Accept a pending incoming connection request.
-     */
     @PostMapping("/accept/{connectionId}")
     public ResponseEntity<ConnectionDto> acceptConnectionRequest(
             @PathVariable("connectionId") String connectionId,
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        ConnectionDto response = connectionService.acceptConnectionRequest(currentUserId, connectionId);
-        return ResponseEntity.ok(response);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.acceptConnectionRequest(currentUserId, connectionId));
     }
 
-    /**
-     * POST /connection/reject/{connectionId}
-     * Decline an incoming request or cancel an outgoing pending request.
-     */
     @PostMapping("/reject/{connectionId}")
     public ResponseEntity<ConnectionDto> rejectConnectionRequest(
             @PathVariable("connectionId") String connectionId,
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        ConnectionDto response = connectionService.rejectConnectionRequest(currentUserId, connectionId);
-        return ResponseEntity.ok(response);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.rejectConnectionRequest(currentUserId, connectionId));
     }
 
-    /**
-     * DELETE /connection/{targetNumber}
-     * Unfriend or cancel connection with a target user.
-     */
-    @DeleteMapping("/{targetNumber}")
+    @DeleteMapping(value = {"/{targetNumber}", ""})
     public ResponseEntity<Map<String, String>> removeConnection(
-            @PathVariable("targetNumber") String targetNumber,
+            @PathVariable(value = "targetNumber", required = false) String pathTarget,
+            @RequestParam(value = "targetNumber", required = false) String paramTarget,
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        String targetNumber = connectionHelper.resolveTargetNumber(pathTarget, paramTarget, null);
         connectionService.removeConnection(currentUserId, targetNumber);
         return ResponseEntity.ok(Map.of("status", "success", "message", "Connection removed"));
     }
 
-    /**
-     * GET /connection/friends
-     * Retrieve all ACCEPTED friends for the authenticated user.
-     * Replaces the old /user/all list in the Main Chat view.
-     */
     @GetMapping("/friends")
     public ResponseEntity<List<UserDto>> getAcceptedFriends(
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        List<UserDto> friends = connectionService.getAcceptedFriends(currentUserId);
-        return ResponseEntity.ok(friends);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getAcceptedFriends(currentUserId));
     }
 
-    /**
-     * GET /connection/requests/incoming
-     * List all incoming pending requests awaiting response.
-     */
     @GetMapping("/requests/incoming")
     public ResponseEntity<List<ConnectionDto>> getIncomingRequests(
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        List<ConnectionDto> requests = connectionService.getIncomingPendingRequests(currentUserId);
-        return ResponseEntity.ok(requests);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getIncomingPendingRequests(currentUserId));
     }
 
-    /**
-     * GET /connection/requests/outgoing
-     * List all outgoing pending requests sent by the current user.
-     */
     @GetMapping("/requests/outgoing")
     public ResponseEntity<List<ConnectionDto>> getOutgoingRequests(
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        List<ConnectionDto> requests = connectionService.getOutgoingPendingRequests(currentUserId);
-        return ResponseEntity.ok(requests);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getOutgoingPendingRequests(currentUserId));
     }
 
-    /**
-     * GET /connection/requests/count
-     * Badge count for pending incoming requests.
-     */
     @GetMapping("/requests/count")
     public ResponseEntity<Map<String, Long>> getPendingRequestCount(
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        long count = connectionService.getPendingRequestCount(currentUserId);
-        return ResponseEntity.ok(Map.of("count", count));
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(Map.of("count", connectionService.getPendingRequestCount(currentUserId)));
     }
 
-    /**
-     * GET /connection/discover
-     * List all registered users with their relationship status relative to current user.
-     * Used by the new "Discover People" screen.
-     */
     @GetMapping("/discover")
     public ResponseEntity<List<DiscoverUserDto>> getDiscoverUsers(
             Principal principal,
             @RequestParam(value = "userId", required = false) String userId
     ) {
-        String currentUserId = resolveUserId(principal, userId);
-        if (currentUserId == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        List<DiscoverUserDto> users = connectionService.getDiscoverUsers(currentUserId);
-        return ResponseEntity.ok(users);
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getDiscoverUsers(currentUserId));
+    }
+
+    @PostMapping(value = {"/block/{targetNumber}", "/block"})
+    public ResponseEntity<ConnectionDto> blockUser(
+            @PathVariable(value = "targetNumber", required = false) String pathTarget,
+            @RequestParam(value = "targetNumber", required = false) String paramTarget,
+            @RequestBody(required = false) Map<String, String> body,
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userId
+    ) {
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        String targetNumber = connectionHelper.resolveTargetNumber(pathTarget, paramTarget, body);
+        return ResponseEntity.ok(connectionService.blockUser(currentUserId, targetNumber));
+    }
+
+    @PostMapping(value = {"/unblock/{targetNumber}", "/unblock"})
+    public ResponseEntity<ConnectionDto> unblockUser(
+            @PathVariable(value = "targetNumber", required = false) String pathTarget,
+            @RequestParam(value = "targetNumber", required = false) String paramTarget,
+            @RequestBody(required = false) Map<String, String> body,
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userId
+    ) {
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        String targetNumber = connectionHelper.resolveTargetNumber(pathTarget, paramTarget, body);
+        return ResponseEntity.ok(connectionService.unblockUser(currentUserId, targetNumber));
+    }
+
+    @GetMapping("/blocked")
+    public ResponseEntity<List<UserDto>> getBlockedUsers(
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userId
+    ) {
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getBlockedUsers(currentUserId));
+    }
+
+    @GetMapping(value = {"/block-status/{targetNumber}", "/block-status"})
+    public ResponseEntity<BlockStatusDto> getBlockStatus(
+            @PathVariable(value = "targetNumber", required = false) String pathTarget,
+            @RequestParam(value = "targetNumber", required = false) String paramTarget,
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userId
+    ) {
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        String targetNumber = connectionHelper.resolveTargetNumber(pathTarget, paramTarget, null);
+        return ResponseEntity.ok(connectionService.getBlockStatus(currentUserId, targetNumber));
     }
 }

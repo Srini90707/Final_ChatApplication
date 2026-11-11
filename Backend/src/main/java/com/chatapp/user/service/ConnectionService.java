@@ -57,4 +57,29 @@ public interface ConnectionService {
      * Fast gatekeeper check: Are two users connected friends?
      */
     boolean areUsersConnected(String userA, String userB);
+
+    /**
+     * Block a target user.
+     */
+    ConnectionDto blockUser(String currentUserId, String targetNumber);
+
+    /**
+     * Unblock a target user.
+     */
+    ConnectionDto unblockUser(String currentUserId, String targetNumber);
+
+    /**
+     * List all users blocked by the current user.
+     */
+    List<UserDto> getBlockedUsers(String currentUserId);
+
+    /**
+     * Check if either user has blocked the other.
+     */
+    boolean isBlocked(String userA, String userB);
+
+    /**
+     * Get detailed mutual block status between two users.
+     */
+    com.chatapp.user.dto.BlockStatusDto getBlockStatus(String currentUserId, String targetNumber);
 }

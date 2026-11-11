@@ -52,7 +52,6 @@ public class GroupServiceImpl implements GroupService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Group name is required");
         }
 
-        // 1. Filter and normalize invited member IDs
         Set<String> memberPhoneSet = request.getMemberIds() != null
                 ? request.getMemberIds().stream()
                 .filter(id -> id != null && !id.trim().isEmpty())
@@ -65,7 +64,6 @@ public class GroupServiceImpl implements GroupService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one member must be selected to create a group");
         }
 
-        // 2. CRUCIAL GATEKEEPER: Ensure every invited member is an ACCEPTED connection of the creator
         for (String memberPhone : memberPhoneSet) {
             boolean isConnected = connectionService.areUsersConnected(actorId, memberPhone);
             if (!isConnected) {
@@ -77,7 +75,6 @@ public class GroupServiceImpl implements GroupService {
             }
         }
 
-        // 3. Build group entity
         ChatGroup group = ChatGroup.builder()
                 .name(request.getName().trim())
                 .description(request.getDescription() != null ? request.getDescription().trim() : null)
@@ -85,14 +82,12 @@ public class GroupServiceImpl implements GroupService {
                 .creatorId(actorId)
                 .build();
 
-        // 4. Add creator as ADMIN
         GroupMember creatorMember = GroupMember.builder()
                 .userId(actorId)
                 .role(GroupRole.ADMIN)
                 .build();
         group.addMember(creatorMember);
 
-        // 5. Add accepted friends as MEMBER
         for (String memberPhone : memberPhoneSet) {
             GroupMember member = GroupMember.builder()
                     .userId(memberPhone)
@@ -115,7 +110,6 @@ public class GroupServiceImpl implements GroupService {
         return groups.stream()
                 .map(g -> {
                     GroupDto dto = groupMapper.toDto(g);
-                    // Populate latest message preview
                     messageRepository.findFirstByGroupIdOrderByCreatedAtDesc(g.getId())
                             .ifPresent(latestMsg -> {
                                 dto.setLastMessage(latestMsg.getContent());
@@ -130,7 +124,6 @@ public class GroupServiceImpl implements GroupService {
     public GroupDto getGroupById(String groupId, String currentUserId) {
         String actorId = UserIdNormaliser.normalise(currentUserId);
 
-        // Verify membership
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }
@@ -153,7 +146,6 @@ public class GroupServiceImpl implements GroupService {
     public GroupDto addMembers(String groupId, AddGroupMembersRequest request, String currentUserId) {
         String actorId = UserIdNormaliser.normalise(currentUserId);
 
-        // 1. Verify requester is an ADMIN of the group
         boolean isAdmin = groupMemberRepository.existsByGroupIdAndUserIdAndRole(groupId, actorId, GroupRole.ADMIN);
         if (!isAdmin) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only group administrators can add new members");
@@ -166,7 +158,6 @@ public class GroupServiceImpl implements GroupService {
                 .map(GroupMember::getUserId)
                 .collect(Collectors.toSet());
 
-        // 2. Validate and add new members
         List<String> toAdd = request.getMemberIds() != null
                 ? request.getMemberIds().stream()
                 .filter(id -> id != null && !id.trim().isEmpty())
@@ -180,7 +171,6 @@ public class GroupServiceImpl implements GroupService {
             return enrichGroupDto(groupMapper.toDto(group), group);
         }
 
-        // CRUCIAL GATEKEEPER: Ensure each added member is an ACCEPTED connection of the requester
         for (String memberPhone : toAdd) {
             boolean isConnected = connectionService.areUsersConnected(actorId, memberPhone);
             if (!isConnected) {
@@ -215,14 +205,12 @@ public class GroupServiceImpl implements GroupService {
 
         boolean isSelfExit = actorId.equals(targetId);
 
-        // If not self-leaving, require ADMIN privileges
         if (!isSelfExit) {
             boolean isAdmin = groupMemberRepository.existsByGroupIdAndUserIdAndRole(groupId, actorId, GroupRole.ADMIN);
             if (!isAdmin) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only administrators can remove members from the group");
             }
 
-            // Cannot kick the creator
             if (targetMember.getGroup().getCreatorId().equals(targetId)) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot remove the group creator from the group");
             }
@@ -231,7 +219,6 @@ public class GroupServiceImpl implements GroupService {
         groupMemberRepository.deleteByGroupIdAndUserId(groupId, targetId);
         log.info("User {} {} group [{}]", targetId, isSelfExit ? "left" : "was removed from", groupId);
 
-        // Clean up empty groups or promote new admin if no admins remain
         List<String> remainingMembers = groupMemberRepository.findUserIdsByGroupId(groupId);
         if (remainingMembers.isEmpty()) {
             groupRepository.deleteById(groupId);
@@ -283,20 +270,16 @@ public class GroupServiceImpl implements GroupService {
     public List<UserDto> getEligibleCandidates(String groupId, String currentUserId) {
         String actorId = UserIdNormaliser.normalise(currentUserId);
 
-        // 1. Verify caller is a member
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }
 
-        // 2. Fetch all ACCEPTED friends of current user
         List<UserDto> acceptedFriends = connectionService.getAcceptedFriends(actorId);
 
-        // 3. Fetch existing members of this group
         Set<String> currentMemberIds = new HashSet<>(groupMemberRepository.findUserIdsByGroupId(groupId));
 
-        // 4. Return only accepted friends who are NOT currently in the group
         return acceptedFriends.stream()
-                .filter(friend -> friend.getNumber() != null && !currentMemberIds.contains(UserIdNormaliser.normalise(friend.getNumber())))
+                .filter(friend -> friend.getNumber() != null && !connectionService.isBlocked(actorId, friend.getNumber()) && !currentMemberIds.contains(UserIdNormaliser.normalise(friend.getNumber())))
                 .collect(Collectors.toList());
     }
 
@@ -304,7 +287,6 @@ public class GroupServiceImpl implements GroupService {
     public Page<ChatMessageDto> getGroupMessages(String groupId, int page, int size, String currentUserId) {
         String actorId = UserIdNormaliser.normalise(currentUserId);
 
-        // Verify membership
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }

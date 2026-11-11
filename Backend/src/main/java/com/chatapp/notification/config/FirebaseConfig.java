@@ -22,12 +22,10 @@ public class FirebaseConfig {
         try {
             InputStream serviceAccount = null;
 
-            // 1. Check file in backend root
             File file = new File("serviceAccountKey.json");
             if (file.exists()) {
                 serviceAccount = new FileInputStream(file);
             } else {
-                // 2. Fallback to classpath if bundled
                 ClassPathResource resource = new ClassPathResource("serviceAccountKey.json");
                 if (resource.exists()) {
                     serviceAccount = resource.getInputStream();

@@ -148,7 +148,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                     Meeting Attendant
                   </Text>
                   <Text style={[styles.participantName, { color: theme.colors.textPrimary }]}>
-                    {activeSession.userName || activeSession.userId}
+                    {activeSession.userName && !/^\+?\d+$/.test(activeSession.userName.trim()) ? activeSession.userName : 'Attendant'}
                   </Text>
                 </View>
                 {isInitiator && (
@@ -167,7 +167,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                     Designated Guardian
                   </Text>
                   <Text style={[styles.participantName, { color: theme.colors.textPrimary }]}>
-                    {activeSession.trustedFriendName || activeSession.trustedFriendId}
+                    {activeSession.trustedFriendName && !/^\+?\d+$/.test(activeSession.trustedFriendName.trim()) ? activeSession.trustedFriendName : 'Designated Guardian'}
                   </Text>
                 </View>
                 {!isInitiator && (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Text,
@@ -6,14 +6,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { RecordingPresets, requestRecordingPermissionsAsync, useAudioRecorder } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet, BottomSheetOption } from '@/components/common';
+import { formatDuration } from '@/services/media/mediaService';
 import { useTheme, useThemedStyles } from '@/theme';
-import { Message } from '@/types/chat';
+import { Message, MessageType } from '@/types/chat';
 import { isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { createStyles } from './MessageInput.styles';
 
@@ -22,7 +24,7 @@ export interface SendMediaParams {
   name: string;
   mimeType?: string;
   size?: number;
-  messageType: 'image' | 'pdf' | 'document';
+  messageType: MessageType;
   caption?: string;
 }
 
@@ -50,7 +52,26 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [text, setText] = useState('');
   const [showAttachSheet, setShowAttachSheet] = useState(false);
 
-  React.useEffect(() => {
+  // Audio recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+
+  useEffect(() => {
+    let timer: any = null;
+    if (isRecording) {
+      timer = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } else {
+      setRecordSeconds(0);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isRecording]);
+
+  useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.text || '');
     } else {
@@ -73,37 +94,46 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   };
 
   const handleAttachment = () => {
-    if (disabled) return;
+    if (disabled || isRecording) return;
     setShowAttachSheet(true);
   };
 
-  const handlePickImage = async () => {
+  // 1. Pick Photos or Videos from Library
+  const handlePickMedia = async () => {
     setShowAttachSheet(false);
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.7,
+        mediaTypes: ['images', 'videos'],
+        quality: 0.8,
         allowsEditing: false,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const asset = res.assets[0];
-        const fileName = asset.fileName || `image_${Date.now()}.jpg`;
+        const isVideo =
+          asset.type === 'video' ||
+          asset.mimeType?.startsWith('video/') ||
+          /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(asset.fileName || asset.uri);
+
+        const fileName = asset.fileName || (isVideo ? `video_${Date.now()}.mp4` : `image_${Date.now()}.jpg`);
+        const mimeType = asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg');
+
         onSendMediaMessage?.({
           uri: asset.uri,
           name: fileName,
-          mimeType: asset.mimeType || 'image/jpeg',
+          mimeType,
           size: asset.fileSize,
-          messageType: 'image',
+          messageType: isVideo ? 'video' : 'image',
           caption: text.trim() || undefined,
         });
         setText('');
       }
     } catch {
-      Alert.alert('Error', 'Unable to select photo.');
+      Alert.alert('Error', 'Unable to select media from gallery.');
     }
   };
 
+  // 2. Capture Photo with Camera
   const handleTakePhoto = async () => {
     setShowAttachSheet(false);
     try {
@@ -114,6 +144,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       }
 
       const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
         quality: 0.7,
         allowsEditing: false,
       });
@@ -136,6 +167,69 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+  // 3. Record Video with Camera
+  const handleRecordVideo = async () => {
+    setShowAttachSheet(false);
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Required', 'Camera permission is needed to record videos.');
+        return;
+      }
+
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['videos'],
+        videoMaxDuration: 60,
+      });
+
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        const asset = res.assets[0];
+        const fileName = asset.fileName || `video_${Date.now()}.mp4`;
+        onSendMediaMessage?.({
+          uri: asset.uri,
+          name: fileName,
+          mimeType: asset.mimeType || 'video/mp4',
+          size: asset.fileSize,
+          messageType: 'video',
+          caption: text.trim() || undefined,
+        });
+        setText('');
+      }
+    } catch {
+      Alert.alert('Error', 'Unable to record video.');
+    }
+  };
+
+  // 4. Pick Audio file
+  const handlePickAudio = async () => {
+    setShowAttachSheet(false);
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['audio/*'],
+        copyToCacheDirectory: true,
+      });
+
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        const asset = res.assets[0];
+        const fileName = asset.name || `audio_${Date.now()}.m4a`;
+        const mime = asset.mimeType || 'audio/m4a';
+
+        onSendMediaMessage?.({
+          uri: asset.uri,
+          name: fileName,
+          mimeType: mime,
+          size: asset.size,
+          messageType: 'audio',
+          caption: text.trim() || undefined,
+        });
+        setText('');
+      }
+    } catch {
+      Alert.alert('Error', 'Unable to select audio file.');
+    }
+  };
+
+  // 5. Pick Documents / PDFs
   const handlePickDocument = async () => {
     setShowAttachSheet(false);
     try {
@@ -165,6 +259,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+  // 6. Share Location
   const handleShareLocation = async () => {
     setShowAttachSheet(false);
     try {
@@ -185,22 +280,84 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     setText((prev) => prev + ' 😊');
   };
 
-  const handleMicPress = () => {
-    Alert.alert('Voice Note', 'Hold to record voice notes coming soon.');
+  // 7. Voice Note Recording Handlers
+  const handleStartRecording = async () => {
+    if (disabled) return;
+    try {
+      const { granted } = await requestRecordingPermissionsAsync();
+      if (!granted) {
+        Alert.alert('Permission Required', 'Microphone permission is needed to record voice notes.');
+        return;
+      }
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecordSeconds(0);
+      setIsRecording(true);
+    } catch (err) {
+      console.warn('Failed to start audio recording:', err);
+      Alert.alert('Recording Error', 'Unable to start audio recording.');
+    }
+  };
+
+  const handleCancelRecording = async () => {
+    try {
+      await recorder.stop();
+    } catch {}
+    setIsRecording(false);
+    setRecordSeconds(0);
+  };
+
+  const handleSendVoiceNote = async () => {
+    try {
+      await recorder.stop();
+      setIsRecording(false);
+
+      if (recordSeconds < 1) {
+        Alert.alert('Voice Note', 'Hold or record for at least 1 second to send a voice note.');
+        setRecordSeconds(0);
+        return;
+      }
+
+      if (recorder.uri) {
+        onSendMediaMessage?.({
+          uri: recorder.uri,
+          name: `voice_note_${Date.now()}.m4a`,
+          mimeType: 'audio/m4a',
+          messageType: 'audio',
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to stop/send voice note:', err);
+      Alert.alert('Recording Error', 'Failed to send voice note.');
+    } finally {
+      setRecordSeconds(0);
+    }
   };
 
   const attachOptions: BottomSheetOption[] = [
     {
-      label: 'Camera',
+      label: 'Photo & Video Library',
+      icon: 'images-outline',
+      color: '#8B5CF6',
+      onPress: handlePickMedia,
+    },
+    {
+      label: 'Take Photo',
       icon: 'camera-outline',
       color: '#EC4899',
       onPress: handleTakePhoto,
     },
     {
-      label: 'Photo & Video Library',
-      icon: 'images-outline',
-      color: '#8B5CF6',
-      onPress: handlePickImage,
+      label: 'Record Video',
+      icon: 'videocam-outline',
+      color: '#F43F5E',
+      onPress: handleRecordVideo,
+    },
+    {
+      label: 'Audio File',
+      icon: 'musical-notes-outline',
+      color: '#06B6D4',
+      onPress: handlePickAudio,
     },
     {
       label: 'Document / PDF',
@@ -247,53 +404,93 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
         {/* Input Bar Row */}
         <View style={styles.row}>
-          {/* Attachment circular button */}
-          <TouchableOpacity
-            style={styles.attachButton}
-            onPress={handleAttachment}
-            activeOpacity={0.7}
-            accessibilityLabel="Add attachment"
-            accessibilityRole="button"
-          >
-            <Ionicons name="add" size={24} color={theme.colors.primary} />
-          </TouchableOpacity>
-
-          {/* Capsule Text Input */}
-          <View style={styles.inputCapsule}>
-            <TextInput
-              style={styles.textInput}
-              value={text}
-              onChangeText={setText}
-              placeholder={editingMessage ? 'Edit message...' : placeholder}
-              placeholderTextColor={theme.colors.placeholder}
-              multiline
-              maxLength={1500}
-              textAlignVertical="center"
-            />
-
+          {!isRecording && (
             <TouchableOpacity
-              style={styles.emojiButton}
-              onPress={handleEmoji}
+              style={styles.attachButton}
+              onPress={handleAttachment}
               activeOpacity={0.7}
-              accessibilityLabel="Add emoji"
+              accessibilityLabel="Add attachment"
               accessibilityRole="button"
             >
-              <Ionicons name="happy-outline" size={22} color={theme.colors.textSecondary} />
+              <Ionicons name="add" size={24} color={theme.colors.primary} />
             </TouchableOpacity>
-          </View>
+          )}
+
+          {/* If Recording Voice Note */}
+          {isRecording ? (
+            <View style={styles.recordingCapsule}>
+              <View style={styles.recordingLeft}>
+                <View style={styles.recordingDot} />
+                <Text style={styles.recordingTimer}>{formatDuration(recordSeconds)}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.recordingCancelBtn}
+                onPress={handleCancelRecording}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="trash-outline" size={18} color={theme.colors.textMuted} />
+                <Text style={styles.recordingCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            /* Standard Capsule Text Input */
+            <View style={styles.inputCapsule}>
+              <TextInput
+                style={styles.textInput}
+                value={text}
+                onChangeText={setText}
+                placeholder={editingMessage ? 'Edit message...' : placeholder}
+                placeholderTextColor={theme.colors.placeholder}
+                multiline
+                maxLength={1500}
+                textAlignVertical="center"
+              />
+
+              <TouchableOpacity
+                style={styles.emojiButton}
+                onPress={handleEmoji}
+                activeOpacity={0.7}
+                accessibilityLabel="Add emoji"
+                accessibilityRole="button"
+              >
+                <Ionicons name="happy-outline" size={22} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Send / Mic Action Button */}
           <TouchableOpacity
             style={[
               styles.sendButton,
-              canSend && styles.sendButtonActive,
+              (canSend || isRecording) && styles.sendButtonActive,
             ]}
-            onPress={canSend ? handleSend : handleMicPress}
+            onPress={
+              isRecording
+                ? handleSendVoiceNote
+                : canSend
+                ? handleSend
+                : handleStartRecording
+            }
             activeOpacity={0.8}
-            accessibilityLabel={editingMessage ? 'Save message' : canSend ? 'Send message' : 'Voice note'}
+            accessibilityLabel={
+              isRecording
+                ? 'Send voice note'
+                : canSend
+                ? 'Send message'
+                : 'Record voice note'
+            }
             accessibilityRole="button"
           >
-            {canSend ? (
+            {isRecording ? (
+              <LinearGradient
+                colors={['#EF4444', '#DC2626']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.sendGradient}
+              >
+                <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
+              </LinearGradient>
+            ) : canSend ? (
               <LinearGradient
                 colors={theme.colors.primaryGradient}
                 start={{ x: 0, y: 0 }}

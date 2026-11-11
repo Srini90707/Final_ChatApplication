@@ -1,11 +1,11 @@
 import React from 'react';
 import {
   Modal,
-  StatusBar,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CallSignalPayload } from '@/services/call/callService';
@@ -65,13 +65,20 @@ export const CallModal: React.FC<CallModalProps> = ({
   const isCalling = callState === 'CALLING';
   const isConnected = callState === 'CONNECTED';
 
+  const isPhone = (str?: string) => !str || /^\+?\d{7,15}$/.test(str.trim());
   const displayName = isIncoming
-    ? activeCall?.callerName || activeCall?.callerId || 'Incoming Call'
-    : activeCall?.receiverName || activeCall?.receiverId || 'Calling...';
+    ? activeCall?.callerName && !isPhone(activeCall.callerName)
+      ? activeCall.callerName
+      : 'Incoming Call'
+    : activeCall?.receiverName && !isPhone(activeCall.receiverName)
+      ? activeCall.receiverName
+      : isConnected ? 'Connected' : 'Calling...';
 
-  const displaySubtitle = isIncoming
-    ? activeCall?.callerId || (isVideo ? 'Incoming video call' : 'Incoming voice call')
-    : activeCall?.receiverId || (isVideo ? 'Video call' : 'Voice call');
+  const displaySubtitle = isConnected
+    ? (isVideo ? 'Video call in progress' : 'Voice call in progress')
+    : isIncoming
+    ? (isVideo ? 'Incoming video call' : 'Incoming voice call')
+    : (isVideo ? 'Connecting video call...' : 'Connecting voice call...');
 
   const initials = displayName.substring(0, 2).toUpperCase();
 
@@ -79,12 +86,13 @@ export const CallModal: React.FC<CallModalProps> = ({
   if (isVideo && isConnected) {
     return (
       <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
-        <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+        <StatusBar style="light" />
         <View style={styles.videoContainer}>
           {/* Main Remote Video or Connecting Placeholder */}
-          {remoteUid !== null && remoteUid !== undefined ? (
+          {remoteUid !== null && remoteUid !== undefined && remoteUid > 0 ? (
             <AgoraVideoView
               uid={remoteUid}
+              channelId={activeCall?.channelName}
               renderMode={1}
               style={styles.fullScreenVideo}
             />
@@ -205,7 +213,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               {/* End Call */}
               <TouchableOpacity
                 style={styles.videoHangupBtn}
-                onPress={onEndCall}
+                onPress={() => onEndCall()}
                 activeOpacity={0.8}
                 accessibilityLabel="End Video Call"
               >
@@ -227,7 +235,7 @@ export const CallModal: React.FC<CallModalProps> = ({
   if (isVideo && isCalling) {
     return (
       <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
-        <StatusBar barStyle="light-content" backgroundColor="#0B1120" />
+        <StatusBar style="light" />
         <View style={styles.videoContainer}>
           {/* Local Camera Preview in background */}
           {!isVideoMuted && (
@@ -292,7 +300,7 @@ export const CallModal: React.FC<CallModalProps> = ({
 
               <TouchableOpacity
                 style={styles.hangupBtn}
-                onPress={onEndCall}
+                onPress={() => onEndCall()}
                 activeOpacity={0.8}
                 accessibilityLabel="Cancel Call"
               >
@@ -314,7 +322,7 @@ export const CallModal: React.FC<CallModalProps> = ({
   // 3. VOICE CALL OR INCOMING CALL VIEW
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
-      <StatusBar barStyle="light-content" backgroundColor="#0B1120" />
+      <StatusBar style="light" />
       <SafeAreaView style={styles.modalOverlay}>
         {/* Top Section: Call Type Badge & Status */}
         <View style={styles.topSection}>
@@ -373,7 +381,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               <View style={styles.controlCol}>
                 <TouchableOpacity
                   style={styles.hangupBtn}
-                  onPress={onReject}
+                  onPress={() => onReject()}
                   activeOpacity={0.8}
                   accessibilityLabel="Decline Call"
                 >
@@ -390,7 +398,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               <View style={styles.controlCol}>
                 <TouchableOpacity
                   style={styles.acceptBtn}
-                  onPress={onAccept}
+                  onPress={() => onAccept()}
                   activeOpacity={0.8}
                   accessibilityLabel="Accept Call"
                 >
@@ -449,7 +457,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               {/* End / Hang Up Button */}
               <TouchableOpacity
                 style={styles.hangupBtn}
-                onPress={onEndCall}
+                onPress={() => onEndCall()}
                 activeOpacity={0.8}
                 accessibilityLabel="End Call"
               >
