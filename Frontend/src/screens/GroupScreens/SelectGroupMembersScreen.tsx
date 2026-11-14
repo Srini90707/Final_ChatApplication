@@ -13,6 +13,8 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { AtmosphericBackground } from '@/components/common';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { groupApi } from '@/services/group/groupApi';
 import { useThemedStyles } from '@/theme';
@@ -141,14 +143,18 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => router.back()}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.75}
         >
-          <Ionicons name="arrow-back" size={24} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#1E293B" />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>
@@ -167,7 +173,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
         <Ionicons name="search" size={18} color="#94A3B8" style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search by name..."
+          placeholder="Search contacts..."
           placeholderTextColor="#94A3B8"
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -225,12 +231,12 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
       {/* Main Contact List */}
       {loading ? (
         <View style={styles.emptyContainer}>
-          <ActivityIndicator size="large" color="#2675E8" />
+          <ActivityIndicator size="large" color="#1D68FD" />
         </View>
       ) : filteredFriends.length === 0 ? (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
-            <Ionicons name="people-outline" size={38} color="#2675E8" />
+            <Ionicons name="people-outline" size={38} color="#1D68FD" />
           </View>
           <Text style={styles.emptyTitle}>
             {friends.length === 0 ? 'No accepted contacts yet' : 'No contacts found'}
@@ -242,12 +248,18 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
           </Text>
           {friends.length === 0 && (
             <TouchableOpacity
-              style={styles.emptyActionButton}
               onPress={() => router.push('/(main)/discover' as any)}
               activeOpacity={0.8}
             >
-              <Ionicons name="person-add" size={16} color="#FFFFFF" />
-              <Text style={styles.emptyActionText}>Find Contacts</Text>
+              <LinearGradient
+                colors={['#1D75FD', '#7A22FD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.emptyActionButton}
+              >
+                <Ionicons name="person-add" size={16} color="#FFFFFF" />
+                <Text style={styles.emptyActionText}>Find Contacts</Text>
+              </LinearGradient>
             </TouchableOpacity>
           )}
         </View>
@@ -257,7 +269,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
           keyExtractor={(item) => item.number}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 100 }}
+          contentContainerStyle={styles.listContainer}
           renderItem={({ item }) => {
             const isSelected = selectedFriends.some((f) => f.number === item.number);
             return (
@@ -295,24 +307,31 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
       {/* Floating Action Button */}
       {selectedCount > 0 && (
         <TouchableOpacity
-          style={[styles.fab, submitting && styles.fabDisabled]}
+          style={[styles.fabContainer, submitting && styles.fabDisabled]}
           onPress={handleNext}
           disabled={submitting}
           activeOpacity={0.85}
         >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <>
-              <Text style={styles.fabText}>
-                {isAddingToExisting ? 'Add' : 'Next'}
-              </Text>
-              <View style={styles.fabBadge}>
-                <Text style={styles.fabBadgeText}>{selectedCount}</Text>
-              </View>
-              <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 6 }} />
-            </>
-          )}
+          <LinearGradient
+            colors={['#1D75FD', '#7A22FD']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.fabGradient}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.fabText}>
+                  {isAddingToExisting ? 'Add' : 'Next'}
+                </Text>
+                <View style={styles.fabBadge}>
+                  <Text style={styles.fabBadgeText}>{selectedCount}</Text>
+                </View>
+                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 6 }} />
+              </>
+            )}
+          </LinearGradient>
         </TouchableOpacity>
       )}
     </SafeAreaView>

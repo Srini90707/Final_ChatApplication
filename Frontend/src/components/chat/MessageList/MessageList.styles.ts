@@ -8,8 +8,8 @@ export const createStyles = (theme: Theme) =>
       position: 'relative',
     },
     contentContainer: {
-      paddingVertical: 12,
-      paddingBottom: 20,
+      paddingTop: 16,
+      paddingBottom: 24,
     },
     emptyContainer: {
       flex: 1,

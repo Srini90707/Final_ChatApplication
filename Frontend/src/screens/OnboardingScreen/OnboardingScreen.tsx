@@ -13,6 +13,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { AtmosphericBackground } from '@/components/common';
 import { storageService } from '@/services/storage/storageService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { createStyles } from './OnboardingScreen.styles';
@@ -90,6 +92,9 @@ export const OnboardingScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
 
       {/* Top Header: Brand Badge & Skip Button */}
       <View style={styles.header}>
@@ -195,24 +200,38 @@ export const OnboardingScreen: React.FC = () => {
 
           {activeIndex < SLIDES.length - 1 ? (
             <TouchableOpacity
-              style={styles.nextBtn}
+              style={styles.nextBtnContainer}
               onPress={handleNext}
               activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Next slide"
             >
-              <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+              <LinearGradient
+                colors={['#1D75FD', '#7A22FD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.nextBtnGradient}
+              >
+                <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+              </LinearGradient>
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
-              style={styles.startBtn}
+              style={styles.startBtnContainer}
               onPress={handleFinish}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="Get started"
             >
-              <Text style={styles.startBtnText}>{"Get Started"}</Text>
-              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+              <LinearGradient
+                colors={['#1D75FD', '#7A22FD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.startBtnGradient}
+              >
+                <Text style={styles.startBtnText}>{"Get Started"}</Text>
+                <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+              </LinearGradient>
             </TouchableOpacity>
           )}
         </View>

@@ -1,6 +1,17 @@
 import React from 'react';
-import { DiscoverScreen } from '@/screens';
+import { useRouter } from 'expo-router';
+import { PeopleScreen } from '@/screens/PeopleScreen';
 
 export default function DiscoverRoute() {
-  return <DiscoverScreen />;
+  const router = useRouter();
+  return (
+    <PeopleScreen
+      onOpenChat={(userId) => {
+        router.push({
+          pathname: '/(main)/chat/[userId]',
+          params: { userId },
+        });
+      }}
+    />
+  );
 }

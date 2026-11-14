@@ -5,14 +5,14 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     safeArea: {
       flex: 1,
-      backgroundColor: theme.colors.background,
+      backgroundColor: 'transparent',
     },
     keyboardAvoid: {
       flex: 1,
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: theme.spacing.xl,
+      paddingHorizontal: 22,
       paddingTop: theme.spacing.xl,
       paddingBottom: theme.spacing.xxl,
       justifyContent: 'space-between',
@@ -34,6 +34,7 @@ export const createStyles = (theme: Theme) =>
     footerLink: {
       ...theme.typography.subtitle,
       color: theme.colors.primary,
+      fontWeight: '700',
     },
   });
 

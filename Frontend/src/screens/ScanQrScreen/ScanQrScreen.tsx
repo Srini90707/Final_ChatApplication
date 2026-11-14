@@ -20,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme';
-import { Avatar, BottomSheet, GradientButton, AppButton } from '@/components/common';
+import { AtmosphericBackground, Avatar, BottomSheet, GradientButton, AppButton } from '@/components/common';
 import { qrApi } from '@/services/connection/qrApi';
 import { QrClaimResponseDto } from '@/types/connection';
 import { createStyles } from './ScanQrScreen.styles';
@@ -131,6 +131,7 @@ export const ScanQrScreen: React.FC = () => {
   if (!permission.granted) {
     return (
       <SafeAreaView style={styles.permissionContainer}>
+        <AtmosphericBackground />
         <View style={styles.permissionIconContainer}>
           <Ionicons name="camera-outline" size={44} color={theme.colors.primary} />
         </View>

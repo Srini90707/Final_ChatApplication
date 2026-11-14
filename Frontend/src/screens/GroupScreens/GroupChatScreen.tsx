@@ -11,12 +11,15 @@ import {
   ScrollView,
   Text,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { MessageInput, SendMediaParams } from '@/components/chat';
+import { LinearGradient } from 'expo-linear-gradient';
+import { DeleteMessageModal, MessageInput, SendMediaParams } from '@/components/chat';
+import { AtmosphericBackground } from '@/components/common';
 import { useAuth } from '@/hooks/useAuth';
 import { chatApi } from '@/services/chat/chatApi';
 import { groupApi } from '@/services/group/groupApi';
@@ -54,6 +57,8 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
   const [loading, setLoading] = useState(true);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
+  const [showGroupMenu, setShowGroupMenu] = useState(false);
+  const [deleteTargetMessage, setDeleteTargetMessage] = useState<Message | null>(null);
   const insets = useSafeAreaInsets();
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
@@ -371,6 +376,9 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* Group Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -378,7 +386,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           onPress={() => router.back()}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="arrow-back" size={24} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#1E293B" />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -401,7 +409,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
 
         <TouchableOpacity
           style={styles.headerActionBtn}
-          onPress={() => setShowInfoModal(true)}
+          onPress={() => setShowGroupMenu(true)}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Ionicons name="ellipsis-vertical" size={20} color="#64748B" />
@@ -435,59 +443,83 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
 
               const handleLongPress = () => {
                 if (isDeleted || item.status === 'sending' || item.status === 'failed') return;
-                const options: { text: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }[] = [];
 
                 if (isOutgoing && !!item.text) {
-                  options.push({ text: 'Edit Message', onPress: () => setEditingMessage(item) });
-                }
-
-                options.push({
-                  text: 'Delete Message',
-                  style: 'destructive',
-                  onPress: () => {
-                    if (isOutgoing) {
-                        Alert.alert(
-                          'Delete Message?',
-                          'Choose how you want to delete this message.',
-                          [
-                            {
-                              text: 'Delete for Everyone',
-                              style: 'destructive',
-                              onPress: () => handleDeleteMessage(item, 'FOR_EVERYONE'),
-                            },
-                            {
-                              text: 'Delete for Me',
-                              style: 'destructive',
-                              onPress: () => handleDeleteMessage(item, 'FOR_ME'),
-                            },
-                            { text: 'Cancel', style: 'cancel' },
-                          ]
-                        );
-                      } else {
-                        Alert.alert(
-                          'Delete Message?',
-                          'This message will be deleted from your device only.',
-                          [
-                            {
-                              text: 'Delete for Me',
-                              style: 'destructive',
-                              onPress: () => handleDeleteMessage(item, 'FOR_ME'),
-                            },
-                            { text: 'Cancel', style: 'cancel' },
-                          ]
-                        );
-                      }
-                    },
-                  });
-
-                  options.push({ text: 'Cancel', style: 'cancel' });
-
                   Alert.alert(
                     'Message Options',
-                    item.text ? (item.text.length > 50 ? `${item.text.slice(0, 50)}...` : item.text) : 'Message',
-                    options
+                    item.text.length > 50 ? `${item.text.slice(0, 50)}...` : item.text,
+                    [
+                      { text: 'Edit', onPress: () => setEditingMessage(item) },
+                      { text: 'Delete', style: 'destructive', onPress: () => setDeleteTargetMessage(item) },
+                      { text: 'Cancel', style: 'cancel' },
+                    ]
                   );
+                } else {
+                  setDeleteTargetMessage(item);
+                }
               };
+
+              const bubbleInner = (
+                <>
+                  {!isOutgoing && !isDeleted && (
+                    <Text style={styles.senderName} numberOfLines={1}>
+                      {senderName}
+                    </Text>
+                  )}
+                  {isDeleted ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+                      <Ionicons
+                        name="ban-outline"
+                        size={15}
+                        color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text
+                        style={[
+                          styles.messageText,
+                          { fontStyle: 'italic', opacity: 0.75 },
+                          isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                        ]}
+                      >
+                        This message was deleted
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.messageText,
+                        isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                      ]}
+                    >
+                      {item.text}
+                    </Text>
+                  )}
+                  <View style={styles.timestampRow}>
+                    {item.isEdited && !isDeleted && (
+                      <Text
+                        style={[
+                          styles.timestamp,
+                          { fontStyle: 'italic', marginRight: 4, opacity: 0.8 },
+                          isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+                        ]}
+                      >
+                        edited •
+                      </Text>
+                    )}
+                    <Text
+                      style={[
+                        styles.timestamp,
+                        isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+                      ]}
+                    >
+                      {new Date(item.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                  </View>
+                </>
+              );
 
               return (
                 <TouchableOpacity
@@ -499,70 +531,20 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                     isOutgoing ? styles.messageRowOutgoing : styles.messageRowIncoming,
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.bubble,
-                      isOutgoing ? styles.bubbleOutgoing : styles.bubbleIncoming,
-                    ]}
-                  >
-                    {!isOutgoing && !isDeleted && (
-                      <Text style={styles.senderName} numberOfLines={1}>
-                        {senderName}
-                      </Text>
-                    )}
-                    {isDeleted ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
-                        <Ionicons
-                          name="ban-outline"
-                          size={15}
-                          color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
-                          style={{ marginRight: 6 }}
-                        />
-                        <Text
-                          style={[
-                            styles.messageText,
-                            { fontStyle: 'italic', opacity: 0.75 },
-                            isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
-                          ]}
-                        >
-                          This message was deleted
-                        </Text>
-                      </View>
-                    ) : (
-                      <Text
-                        style={[
-                          styles.messageText,
-                          isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
-                        ]}
-                      >
-                        {item.text}
-                      </Text>
-                    )}
-                    <View style={styles.timestampRow}>
-                      {item.isEdited && !isDeleted && (
-                        <Text
-                          style={[
-                            styles.timestamp,
-                            { fontStyle: 'italic', marginRight: 4, opacity: 0.8 },
-                            isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
-                          ]}
-                        >
-                          edited •
-                        </Text>
-                      )}
-                      <Text
-                        style={[
-                          styles.timestamp,
-                          isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
-                        ]}
-                      >
-                        {new Date(item.timestamp).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </Text>
+                  {isOutgoing ? (
+                    <LinearGradient
+                      colors={['#1D75FD', '#7A22FD']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={[styles.bubble, styles.bubbleOutgoing]}
+                    >
+                      {bubbleInner}
+                    </LinearGradient>
+                  ) : (
+                    <View style={[styles.bubble, styles.bubbleIncoming]}>
+                      {bubbleInner}
                     </View>
-                  </View>
+                  )}
                 </TouchableOpacity>
               );
             }}
@@ -692,6 +674,110 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           }}
         />
       </Modal>
+
+      {/* WhatsApp-style 3-dots Dropdown Menu */}
+      <Modal
+        visible={showGroupMenu}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowGroupMenu(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setShowGroupMenu(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.12)' }}>
+            <TouchableWithoutFeedback>
+              <View
+                style={{
+                  position: 'absolute',
+                  top: Math.max(insets.top, 0) + (Platform.OS === 'android' ? 8 : 12),
+                  right: 8,
+                  minWidth: 205,
+                  borderRadius: 12,
+                  paddingVertical: 6,
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: 'rgba(0,0,0,0.06)',
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.16,
+                  shadowRadius: 12,
+                  elevation: 8,
+                }}
+              >
+                <TouchableOpacity
+                  style={{ paddingVertical: 12, paddingHorizontal: 16 }}
+                  onPress={() => {
+                    setShowGroupMenu(false);
+                    setShowInfoModal(true);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#0F172A' }}>
+                    Group info
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ paddingVertical: 12, paddingHorizontal: 16 }}
+                  onPress={() => {
+                    setShowGroupMenu(false);
+                    Alert.alert(
+                      'Clear this chat?',
+                      'Messages will be permanently removed from this device.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Clear chat', style: 'destructive', onPress: () => setMessages([]) },
+                      ]
+                    );
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#0F172A' }}>
+                    Clear chat
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={{ height: 1, backgroundColor: '#F1F5F9', marginVertical: 4, marginHorizontal: 12 }} />
+
+                <TouchableOpacity
+                  style={{ paddingVertical: 12, paddingHorizontal: 16 }}
+                  onPress={() => {
+                    setShowGroupMenu(false);
+                    handleLeaveGroup();
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#EF4444' }}>
+                    Exit group
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* WhatsApp-style Aligned Delete Message Dialog */}
+      <DeleteMessageModal
+        visible={!!deleteTargetMessage}
+        onClose={() => setDeleteTargetMessage(null)}
+        canDeleteForEveryone={
+          deleteTargetMessage
+            ? ((deleteTargetMessage.senderId || '').replace(/\D/g, '').slice(-10) === currentUserId.replace(/\D/g, '').slice(-10))
+            : false
+        }
+        onDeleteForEveryone={() => {
+          if (deleteTargetMessage) {
+            handleDeleteMessage(deleteTargetMessage, 'FOR_EVERYONE');
+            setDeleteTargetMessage(null);
+          }
+        }}
+        onDeleteForMe={() => {
+          if (deleteTargetMessage) {
+            handleDeleteMessage(deleteTargetMessage, 'FOR_ME');
+            setDeleteTargetMessage(null);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 };

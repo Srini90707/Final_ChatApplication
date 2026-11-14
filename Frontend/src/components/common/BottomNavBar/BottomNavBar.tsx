@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -29,8 +30,6 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 interface TabButtonProps {
   name: MainTabType;
   label: string;
-  activeIcon: keyof typeof Ionicons.glyphMap;
-  inactiveIcon: keyof typeof Ionicons.glyphMap;
   isActive: boolean;
   onPress: () => void;
   badgeCount?: number;
@@ -39,44 +38,67 @@ interface TabButtonProps {
 const TabButton: React.FC<TabButtonProps> = ({
   name,
   label,
-  activeIcon,
-  inactiveIcon,
   isActive,
   onPress,
   badgeCount = 0,
 }) => {
   const { theme } = useTheme();
-  const scale = useSharedValue(isActive ? 1.08 : 1);
+  const scale = useSharedValue(isActive ? 1.05 : 1);
 
   React.useEffect(() => {
-    scale.value = withSpring(isActive ? 1.08 : 1, { damping: 14, stiffness: 280 });
+    scale.value = withSpring(isActive ? 1.05 : 1, { damping: 14, stiffness: 280 });
   }, [isActive]);
 
   const animatedIconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
-  const handlePress = () => {
-    onPress();
-  };
+  const activeColor = '#1D75FD';
+  const inactiveColor = theme.isDark ? '#94A3B8' : '#64748B';
 
-  const activeColor = '#2575E6';
-  const inactiveColor = theme.isDark ? '#64748B' : '#94A3B8';
+  const renderIcon = () => {
+    if (name === 'chats') {
+      return (
+        <Svg width={25} height={23} viewBox="0 0 25 23">
+          <Path
+            d="M 5,1 C 2.5,1 0.5,3 0.5,5.5 L 0.5,14.5 C 0.5,17 2.5,19 5,19 L 6.5,19 L 6.5,22 C 6.5,22.6 7.2,22.9 7.7,22.5 L 12,19 L 20,19 C 22.5,19 24.5,17 24.5,14.5 L 24.5,5.5 C 24.5,3 22.5,1 20,1 Z"
+            fill={isActive ? activeColor : 'none'}
+            stroke={isActive ? activeColor : inactiveColor}
+            strokeWidth={isActive ? '0' : '1.8'}
+          />
+        </Svg>
+      );
+    }
+
+    if (name === 'people') {
+      return (
+        <Ionicons
+          name={isActive ? 'people' : 'people-outline'}
+          size={24}
+          color={isActive ? activeColor : inactiveColor}
+        />
+      );
+    }
+
+    return (
+      <Ionicons
+        name={isActive ? 'person' : 'person-outline'}
+        size={23}
+        color={isActive ? activeColor : inactiveColor}
+      />
+    );
+  };
 
   return (
     <AnimatedPressable
-      onPress={handlePress}
+      onPress={onPress}
       style={styles.tabButton}
       accessibilityRole="tab"
       accessibilityState={{ selected: isActive }}
       accessibilityLabel={`${label} tab`}
     >
       <Animated.View style={[styles.iconContainer, animatedIconStyle]}>
-        <Ionicons
-          name={isActive ? activeIcon : inactiveIcon}
-          size={24}
-          color={isActive ? activeColor : inactiveColor}
-        />
+        {renderIcon()}
         {badgeCount > 0 && (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>
@@ -98,8 +120,12 @@ const TabButton: React.FC<TabButtonProps> = ({
         {label}
       </Text>
 
-      {/* Small glowing active pill indicator underneath */}
-      {isActive && <View style={styles.activeIndicatorDot} />}
+      {/* Thin capsule active indicator pill */}
+      {isActive ? (
+        <View style={styles.activeIndicatorBar} />
+      ) : (
+        <View style={styles.inactiveIndicatorPlaceholder} />
+      )}
     </AnimatedPressable>
   );
 };
@@ -113,25 +139,23 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
 
-  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 12 : 8);
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 14 : 10);
 
   return (
     <View style={[styles.outerContainer, { paddingBottom: bottomInset }]}>
-      {/* Floating rounded bar with blur/translucency & subtle border */}
+      {/* Floating rounded bar with pure white/dark background, subtle dividers & soft floating shadow */}
       <View
         style={[
           styles.floatingBar,
           {
-            backgroundColor: theme.colors.tabBarBackground,
-            borderColor: theme.colors.tabBarBorder,
+            backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+            borderColor: theme.isDark ? '#1E2D4A' : '#F1F5F9',
           },
         ]}
       >
         <TabButton
           name="chats"
           label="Chats"
-          activeIcon="chatbubbles"
-          inactiveIcon="chatbubbles-outline"
           isActive={activeTab === 'chats'}
           onPress={() => onTabChange('chats')}
           badgeCount={unreadChatsCount}
@@ -140,8 +164,6 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         <TabButton
           name="people"
           label="People"
-          activeIcon="people"
-          inactiveIcon="people-outline"
           isActive={activeTab === 'people'}
           onPress={() => onTabChange('people')}
           badgeCount={pendingRequestCount}
@@ -150,8 +172,6 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         <TabButton
           name="profile"
           label="Profile"
-          activeIcon="person"
-          inactiveIcon="person-outline"
           isActive={activeTab === 'profile'}
           onPress={() => onTabChange('profile')}
         />
@@ -167,7 +187,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     zIndex: 50,
   },
   floatingBar: {
@@ -176,39 +196,49 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     width: '100%',
     maxWidth: 420,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1.5,
-    paddingHorizontal: 8,
+    height: 66,
+    borderRadius: 33,
+    borderWidth: 1,
+    paddingHorizontal: 12,
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
     shadowRadius: 18,
-    elevation: 10,
+    elevation: 8,
   },
   tabButton: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
-    paddingVertical: 6,
+    paddingVertical: 5,
+  },
+  verticalDivider: {
+    width: 1,
+    height: 24,
   },
   iconContainer: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
+    height: 25,
   },
   tabLabel: {
-    fontSize: 11,
-    marginTop: 2,
-    letterSpacing: 0.2,
+    fontSize: 12,
+    marginTop: 3,
+    letterSpacing: 0.1,
   },
-  activeIndicatorDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#2575E6',
-    marginTop: 2,
+  activeIndicatorBar: {
+    width: 20,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: '#1D75FD',
+    marginTop: 3,
+  },
+  inactiveIndicatorPlaceholder: {
+    width: 20,
+    height: 3,
+    marginTop: 3,
   },
   badge: {
     position: 'absolute',

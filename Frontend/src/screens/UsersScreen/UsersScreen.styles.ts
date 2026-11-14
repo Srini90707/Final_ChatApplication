@@ -5,20 +5,13 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#0B1120' : '#F7F9FE',
+      backgroundColor: theme.isDark ? '#0B1120' : '#F8FAFC',
     },
 
-    /* Header Section */
+    /* Seamless Airy Header Section */
     header: {
-      backgroundColor: theme.colors.surface,
-      paddingBottom: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.border,
-      shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: theme.isDark ? 0.25 : 0.04,
-      shadowRadius: 6,
-      elevation: 2,
+      backgroundColor: 'transparent',
+      paddingBottom: 8,
       zIndex: 10,
     },
     headerTopRow: {
@@ -26,19 +19,28 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 8,
+      paddingTop: 10,
+      paddingBottom: 12,
     },
     headerTitleContainer: {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
+    },
+    headerTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
     },
     headerLargeTitle: {
-      fontSize: 30,
+      fontSize: 34,
       fontWeight: '800',
-      color: theme.colors.textPrimary,
+      color: theme.isDark ? '#F8FAFC' : '#0F172A',
       letterSpacing: -0.6,
+    },
+    headerTitleUnderline: {
+      width: 60,
+      height: 8,
+      marginTop: 2,
     },
     headerCountBadge: {
       backgroundColor: theme.isDark ? 'rgba(37, 117, 230, 0.2)' : 'rgba(37, 117, 230, 0.1)',
@@ -51,28 +53,34 @@ export const createStyles = (theme: Theme) =>
     headerCountText: {
       fontSize: 12,
       fontWeight: '700',
-      color: theme.colors.primary,
+      color: '#1D75FD',
     },
-    headerActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    headerIconButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: theme.colors.chipBackground,
+    headerSettingsButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: theme.isDark ? '#192646' : '#FFFFFF',
       borderWidth: 1,
-      borderColor: theme.colors.chipBorder,
+      borderColor: theme.isDark ? '#23355C' : '#F1F5F9',
       alignItems: 'center',
       justifyContent: 'center',
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: theme.isDark ? 0.3 : 0.08,
+      shadowRadius: 10,
+      elevation: 3,
+    },
+
+    /* Search Container */
+    searchContainer: {
+      paddingHorizontal: 20,
+      marginBottom: 10,
     },
 
     /* Filter Chips Row */
     filterScroll: {
       paddingHorizontal: 20,
-      paddingTop: 6,
+      paddingTop: 2,
       paddingBottom: 4,
       flexDirection: 'row',
       alignItems: 'center',
@@ -95,16 +103,21 @@ export const createStyles = (theme: Theme) =>
     searchFeedbackClear: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: '#2675E8',
+      color: '#1D75FD',
     },
 
     /* Content Area */
     contentArea: {
       flex: 1,
     },
+    emptyStateContainer: {
+      flex: 1,
+      width: '100%',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     listContent: {
       flexGrow: 1,
-      backgroundColor: theme.isDark ? '#0B1120' : '#F7F9FE',
       paddingBottom: 100,
     },
 
@@ -155,10 +168,10 @@ export const createStyles = (theme: Theme) =>
     clearSearchBtnText: {
       fontSize: 13.5,
       fontWeight: '700',
-      color: '#2675E8',
+      color: '#1D75FD',
     },
     searchPeopleBtn: {
-      backgroundColor: '#2675E8',
+      backgroundColor: '#1D75FD',
       paddingHorizontal: 16,
       paddingVertical: 10,
       borderRadius: 12,
@@ -180,10 +193,10 @@ export const createStyles = (theme: Theme) =>
       width: 58,
       height: 58,
       borderRadius: 29,
-      backgroundColor: '#2675E8',
+      backgroundColor: '#1D75FD',
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: '#2675E8',
+      shadowColor: '#1D75FD',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.38,
       shadowRadius: 10,

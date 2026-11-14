@@ -5,14 +5,14 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     safeArea: {
       flex: 1,
-      backgroundColor: theme.colors.background,
+      backgroundColor: 'transparent',
     },
     keyboardAvoid: {
       flex: 1,
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: theme.spacing.xl,
+      paddingHorizontal: 22,
       paddingTop: theme.spacing.lg,
       paddingBottom: theme.spacing.xxl,
     },
@@ -48,7 +48,7 @@ export const createStyles = (theme: Theme) =>
       backgroundColor: theme.isDark ? theme.colors.inputBackground : theme.colors.surface,
       borderWidth: 1.5,
       borderColor: theme.colors.border,
-      borderRadius: theme.dimensions.borderRadius.md,
+      borderRadius: 22,
       height: 52,
       paddingHorizontal: theme.spacing.md,
     },
@@ -58,19 +58,25 @@ export const createStyles = (theme: Theme) =>
     textInputError: {
       borderColor: theme.colors.danger,
     },
+    fieldError: {
+      ...theme.typography.caption,
+      color: theme.colors.danger,
+      marginTop: theme.spacing.xs,
+    },
     resendContainer: {
       alignItems: 'center',
-      marginTop: theme.spacing.xxl,
-      gap: 6,
+      justifyContent: 'center',
+      marginTop: theme.spacing.xl,
     },
     resendPrompt: {
       ...theme.typography.body,
       color: theme.colors.textSecondary,
-      marginBottom: 4,
+      marginBottom: 6,
     },
     timerBlock: {
+      flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
+      gap: 6,
     },
     resendDisabledText: {
       ...theme.typography.subtitle,
@@ -78,19 +84,31 @@ export const createStyles = (theme: Theme) =>
       fontWeight: '600',
     },
     countdownTimer: {
-      ...theme.typography.caption,
+      ...theme.typography.body,
       color: theme.colors.primary,
       fontWeight: '700',
-      letterSpacing: 0.5,
-    },
-    resendButton: {
-      paddingVertical: theme.spacing.xs,
-      paddingHorizontal: theme.spacing.md,
     },
     resendText: {
       ...theme.typography.subtitle,
       color: theme.colors.primary,
       fontWeight: '700',
+    },
+    resendButton: {
+      paddingVertical: 4,
+      paddingHorizontal: 8,
+    },
+    countdown: {
+      ...theme.typography.body,
+      color: theme.colors.textMuted,
+    },
+    changeNumberButton: {
+      alignItems: 'center',
+      marginTop: theme.spacing.lg,
+      paddingVertical: theme.spacing.xs,
+    },
+    changeNumberText: {
+      ...theme.typography.body,
+      color: theme.colors.textSecondary,
     },
   });
 

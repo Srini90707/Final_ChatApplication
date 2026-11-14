@@ -18,18 +18,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Line } from 'react-native-svg';
 import { useAuth } from '@/context/AuthContext';
 import {
   AppButton,
-  BottomSheet,
+  AtmosphericBackground,
   LoadingView,
   ErrorView,
 } from '@/components/common';
-import { ProfileHeader } from '@/components/profile';
 import { apiClient } from '@/services/api/apiClient';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { USER_ENDPOINTS } from '@/config/api';
@@ -39,13 +36,22 @@ import { formatDisplayPhone } from '@/utils/phoneUtils';
 import { createStyles } from './ProfileScreen.styles';
 
 const getInitials = (name?: string | null): string => {
-  if (!name || !name.trim()) return 'NS';
+  if (!name || !name.trim()) return 'VV';
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return parts[0].substring(0, 2).toUpperCase();
 };
+
+const STATUS_PRESETS = [
+  { label: 'Available', color: '#10B981' },
+  { label: 'Busy', color: '#EF4444' },
+  { label: 'At Work', color: '#3B82F6' },
+  { label: 'In a Meeting', color: '#F59E0B' },
+  { label: 'Sleeping', color: '#8B5CF6' },
+  { label: 'Urgent calls only', color: '#EC4899' },
+];
 
 export interface ProfileScreenProps {
   isTab?: boolean;
@@ -57,9 +63,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const { user, isLoading, logout, updateUser } = useAuth();
   const { theme, themeMode, setThemeMode } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const iconColor = theme.isDark ? '#38BDF8' : '#0284C7';
-  const chevronColor = theme.isDark ? '#64748B' : '#94A3B8';
+  const isDark = theme.isDark;
+
+  const iconColor = '#1D68FD';
+  const chevronColor = isDark ? '#64748B' : '#0F172A';
+
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [showStatusModal, setShowStatusModal] = useState(false);
 
   // Edit Name Popup Modal State
   const [showEditNameModal, setShowEditNameModal] = useState(false);
@@ -78,7 +88,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
   const [unblockingIds, setUnblockingIds] = useState<Record<string, boolean>>({});
 
-  // Retrieve latest profile details (including profileImage) from the database on mount
+  // Retrieve latest profile details from the database on mount
   const hasFetchedRef = useRef(false);
   useEffect(() => {
     if (hasFetchedRef.current) return;
@@ -92,12 +102,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           number: string;
           name: string;
           profileImage?: string;
+          about?: string;
         }>(`${USER_ENDPOINTS.GET_USER_BY_NUMBER}/${encodeURIComponent(userPhone)}`);
 
-        if (remoteUser && (remoteUser.name !== user.name || remoteUser.profileImage !== user.profileImage)) {
+        if (
+          remoteUser &&
+          (remoteUser.name !== user.name ||
+            remoteUser.profileImage !== user.profileImage ||
+            remoteUser.about !== user.about)
+        ) {
           await updateUser({
             name: remoteUser.name || user.name,
             profileImage: remoteUser.profileImage,
+            about: remoteUser.about,
           });
         }
       } catch (err) {
@@ -179,6 +196,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       setIsSavingName(false);
     }
   }, [editName, user, updateUser]);
+
+  const handleSelectStatus = useCallback(
+    async (statusText: string) => {
+      setShowStatusModal(false);
+      try {
+        const userPhone = user?.mobileNumber || user?.id;
+        if (userPhone) {
+          await apiClient.put(
+            `${USER_ENDPOINTS.UPDATE_USER}/${encodeURIComponent(userPhone)}`,
+            { number: userPhone, about: statusText },
+            { requiresAuth: true }
+          );
+        }
+        await updateUser({ about: statusText });
+      } catch (err) {
+        console.warn('Failed to update status:', err);
+      }
+    },
+    [user, updateUser]
+  );
 
   const handleSaveProfileImage = useCallback(
     async (base64Data: string) => {
@@ -334,7 +371,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
     );
   }, [logout, router]);
 
-
   const handleOpenBlockedModal = useCallback(async () => {
     setShowBlockedModal(true);
     setIsLoadingBlocked(true);
@@ -376,10 +412,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
     );
   }, []);
 
-  const handlePrivacyPress = useCallback(() => {
-    handleOpenBlockedModal();
-  }, [handleOpenBlockedModal]);
-
   const handleSettingsPress = useCallback(() => {
     Alert.alert('Settings', 'Chat backup and data management are automatically synced.');
   }, []);
@@ -391,19 +423,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   if (!user) {
     return (
       <View style={styles.container}>
-        <StatusBar style="light" />
-        <View style={[styles.headerContainer, { paddingTop: insets.top }]}>
-          <View style={styles.navBar}>
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={handleBack}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.navTitle}>Profile</Text>
-            <View style={styles.navRightSpacer} />
-          </View>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={[styles.navBar, { paddingTop: insets.top }]}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={handleBack}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="arrow-back" size={20} color={isDark ? '#F8FAFC' : '#0F172A'} />
+          </TouchableOpacity>
+          <Text style={styles.navTitle}>Profile</Text>
+          <View style={styles.navRightSpacer} />
         </View>
         <ErrorView
           message="Unable to load profile data."
@@ -415,43 +445,108 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   }
 
   const initials = getInitials(user.name);
-  const formattedPhone = formatDisplayPhone(user.mobileNumber);
-
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.value = event.contentOffset.y;
-    },
-  });
+  const currentStatus = user.about || 'Available';
 
   return (
     <View style={styles.container}>
-      <StatusBar style="light" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      {/* Seamless Organic Watercolor Background */}
+      <AtmosphericBackground />
 
-      <Animated.ScrollView
-        onScroll={scrollHandler}
-        scrollEventThrottle={16}
-        contentContainerStyle={[styles.scrollContent, isTab && { paddingBottom: 110 }]}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: isTab ? insets.top + 10 : 10,
+            paddingBottom: isTab ? insets.bottom + 140 : 40,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Modern Gradient Hero with 96px Avatar & Parallax Stretch */}
-        <ProfileHeader
-          name={user.name}
-          phone={user.mobileNumber}
-          about={user.about || 'Available'}
-          profileImageUri={profileImageUri}
-          initials={initials}
-          isUploadingImage={isUploadingImage}
-          isTab={isTab}
-          onBack={handleBack}
-          onAvatarPress={() => setShowImageOptionsModal(true)}
-          onEditProfilePress={handleOpenEditName}
-          onEditAboutPress={handleOpenEditName}
-          onSettingsPress={handleSettingsPress}
-          scrollY={scrollY}
-        />
+        {/* Back navigation bar when pushed as a stack screen */}
+        {!isTab && (
+          <View style={[styles.navBar, { paddingTop: insets.top }]}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={handleBack}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="arrow-back" size={20} color={isDark ? '#F8FAFC' : '#0F172A'} />
+            </TouchableOpacity>
+            <Text style={styles.navTitle}>Profile</Text>
+            <View style={styles.navRightSpacer} />
+          </View>
+        )}
 
-        {/* Quick Action: New Group */}
+        {/* 1. Centered Avatar Hero Section */}
+        <View style={styles.avatarHeroSection}>
+          <View style={styles.avatarWrapper}>
+            <TouchableOpacity
+              style={styles.avatarCircle}
+              onPress={() => setShowImageOptionsModal(true)}
+              activeOpacity={0.88}
+              accessibilityRole="button"
+              accessibilityLabel="Change profile picture"
+            >
+              {profileImageUri ? (
+                <Image source={{ uri: profileImageUri }} style={styles.avatarImage} />
+              ) : (
+                <LinearGradient
+                  colors={['#1D68FD', '#2563EB']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatarCircle}
+                >
+                  <Text style={styles.avatarInitials}>{initials}</Text>
+                </LinearGradient>
+              )}
+
+              {isUploadingImage && (
+                <View style={styles.avatarLoadingOverlay}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Attached Camera Badge */}
+            <TouchableOpacity
+              style={styles.cameraBadge}
+              onPress={() => setShowImageOptionsModal(true)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Update photo"
+            >
+              <Ionicons name="camera" size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
+          {/* User Name */}
+          <View style={styles.userInfoSection}>
+            <Text style={styles.userName} numberOfLines={1}>
+              {user.name || 'Vasavi Varma'}
+            </Text>
+
+            {/* Status Pill (e.g. Available v) */}
+            <TouchableOpacity
+              style={styles.statusPillTouch}
+              onPress={() => setShowStatusModal(true)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Change Status"
+            >
+              <View style={styles.statusDot} />
+              <Text style={styles.statusText}>{currentStatus}</Text>
+              <Ionicons
+                name="chevron-down"
+                size={14}
+                color={isDark ? '#E2E8F0' : '#0F172A'}
+                style={styles.statusChevron}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* 2. Standalone Card: New Group */}
         <TouchableOpacity
           style={styles.newGroupCard}
           onPress={() => router.push('/(main)/groups/new' as any)}
@@ -460,7 +555,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           accessibilityLabel="New Group"
         >
           <View style={styles.newGroupIconContainer}>
-            <Ionicons name="people" size={22} color={theme.isDark ? '#38BDF8' : '#2563EB'} />
+            <Ionicons name="people" size={22} color={iconColor} />
           </View>
           <View style={styles.newGroupContent}>
             <Text style={styles.newGroupTitle}>New Group</Text>
@@ -469,9 +564,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           <Ionicons name="chevron-forward" size={20} color={chevronColor} />
         </TouchableOpacity>
 
-        {/* Unified Rounded Preferences Card */}
+        {/* 3. Unified Preferences Card (5 Rows) */}
         <View style={styles.card}>
-          {/* 0. My QR Code */}
+          {/* Row 1: My QR Code */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={() => router.push('/(main)/my-qr' as any)}
@@ -486,12 +581,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               <Text style={styles.menuTitle}>My QR Code</Text>
               <Text style={styles.menuSubtitle}>Share or scan to connect instantly</Text>
             </View>
-            <View style={styles.menuTrailing}>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
+            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
           </TouchableOpacity>
 
-          {/* 1. Appearance */}
+          {/* Row 2: Appearance */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={() => setShowThemeModal(true)}
@@ -500,7 +593,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             accessibilityLabel="Appearance"
           >
             <View style={styles.menuIconContainer}>
-              <Ionicons name="person-outline" size={20} color={iconColor} />
+              <Ionicons name="brush" size={20} color={iconColor} />
             </View>
             <View style={styles.menuContent}>
               <Text style={styles.menuTitle}>Appearance</Text>
@@ -518,8 +611,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             </View>
           </TouchableOpacity>
 
-
-          {/* 3. Blocked Contacts */}
+          {/* Row 3: Blocked Contacts */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={handleOpenBlockedModal}
@@ -534,34 +626,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               <Text style={styles.menuTitle}>Blocked Contacts</Text>
               <Text style={styles.menuSubtitle}>View and unblock contacts</Text>
             </View>
-            <View style={styles.menuTrailing}>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
+            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
           </TouchableOpacity>
 
-          {/* 4. Edit Profile / Name (Moved below Privacy) */}
+          {/* Row 4: Edit Name */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={handleOpenEditName}
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Edit Profile Name"
+            accessibilityLabel="Edit Name"
           >
             <View style={styles.menuIconContainer}>
-              <Ionicons name="pencil-outline" size={20} color={iconColor} />
+              <Ionicons name="pencil" size={19} color={iconColor} />
             </View>
             <View style={styles.menuContent}>
               <Text style={styles.menuTitle}>Edit Name</Text>
               <Text style={styles.menuSubtitle}>
-                {user.name || 'Set your display name'}
+                {user.name || 'Vasavi Varma'}
               </Text>
             </View>
-            <View style={styles.menuTrailing}>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
+            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
           </TouchableOpacity>
 
-          {/* 5. Settings */}
+          {/* Row 5: Settings */}
           <TouchableOpacity
             style={[styles.menuItem, styles.menuItemLast]}
             onPress={handleSettingsPress}
@@ -576,39 +664,98 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               <Text style={styles.menuTitle}>Settings</Text>
               <Text style={styles.menuSubtitle}>Chat preferences & data</Text>
             </View>
-            <View style={styles.menuTrailing}>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
+            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
           </TouchableOpacity>
         </View>
 
-        {/* Log Out Card */}
+        {/* 4. Standalone Card: Log Out */}
         <TouchableOpacity
           style={styles.logoutCard}
           onPress={handleLogout}
           activeOpacity={0.75}
           accessibilityRole="button"
-          accessibilityLabel="Log out of account"
+          accessibilityLabel="Log Out"
         >
           <View style={styles.logoutIconContainer}>
-            <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+            <Ionicons name="exit-outline" size={22} color="#DC2626" />
           </View>
           <Text style={styles.logoutText}>Log Out</Text>
-          <Ionicons name="chevron-forward" size={20} color="#EF4444" />
+          <Ionicons name="chevron-forward" size={20} color="#DC2626" />
         </TouchableOpacity>
 
-        {/* Footer */}
+        {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="shield-checkmark-outline" size={14} color="#64748B" />
+          <Ionicons name="shield-checkmark-outline" size={15} color="#64748B" />
           <Text style={styles.footerText}>ChatApp v1.0.0 • Secure & Encrypted</Text>
         </View>
+      </ScrollView>
 
-        {/* Soft bottom background accent circles */}
-        <View style={styles.bottomDecorLeft} pointerEvents="none" />
-        <View style={styles.bottomDecorRight} pointerEvents="none" />
-      </Animated.ScrollView>
+      {/* Status Picker Modal */}
+      <Modal
+        visible={showStatusModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowStatusModal(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setShowStatusModal(false)}
+        >
+          <Pressable
+            style={styles.modalContainer}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select Status</Text>
+              <Text style={styles.modalSubtitle}>
+                Choose how your availability appears to contacts
+              </Text>
+            </View>
 
-      {/* In-App Theme Selector Modal */}
+            <View style={styles.themeOptionList}>
+              {STATUS_PRESETS.map((preset) => (
+                <TouchableOpacity
+                  key={preset.label}
+                  style={[
+                    styles.themeOption,
+                    currentStatus === preset.label && styles.themeOptionSelected,
+                  ]}
+                  onPress={() => handleSelectStatus(preset.label)}
+                  activeOpacity={0.7}
+                >
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      backgroundColor: preset.color,
+                      marginRight: 14,
+                    }}
+                  />
+                  <Text style={styles.themeOptionLabel}>{preset.label}</Text>
+                  {currentStatus === preset.label && (
+                    <Ionicons
+                      name="checkmark"
+                      size={18}
+                      color="#1D68FD"
+                      style={{ marginLeft: 'auto' }}
+                    />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <AppButton
+              title="Close"
+              variant="secondary"
+              size="medium"
+              onPress={() => setShowStatusModal(false)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Theme Selector Modal */}
       <Modal
         visible={showThemeModal}
         transparent
@@ -631,7 +778,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             </View>
 
             <View style={styles.themeOptionList}>
-              {/* Light Option */}
               <TouchableOpacity
                 style={[
                   styles.themeOption,
@@ -639,9 +785,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 ]}
                 onPress={() => handleSelectTheme('light')}
                 activeOpacity={0.7}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: themeMode === 'light' }}
-                accessibilityLabel="Light theme: Clean and bright"
               >
                 <Ionicons name="sunny-outline" size={24} color="#F59E0B" style={{ marginRight: 12 }} />
                 <View style={styles.themeOptionContent}>
@@ -660,7 +803,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 </View>
               </TouchableOpacity>
 
-              {/* Dark Option */}
               <TouchableOpacity
                 style={[
                   styles.themeOption,
@@ -668,9 +810,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 ]}
                 onPress={() => handleSelectTheme('dark')}
                 activeOpacity={0.7}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: themeMode === 'dark' }}
-                accessibilityLabel="Dark theme: Easier on the eyes"
               >
                 <Ionicons name="moon-outline" size={24} color="#6366F1" style={{ marginRight: 12 }} />
                 <View style={styles.themeOptionContent}>
@@ -702,7 +841,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         </Pressable>
       </Modal>
 
-      {/* Edit Name Popup Modal */}
+      {/* Edit Name Modal */}
       <Modal
         visible={showEditNameModal}
         transparent
@@ -725,18 +864,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               style={styles.editModalContainer}
               onPress={(e) => e.stopPropagation()}
             >
-              {/* Header Icon Badge */}
               <View style={styles.editModalIconBadge}>
                 <Ionicons name="pencil" size={24} color={iconColor} />
               </View>
 
-              {/* Title & Subtitle */}
               <Text style={styles.editModalTitle}>Edit Your Name</Text>
               <Text style={styles.editModalSubtitle}>
                 Enter your name to update how you appear across chats and contacts.
               </Text>
 
-              {/* Input Field with Focus Styling & Clear Button */}
               <View
                 style={[
                   styles.editModalInputWrapper,
@@ -747,8 +883,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 <Ionicons
                   name="person-outline"
                   size={18}
-                  color={isInputFocused ? iconColor : (theme.isDark ? '#64748B' : '#94A3B8')}
-                  style={{ marginRight: 8 }}
+                  color={isInputFocused ? iconColor : (isDark ? '#64748B' : '#94A3B8')}
                 />
                 <TextInput
                   style={styles.editModalInput}
@@ -757,63 +892,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                     setEditName(text);
                     if (nameError) setNameError(null);
                   }}
-                  placeholder="Enter your name"
-                  placeholderTextColor="#94A3B8"
-                  maxLength={50}
+                  placeholder="Enter full name"
+                  placeholderTextColor={isDark ? '#64748B' : '#94A3B8'}
                   autoFocus
-                  autoCapitalize="words"
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveName}
+                  maxLength={50}
                   onFocus={() => setIsInputFocused(true)}
                   onBlur={() => setIsInputFocused(false)}
-                  editable={!isSavingName}
+                  onSubmitEditing={handleSaveName}
+                  returnKeyType="done"
                 />
-                {editName.length > 0 && !isSavingName && (
-                  <TouchableOpacity
-                    onPress={() => setEditName('')}
-                    style={styles.editModalClearBtn}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear name text"
-                  >
-                    <Ionicons name="close-circle" size={18} color="#94A3B8" />
-                  </TouchableOpacity>
-                )}
               </View>
 
-              {/* Inline Validation & Character Counter */}
-              <View style={styles.editModalMetaRow}>
-                {nameError ? (
-                  <Text style={styles.editModalErrorText}>{nameError}</Text>
-                ) : (
-                  <View />
-                )}
-                <Text style={styles.editModalCharCount}>{editName.length}/50</Text>
-              </View>
+              {nameError && (
+                <Text style={styles.editModalErrorText}>{nameError}</Text>
+              )}
 
-              {/* Action Buttons (Cancel / Save) */}
-              <View style={styles.editModalActions}>
+              <View style={styles.editModalButtonsRow}>
                 <TouchableOpacity
                   style={styles.editModalCancelBtn}
                   onPress={() => setShowEditNameModal(false)}
                   disabled={isSavingName}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel editing name"
                 >
                   <Text style={styles.editModalCancelText}>Cancel</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[
-                    styles.editModalSaveBtn,
-                    (isSavingName || !editName.trim()) && styles.editModalSaveBtnDisabled,
-                  ]}
+                  style={styles.editModalSaveBtn}
                   onPress={handleSaveName}
-                  disabled={isSavingName || !editName.trim()}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Save name"
+                  disabled={isSavingName}
                 >
                   {isSavingName ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
@@ -827,41 +933,92 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Profile Photo Options Bottom Sheet */}
-      <BottomSheet
+      {/* Image Options Modal */}
+      <Modal
         visible={showImageOptionsModal}
-        onClose={() => setShowImageOptionsModal(false)}
-        title="Profile Photo"
-        subtitle="Choose an option to update your profile photo"
-        options={[
-          {
-            label: 'Take Photo',
-            icon: 'camera-outline',
-            onPress: handleTakePhoto,
-          },
-          {
-            label: 'Choose from Gallery',
-            icon: 'images-outline',
-            onPress: handlePickFromGallery,
-          },
-          ...(profileImageUri
-            ? [
-                {
-                  label: 'Remove Photo',
-                  icon: 'trash-outline' as const,
-                  onPress: handleRemovePhoto,
-                  destructive: true,
-                },
-              ]
-            : []),
-        ]}
-      />
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowImageOptionsModal(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setShowImageOptionsModal(false)}
+        >
+          <Pressable
+            style={styles.modalContainer}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Profile Photo</Text>
+              <Text style={styles.modalSubtitle}>Update your profile picture</Text>
+            </View>
 
-      {/* Blocked Contacts Modal */}
+            <TouchableOpacity
+              style={styles.photoOptionItem}
+              onPress={handleTakePhoto}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name="camera-outline"
+                size={22}
+                color={iconColor}
+                style={styles.photoOptionIcon}
+              />
+              <Text style={styles.photoOptionText}>Take Photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.photoOptionItem}
+              onPress={handlePickFromGallery}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name="images-outline"
+                size={22}
+                color={iconColor}
+                style={styles.photoOptionIcon}
+              />
+              <Text style={styles.photoOptionText}>Choose from Gallery</Text>
+            </TouchableOpacity>
+
+            {profileImageUri && (
+              <TouchableOpacity
+                style={styles.photoOptionItem}
+                onPress={handleRemovePhoto}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={22}
+                  color="#EF4444"
+                  style={styles.photoOptionIcon}
+                />
+                <Text
+                  style={[
+                    styles.photoOptionText,
+                    styles.photoOptionDestructiveText,
+                  ]}
+                >
+                  Remove Current Photo
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <AppButton
+              title="Cancel"
+              variant="secondary"
+              size="medium"
+              onPress={() => setShowImageOptionsModal(false)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Blocked Users Modal */}
       <Modal
         visible={showBlockedModal}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setShowBlockedModal(false)}
       >
         <Pressable
@@ -869,109 +1026,106 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           onPress={() => setShowBlockedModal(false)}
         >
           <Pressable
-            style={[styles.blockedModalCard, { backgroundColor: theme.colors.surface }]}
+            style={[styles.modalContainer, { maxHeight: '75%' }]}
             onPress={(e) => e.stopPropagation()}
           >
-            {/* Header */}
-            <View style={styles.blockedModalHeader}>
-              <View style={styles.blockedModalTitleRow}>
-                <Ionicons name="ban" size={22} color="#EF4444" />
-                <Text style={[styles.blockedModalTitle, { color: theme.colors.textPrimary }]}>
-                  Blocked Contacts
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setShowBlockedModal(false)}
-                style={styles.blockedModalCloseBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <Ionicons name="close" size={22} color={theme.colors.textSecondary} />
-              </TouchableOpacity>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Blocked Contacts</Text>
+              <Text style={styles.modalSubtitle}>
+                Unblock contacts to resume messaging
+              </Text>
             </View>
 
-            {/* Content */}
             {isLoadingBlocked ? (
-              <View style={styles.blockedModalLoading}>
-                <ActivityIndicator size="large" color={theme.colors.primary} />
-                <Text style={[styles.blockedModalEmptySubtitle, { color: theme.colors.textSecondary }]}>
-                  Loading blocked contacts...
-                </Text>
+              <View style={{ paddingVertical: 30, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color="#1D68FD" />
               </View>
             ) : blockedUsers.length === 0 ? (
-              <View style={styles.blockedModalEmpty}>
-                <Ionicons name="shield-checkmark-outline" size={48} color="#10B981" />
-                <Text style={[styles.blockedModalEmptyTitle, { color: theme.colors.textPrimary }]}>
-                  No Blocked Contacts
-                </Text>
-                <Text style={[styles.blockedModalEmptySubtitle, { color: theme.colors.textSecondary }]}>
-                  Contacts you block will be listed here. You can unblock them anytime.
+              <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={36}
+                  color={isDark ? '#64748B' : '#94A3B8'}
+                  style={{ marginBottom: 8 }}
+                />
+                <Text
+                  style={{
+                    fontSize: 14,
+                    color: isDark ? '#94A3B8' : '#64748B',
+                    textAlign: 'center',
+                  }}
+                >
+                  No blocked contacts
                 </Text>
               </View>
             ) : (
-              <ScrollView style={styles.blockedList} showsVerticalScrollIndicator={false}>
-                {blockedUsers.map((bUser) => {
-                  const isUnblocking = !!unblockingIds[bUser.number];
-                  const avatarUri = bUser.profileImage
-                    ? bUser.profileImage.startsWith('data:')
-                      ? bUser.profileImage
-                      : `data:image/jpeg;base64,${bUser.profileImage}`
-                    : null;
-                  return (
-                    <View
-                      key={bUser.number}
-                      style={[
-                        styles.blockedUserRow,
-                        { borderBottomColor: theme.isDark ? '#334155' : '#F1F5F9' },
-                      ]}
-                    >
-                      <View style={styles.blockedUserLeft}>
-                        {avatarUri ? (
-                          <Image source={{ uri: avatarUri }} style={styles.blockedUserAvatar} />
-                        ) : (
-                          <View style={styles.blockedUserAvatarPlaceholder}>
-                            <Text style={styles.blockedUserAvatarInitials}>
-                              {getInitials(bUser.name)}
-                            </Text>
-                          </View>
-                        )}
-                        <View style={styles.blockedUserInfo}>
-                          <Text
-                            style={[styles.blockedUserName, { color: theme.colors.textPrimary }]}
-                            numberOfLines={1}
-                          >
-                            {bUser.name && !/^\+?\d{7,15}$/.test(bUser.name.trim()) ? bUser.name : 'Blocked Contact'}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.blockedUserNumber,
-                              { color: theme.colors.textSecondary },
-                            ]}
-                          >
-                            Blocked
-                          </Text>
-                        </View>
-                      </View>
-
-                      <TouchableOpacity
-                        style={styles.unblockActionBtn}
-                        onPress={() => handleUnblockFromProfile(bUser)}
-                        disabled={isUnblocking}
-                        activeOpacity={0.7}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Unblock ${bUser.name || 'contact'}`}
+              <ScrollView style={{ maxHeight: 280, marginBottom: 16 }}>
+                {blockedUsers.map((bu) => (
+                  <View
+                    key={bu.number}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingVertical: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: isDark ? '#1E2D4A' : '#F1F5F9',
+                    }}
+                  >
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '700',
+                          color: isDark ? '#F8FAFC' : '#0F172A',
+                        }}
                       >
-                        {isUnblocking ? (
-                          <ActivityIndicator size="small" color="#10B981" />
-                        ) : (
-                          <Text style={styles.unblockActionBtnText}>Unblock</Text>
-                        )}
-                      </TouchableOpacity>
+                        {bu.name || 'Unknown Contact'}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          color: isDark ? '#94A3B8' : '#64748B',
+                        }}
+                      >
+                        {formatDisplayPhone(bu.number)}
+                      </Text>
                     </View>
-                  );
-                })}
+                    <TouchableOpacity
+                      onPress={() => handleUnblockFromProfile(bu)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 10,
+                        backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+                      }}
+                      disabled={unblockingIds[bu.number]}
+                    >
+                      {unblockingIds[bu.number] ? (
+                        <ActivityIndicator size="small" color="#1D68FD" />
+                      ) : (
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: '#1D68FD',
+                          }}
+                        >
+                          Unblock
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                ))}
               </ScrollView>
             )}
+
+            <AppButton
+              title="Close"
+              variant="secondary"
+              size="medium"
+              onPress={() => setShowBlockedModal(false)}
+            />
           </Pressable>
         </Pressable>
       </Modal>

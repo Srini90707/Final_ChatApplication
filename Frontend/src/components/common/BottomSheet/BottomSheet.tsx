@@ -133,15 +133,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   (isDestructive ? '#EF4444' : theme.colors.textPrimary);
                 const iconColor =
                   option.color ||
-                  (isDestructive ? '#EF4444' : theme.colors.primary);
+                  (isDestructive ? '#EF4444' : theme.isDark ? '#94A3B8' : '#475569');
 
                 const iconBgColor = isDestructive
-                  ? 'rgba(239, 68, 68, 0.12)'
+                  ? theme.isDark
+                    ? 'rgba(239, 68, 68, 0.15)'
+                    : 'rgba(239, 68, 68, 0.08)'
                   : option.color
                   ? `${option.color}15`
                   : theme.isDark
-                  ? 'rgba(59, 130, 246, 0.12)'
-                  : '#EFF6FF';
+                  ? 'rgba(255, 255, 255, 0.06)'
+                  : '#F1F5F9';
 
                 return (
                   <TouchableOpacity
@@ -221,32 +223,32 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   sheetContainer: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    paddingHorizontal: 20,
-    paddingTop: 10,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.15,
     shadowRadius: 16,
     elevation: 20,
   },
   handleContainer: {
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   handle: {
-    width: 42,
-    height: 4.5,
-    borderRadius: 3,
+    width: 36,
+    height: 4,
+    borderRadius: 2,
   },
   header: {
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: 16,
   },
   title: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -256,42 +258,43 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   optionsList: {
-    marginTop: 10,
+    marginTop: 8,
     borderRadius: 16,
     overflow: 'hidden',
   },
   optionItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
   },
   optionBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   optionIconContainer: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
   },
   optionLabel: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15.5,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   cancelButton: {
-    marginTop: 14,
-    paddingVertical: 13,
-    borderRadius: 16,
+    marginTop: 10,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   cancelText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

@@ -10,13 +10,15 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
+import { AtmosphericBackground } from '@/components/common';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { ConnectionDto, DiscoverUserDto } from '@/types/connection';
-import { formatDisplayPhone } from '@/utils/phoneUtils';
 import { createStyles } from './PeopleScreen.styles';
 
 const getInitials = (name?: string | null): string => {
@@ -34,6 +36,7 @@ interface PeopleScreenProps {
 
 export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
 
@@ -133,10 +136,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
           prev.map((u) =>
             u.number === targetUser.number
               ? {
-                  ...u,
-                  connectionStatus: 'PENDING_SENT',
-                  connectionId: connection.id,
-                }
+                ...u,
+                connectionStatus: 'PENDING_SENT',
+                connectionId: connection.id,
+              }
               : u
           )
         );
@@ -239,7 +242,6 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
       );
       loadData();
     } catch {
-      // Revert if error
       loadData();
     } finally {
       setActionInProgress((prev) => ({ ...prev, [key]: false }));
@@ -314,31 +316,43 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             <ActivityIndicator size="small" color={theme.colors.primary} />
           ) : item.connectionStatus === 'NONE' ? (
             <TouchableOpacity
-              style={styles.connectBtn}
               onPress={() => handleConnect(item)}
               activeOpacity={0.8}
             >
-              <Ionicons name="person-add" size={13} color="#FFFFFF" />
-              <Text style={styles.connectBtnText}>Connect</Text>
+              <LinearGradient
+                colors={['#1D75FD', '#7A22FD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.connectBtnGradient}
+              >
+                <Ionicons name="person-add" size={13} color="#FFFFFF" />
+                <Text style={styles.connectBtnText}>Connect</Text>
+              </LinearGradient>
             </TouchableOpacity>
           ) : item.connectionStatus === 'PENDING_SENT' ? (
             <TouchableOpacity
-              style={styles.requestedBtn}
+              style={styles.pendingBtn}
               onPress={() => handleReject(item.connectionId, item.number)}
               activeOpacity={0.7}
             >
-              <Ionicons name="time-outline" size={13} color={theme.colors.textSecondary} />
-              <Text style={styles.requestedBtnText}>Requested</Text>
+              <Ionicons name="time" size={13} color="#F97316" />
+              <Text style={styles.pendingBtnText}>Pending</Text>
             </TouchableOpacity>
           ) : item.connectionStatus === 'PENDING_RECEIVED' ? (
             <>
               <TouchableOpacity
-                style={styles.acceptBtn}
                 onPress={() => handleAccept(item.connectionId, item.number)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="checkmark" size={13} color="#FFFFFF" />
-                <Text style={styles.acceptBtnText}>Accept</Text>
+                <LinearGradient
+                  colors={['#10B981', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.acceptBtnGradient}
+                >
+                  <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                  <Text style={styles.acceptBtnText}>Accept</Text>
+                </LinearGradient>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.rejectBtn}
@@ -398,9 +412,11 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             <Text style={styles.userName} numberOfLines={1}>
               {item.senderName}
             </Text>
-            <View style={styles.badgeRow}>
-              <View style={[styles.statusDot, { backgroundColor: '#F59E0B' }]} />
-              <Text style={[styles.statusLabel, { color: '#F59E0B' }]}>Wants to connect</Text>
+            <View style={[styles.badgeRow, styles.requestedBadge]}>
+              <View style={[styles.statusDot, { backgroundColor: '#6366F1' }]} />
+              <Text style={[styles.statusLabel, { color: theme.isDark ? '#A5B4FC' : '#4F46E5' }]}>
+                Requested connection
+              </Text>
             </View>
           </View>
         </View>
@@ -411,12 +427,18 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
           ) : (
             <>
               <TouchableOpacity
-                style={styles.acceptBtn}
                 onPress={() => handleAccept(item.id, item.senderId)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="checkmark" size={13} color="#FFFFFF" />
-                <Text style={styles.acceptBtnText}>Accept</Text>
+                <LinearGradient
+                  colors={['#10B981', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.acceptBtnGradient}
+                >
+                  <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                  <Text style={styles.acceptBtnText}>Accept</Text>
+                </LinearGradient>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.rejectBtn}
@@ -459,9 +481,9 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             <Text style={styles.userName} numberOfLines={1}>
               {item.receiverName}
             </Text>
-            <View style={styles.badgeRow}>
-              <View style={[styles.statusDot, { backgroundColor: theme.colors.textMuted }]} />
-              <Text style={[styles.statusLabel, { color: theme.colors.textSecondary }]}>
+            <View style={[styles.badgeRow, styles.pendingBadge]}>
+              <View style={[styles.statusDot, { backgroundColor: '#F97316' }]} />
+              <Text style={[styles.statusLabel, { color: theme.isDark ? '#FB923C' : '#EA580C' }]}>
                 Pending reply
               </Text>
             </View>
@@ -488,19 +510,48 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* Header */}
+      {/* Ambient Watercolor Background matching Chats & Profile */}
+      <AtmosphericBackground />
+
+      {/* Modern Transparent Header */}
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>Discover People</Text>
-            <Text style={styles.headerSubtitle}>Connect and start chatting securely</Text>
+            <View style={styles.headerTitleRow}>
+              <Text style={styles.headerTitle}>People</Text>
+            </View>
+            {/* Organic Curved Gradient Accent Underline */}
+            <Svg width={60} height={8} viewBox="0 0 60 8" style={styles.headerTitleUnderline}>
+              <Defs>
+                <SvgLinearGradient id="peopleAccentStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <Stop offset="0%" stopColor="#06B6D4" />
+                  <Stop offset="50%" stopColor="#3B82F6" />
+                  <Stop offset="100%" stopColor="#8B5CF6" />
+                </SvgLinearGradient>
+              </Defs>
+              <Path
+                d="M 2,4 C 14,1 26,7 40,4 C 48,2 53,3 58,4"
+                stroke="url(#peopleAccentStrokeGrad)"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </Svg>
           </View>
 
           <View style={styles.headerActions}>
             {pendingCount > 0 && (
-              <View style={styles.requestsBadgePill}>
-                <Ionicons name="notifications" size={13} color={theme.colors.primary} />
-                <Text style={styles.requestsBadgeText}>{pendingCount}</Text>
+              <View
+                style={[
+                  styles.requestsBadgePill,
+                  {
+                    backgroundColor: theme.isDark ? 'rgba(249, 115, 22, 0.2)' : '#FFF7ED',
+                    borderColor: theme.isDark ? 'rgba(249, 115, 22, 0.4)' : '#FED7AA',
+                  },
+                ]}
+              >
+                <Ionicons name="notifications" size={13} color="#F97316" />
+                <Text style={[styles.requestsBadgeText, { color: '#EA580C' }]}>{pendingCount}</Text>
               </View>
             )}
 
@@ -509,85 +560,15 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
               onPress={() => router.push('/(main)/scan-qr' as any)}
               accessibilityRole="button"
               accessibilityLabel="Scan QR Code"
-              activeOpacity={0.7}
+              activeOpacity={0.75}
             >
               <Ionicons
                 name="scan-outline"
                 size={20}
-                color={theme.colors.primary}
+                color={theme.isDark ? '#F8FAFC' : '#1E293B'}
               />
             </TouchableOpacity>
           </View>
-        </View>
-
-        {/* Tab Pills (Explore | Requests | Sent) */}
-        <View style={styles.tabsContainer}>
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'all' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('all')}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive]}>
-              Explore
-            </Text>
-            <View
-              style={[
-                styles.tabCountBadge,
-                activeTab !== 'all' && { backgroundColor: theme.colors.surface },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabCountText,
-                  activeTab !== 'all' && { color: theme.colors.textSecondary },
-                ]}
-              >
-                {filteredDiscoverUsers.length}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'incoming' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('incoming')}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.tabText, activeTab === 'incoming' && styles.tabTextActive]}>
-              Requests
-            </Text>
-            {incomingRequests.length > 0 && (
-              <View style={[styles.tabCountBadge, { backgroundColor: '#EF4444' }]}>
-                <Text style={styles.tabCountText}>{incomingRequests.length}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'outgoing' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('outgoing')}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.tabText, activeTab === 'outgoing' && styles.tabTextActive]}>
-              Sent
-            </Text>
-            {outgoingRequests.length > 0 && (
-              <View
-                style={[
-                  styles.tabCountBadge,
-                  activeTab !== 'outgoing' && { backgroundColor: theme.colors.surface },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tabCountText,
-                    activeTab !== 'outgoing' && { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {outgoingRequests.length}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
         </View>
 
         {/* Search Bar */}
@@ -603,8 +584,8 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
               activeTab === 'all'
                 ? 'Search by name or number...'
                 : activeTab === 'incoming'
-                ? 'Search incoming requests...'
-                : 'Search sent requests...'
+                  ? 'Search incoming requests...'
+                  : 'Search sent requests...'
             }
             placeholderTextColor={theme.colors.placeholder}
             value={searchQuery}
@@ -617,6 +598,128 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
               <Ionicons name="close-circle" size={18} color={theme.colors.textSecondary} />
             </TouchableOpacity>
           )}
+        </View>
+
+        {/* Tab Pills (Explore | Requests | Sent) */}
+        <View style={styles.tabsContainer}>
+          <TouchableOpacity
+            style={styles.tabButton}
+            onPress={() => setActiveTab('all')}
+            activeOpacity={0.8}
+          >
+            {activeTab === 'all' ? (
+              <LinearGradient
+                colors={['#1D75FD', '#7A22FD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.tabButtonInnerActive}
+              >
+                <Text style={styles.tabTextActive}>Explore</Text>
+                <View style={[styles.tabCountBadge, styles.tabCountBadgeActive]}>
+                  <Text style={styles.tabCountTextActive}>
+                    {filteredDiscoverUsers.length}
+                  </Text>
+                </View>
+              </LinearGradient>
+            ) : (
+              <View style={styles.tabButtonInner}>
+                <Text style={styles.tabText}>Explore</Text>
+                <View style={styles.tabCountBadge}>
+                  <Text style={styles.tabCountText}>
+                    {filteredDiscoverUsers.length}
+                  </Text>
+                </View>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.tabButton}
+            onPress={() => setActiveTab('incoming')}
+            activeOpacity={0.8}
+          >
+            {activeTab === 'incoming' ? (
+              <LinearGradient
+                colors={['#6366F1', '#8B5CF6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.tabButtonInnerActivePurple}
+              >
+                <Text style={styles.tabTextActive}>Requests</Text>
+                {incomingRequests.length > 0 && (
+                  <View style={[styles.tabCountBadge, styles.tabCountBadgeActive]}>
+                    <Text style={styles.tabCountTextActive}>
+                      {incomingRequests.length}
+                    </Text>
+                  </View>
+                )}
+              </LinearGradient>
+            ) : (
+              <View style={styles.tabButtonInner}>
+                <Text style={styles.tabText}>Requests</Text>
+                {incomingRequests.length > 0 && (
+                  <View
+                    style={[
+                      styles.tabCountBadge,
+                      {
+                        backgroundColor: theme.isDark
+                          ? 'rgba(99, 102, 241, 0.2)'
+                          : '#EEF2FF',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.tabCountText, { color: '#6366F1' }]}>
+                      {incomingRequests.length}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.tabButton}
+            onPress={() => setActiveTab('outgoing')}
+            activeOpacity={0.8}
+          >
+            {activeTab === 'outgoing' ? (
+              <LinearGradient
+                colors={['#F97316', '#EA580C']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.tabButtonInnerActiveOrange}
+              >
+                <Text style={styles.tabTextActive}>Pending</Text>
+                {outgoingRequests.length > 0 && (
+                  <View style={[styles.tabCountBadge, styles.tabCountBadgeActive]}>
+                    <Text style={styles.tabCountTextActive}>
+                      {outgoingRequests.length}
+                    </Text>
+                  </View>
+                )}
+              </LinearGradient>
+            ) : (
+              <View style={styles.tabButtonInner}>
+                <Text style={styles.tabText}>Pending</Text>
+                {outgoingRequests.length > 0 && (
+                  <View
+                    style={[
+                      styles.tabCountBadge,
+                      {
+                        backgroundColor: theme.isDark
+                          ? 'rgba(249, 115, 22, 0.2)'
+                          : '#FFF7ED',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.tabCountText, { color: '#EA580C' }]}>
+                      {outgoingRequests.length}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -631,7 +734,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             data={filteredDiscoverUsers}
             keyExtractor={(item) => item.number}
             renderItem={renderDiscoverItem}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 140 }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -645,7 +748,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <View style={styles.emptyIconCircle}>
-                  <Ionicons name="people-outline" size={38} color={theme.colors.primary} />
+                  <Ionicons name="people-outline" size={38} color="#1D68FD" />
                 </View>
                 <Text style={styles.emptyTitle}>
                   {searchQuery ? 'No matching people found' : 'No new people to discover'}
@@ -663,7 +766,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             data={filteredIncoming}
             keyExtractor={(item) => item.id}
             renderItem={renderIncomingItem}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 140 }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -676,16 +779,25 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             }
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
-                <View style={styles.emptyIconCircle}>
-                  <Ionicons name="mail-unread-outline" size={38} color={theme.colors.primary} />
+                <View
+                  style={[
+                    styles.emptyIconCircle,
+                    {
+                      backgroundColor: theme.isDark
+                        ? 'rgba(99, 102, 241, 0.15)'
+                        : '#EEF2FF',
+                    },
+                  ]}
+                >
+                  <Ionicons name="mail-unread-outline" size={38} color="#6366F1" />
                 </View>
                 <Text style={styles.emptyTitle}>
-                  {searchQuery ? 'No matching requests' : 'No pending requests'}
+                  {searchQuery ? 'No matching requests' : 'No connection requests'}
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {searchQuery
                     ? `No requests matching "${searchQuery}"`
-                    : 'When someone invites you to chat, their request appears here.'}
+                    : 'When someone invites you to connect, their request appears here.'}
                 </Text>
               </View>
             }
@@ -695,7 +807,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             data={filteredOutgoing}
             keyExtractor={(item) => item.id}
             renderItem={renderOutgoingItem}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 140 }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -708,16 +820,25 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             }
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
-                <View style={styles.emptyIconCircle}>
-                  <Ionicons name="paper-plane-outline" size={38} color={theme.colors.primary} />
+                <View
+                  style={[
+                    styles.emptyIconCircle,
+                    {
+                      backgroundColor: theme.isDark
+                        ? 'rgba(249, 115, 22, 0.15)'
+                        : '#FFF7ED',
+                    },
+                  ]}
+                >
+                  <Ionicons name="time-outline" size={38} color="#F97316" />
                 </View>
                 <Text style={styles.emptyTitle}>
-                  {searchQuery ? 'No matching sent requests' : 'No sent requests'}
+                  {searchQuery ? 'No matching pending requests' : 'No pending requests'}
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {searchQuery
-                    ? `No sent requests matching "${searchQuery}"`
-                    : 'Requests you send will appear here until accepted.'}
+                    ? `No pending requests matching "${searchQuery}"`
+                    : 'Requests you send will stay pending here until they are accepted.'}
                 </Text>
               </View>
             }

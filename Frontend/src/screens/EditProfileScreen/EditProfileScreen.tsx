@@ -7,12 +7,14 @@ import {
   Platform,
   Alert,
   TouchableOpacity,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '@/context/AuthContext';
-import { Avatar, AppInput, AppButton } from '@/components/common';
+import { AtmosphericBackground, Avatar, AppInput, AppButton } from '@/components/common';
 import { ProfileHeader } from '@/components/profile';
 import { useTheme, useThemedStyles } from '@/theme';
 import { formatDisplayPhone } from '@/utils/phoneUtils';
@@ -105,19 +107,12 @@ export const EditProfileScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       <ProfileHeader
         title="Edit Profile"
         onBack={handleBack}
-        rightAction={
-          <AppButton
-            title="Save"
-            variant="text"
-            size="small"
-            onPress={handleSave}
-            loading={isSaving}
-            disabled={isSaving || !isDirty}
-          />
-        }
       />
 
       <KeyboardAvoidingView
@@ -149,8 +144,8 @@ export const EditProfileScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          {/* Form Fields */}
-          <View style={styles.formSection}>
+          {/* Elevated Form Card */}
+          <View style={styles.formCard}>
             <AppInput
               label="Full Name"
               value={name}
@@ -194,16 +189,26 @@ export const EditProfileScreen: React.FC = () => {
             />
           </View>
 
-          {/* Save Button */}
-          <View style={styles.buttonContainer}>
-            <AppButton
-              title="Save Changes"
-              onPress={handleSave}
-              loading={isSaving}
-              disabled={isSaving || !isDirty}
-              accessibilityLabel="Save profile changes"
-            />
-          </View>
+          {/* Gradient Save Button */}
+          <TouchableOpacity
+            style={[styles.buttonContainer, (isSaving || !isDirty) && styles.saveButtonDisabled]}
+            onPress={handleSave}
+            disabled={isSaving || !isDirty}
+            activeOpacity={0.85}
+          >
+            <LinearGradient
+              colors={['#1D75FD', '#7A22FD']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.saveButtonGradient}
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveButtonText}>Save Changes</Text>
+              )}
+            </LinearGradient>
+          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

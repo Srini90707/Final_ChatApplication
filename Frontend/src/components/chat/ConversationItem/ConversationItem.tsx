@@ -18,9 +18,14 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export interface ConversationItemProps {
   user: User;
   onPress: (user: User) => void;
+  filterMode?: 'all' | 'unread' | 'online';
 }
 
-export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPress }) => {
+export const ConversationItem: React.FC<ConversationItemProps> = ({
+  user,
+  onPress,
+  filterMode = 'all',
+}) => {
   const { theme } = useTheme();
   const scale = useSharedValue(1);
 
@@ -133,7 +138,6 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({ user, onPres
 
         <View style={styles.bottomRow}>
           <View style={styles.messageRow}>
-            {/* Delivery/read checkmark */}
             {user.lastMessage && !user.isTyping && (
               <Ionicons
                 name="checkmark-done"

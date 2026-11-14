@@ -51,10 +51,10 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
 
   const animatedContainerStyle = useAnimatedStyle(() => {
     return {
-      borderColor: focusAnim.value === 1 ? '#2575E6' : theme.isDark ? '#1E2D4A' : '#E2E8F0',
-      backgroundColor: theme.isDark ? '#16233B' : '#F1F5F9',
-      shadowColor: '#2575E6',
-      shadowOpacity: focusAnim.value * 0.18,
+      borderColor: focusAnim.value === 1 ? '#1D75FD' : theme.isDark ? '#1E2D4A' : '#E8EEF5',
+      backgroundColor: theme.isDark ? '#16233B' : '#F6F8FB',
+      shadowColor: '#1D75FD',
+      shadowOpacity: focusAnim.value * 0.14,
       shadowRadius: focusAnim.value * 8,
       elevation: focusAnim.value * 2,
     };
@@ -69,9 +69,9 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
       >
         <Animated.View style={[styles.searchPill, animatedContainerStyle]}>
           <Ionicons
-            name="search"
-            size={18}
-            color={isFocused ? '#2575E6' : theme.isDark ? '#64748B' : '#94A3B8'}
+            name="search-outline"
+            size={19}
+            color={isFocused ? '#1D75FD' : theme.isDark ? '#64748B' : '#94A3B8'}
             style={styles.searchIcon}
           />
           <TextInput
@@ -118,7 +118,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   pressableContainer: {
     width: '100%',
@@ -126,10 +126,14 @@ const styles = StyleSheet.create({
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 46,
-    borderRadius: 23,
-    paddingHorizontal: 14,
-    borderWidth: 1.5,
+    height: 48,
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
   },
   searchIcon: {
     marginRight: 10,

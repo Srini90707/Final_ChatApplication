@@ -74,9 +74,9 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
         style={[
           styles.simpleHeader,
           {
-            backgroundColor: theme.colors.surface,
-            borderBottomColor: theme.colors.border,
-            paddingTop: insets.top > 0 ? insets.top : 12,
+            backgroundColor: 'transparent',
+            borderBottomWidth: 0,
+            paddingTop: insets.top > 0 ? insets.top + 4 : 12,
           },
         ]}
       >
@@ -294,10 +294,19 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   simpleBackButton: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
   simpleTitle: {
     fontSize: 18,

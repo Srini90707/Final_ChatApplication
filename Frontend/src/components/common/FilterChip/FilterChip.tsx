@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -17,6 +18,8 @@ export interface FilterChipProps {
   onPress: () => void;
   showDot?: boolean;
   dotColor?: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  showCount?: boolean;
 }
 
 export const FilterChip: React.FC<FilterChipProps> = ({
@@ -26,31 +29,31 @@ export const FilterChip: React.FC<FilterChipProps> = ({
   onPress,
   showDot = false,
   dotColor,
+  icon,
+  showCount = false,
 }) => {
   const { theme } = useTheme();
   const scale = useSharedValue(1);
+  const isDark = theme.isDark;
 
   const handlePressIn = () => {
-    scale.value = withSpring(0.94, { damping: 15, stiffness: 350 });
+    scale.value = withSpring(0.96, { damping: 15, stiffness: 350 });
   };
 
   const handlePressOut = () => {
     scale.value = withSpring(1, { damping: 15, stiffness: 350 });
   };
 
-  const handlePress = () => {
-    onPress();
-  };
-
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
-  const activeGradient = theme.colors.primaryGradient;
+  const chipKey = label.toLowerCase();
+  const isOnlineChip = chipKey === 'online' || showDot;
 
   return (
     <AnimatedPressable
-      onPress={handlePress}
+      onPress={onPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       style={[styles.container, animatedStyle]}
@@ -59,46 +62,100 @@ export const FilterChip: React.FC<FilterChipProps> = ({
       accessibilityLabel={`${label} filter${count !== undefined ? `, ${count}` : ''}`}
     >
       {isActive ? (
+        /* Active State: Clean, uniform brand pill like WhatsApp / Telegram */
         <LinearGradient
-          colors={activeGradient}
+          colors={['#1D75FD', '#2563EB']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={styles.pillActive}
         >
-          {showDot && (
-            <View style={[styles.dot, { backgroundColor: '#FFFFFF' }]} />
+          {icon && (
+            <Ionicons
+              name={icon}
+              size={14}
+              color="#FFFFFF"
+              style={styles.iconStyle}
+            />
           )}
+
+          {isOnlineChip && (
+            <View style={styles.onlineDotWrapper}>
+              <View style={[styles.onlineDotRing, { backgroundColor: 'rgba(255, 255, 255, 0.35)' }]} />
+              <View style={[styles.onlineDotCore, { backgroundColor: '#FFFFFF' }]} />
+            </View>
+          )}
+
           <Text style={styles.textActive}>{label}</Text>
-          {count !== undefined && count > 0 && (
+
+          {showCount && count !== undefined && count > 0 && (
             <View style={styles.badgeActive}>
-              <Text style={styles.badgeTextActive}>{count > 99 ? '99+' : count}</Text>
+              <Text style={styles.badgeTextActive}>
+                {count > 99 ? '99+' : count}
+              </Text>
             </View>
           )}
         </LinearGradient>
       ) : (
+        /* Inactive State: Clean, subtle pill like WhatsApp / Telegram */
         <View
           style={[
             styles.pillInactive,
             {
-              backgroundColor: theme.colors.chipBackground,
-              borderColor: theme.colors.chipBorder,
+              backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
+              borderColor: isDark ? '#334155' : '#E2E8F0',
             },
           ]}
         >
-          {showDot && (
-            <View style={[styles.dot, { backgroundColor: dotColor || theme.colors.online }]} />
+          {icon && (
+            <Ionicons
+              name={icon}
+              size={14}
+              color={isDark ? '#94A3B8' : '#64748B'}
+              style={styles.iconStyle}
+            />
           )}
-          <Text style={[styles.textInactive, { color: theme.colors.textSecondary }]}>
+
+          {isOnlineChip && (
+            <View style={styles.onlineDotWrapper}>
+              <View
+                style={[
+                  styles.onlineDotRing,
+                  { backgroundColor: 'rgba(16, 185, 129, 0.25)' },
+                ]}
+              />
+              <View
+                style={[
+                  styles.onlineDotCore,
+                  { backgroundColor: dotColor || '#10B981' },
+                ]}
+              />
+            </View>
+          )}
+
+          <Text
+            style={[
+              styles.textInactive,
+              { color: isDark ? '#94A3B8' : '#475569' },
+            ]}
+          >
             {label}
           </Text>
-          {count !== undefined && count > 0 && (
+
+          {showCount && count !== undefined && count > 0 && (
             <View
               style={[
                 styles.badgeInactive,
-                { backgroundColor: theme.colors.surfaceVariant || 'rgba(0,0,0,0.06)' },
+                {
+                  backgroundColor: isDark ? '#334155' : '#E2E8F0',
+                },
               ]}
             >
-              <Text style={[styles.badgeTextInactive, { color: theme.colors.textSecondary }]}>
+              <Text
+                style={[
+                  styles.badgeTextInactive,
+                  { color: isDark ? '#94A3B8' : '#64748B' },
+                ]}
+              >
                 {count > 99 ? '99+' : count}
               </Text>
             </View>
@@ -116,43 +173,60 @@ const styles = StyleSheet.create({
   pillActive: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    shadowColor: '#2575E6',
-    shadowOffset: { width: 0, height: 3 },
+    height: 34,
+    paddingHorizontal: 16,
+    borderRadius: 17,
+    shadowColor: '#1D75FD',
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
-    shadowRadius: 6,
+    shadowRadius: 4,
     elevation: 3,
   },
   pillInactive: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 13,
-    borderRadius: 20,
+    height: 34,
+    paddingHorizontal: 16,
+    borderRadius: 17,
     borderWidth: 1,
   },
-  dot: {
+  iconStyle: {
+    marginRight: 6,
+  },
+  onlineDotWrapper: {
+    width: 14,
+    height: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 6,
+  },
+  onlineDotRing: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  onlineDotCore: {
     width: 7,
     height: 7,
-    borderRadius: 4,
-    marginRight: 6,
+    borderRadius: 3.5,
   },
   textActive: {
     color: '#FFFFFF',
-    fontWeight: '600',
+    fontWeight: '700',
     fontSize: 13.5,
+    letterSpacing: 0.1,
   },
   textInactive: {
-    fontWeight: '500',
+    fontWeight: '600',
     fontSize: 13.5,
+    letterSpacing: 0.1,
   },
   badgeActive: {
     backgroundColor: 'rgba(255, 255, 255, 0.28)',
     borderRadius: 10,
     paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingVertical: 1,
     marginLeft: 6,
   },
   badgeTextActive: {
@@ -163,11 +237,11 @@ const styles = StyleSheet.create({
   badgeInactive: {
     borderRadius: 10,
     paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingVertical: 1,
     marginLeft: 6,
   },
   badgeTextInactive: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

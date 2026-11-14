@@ -5,11 +5,11 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     safeArea: {
       flex: 1,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: 'transparent',
     },
     container: {
       flex: 1,
-      backgroundColor: theme.colors.background,
+      backgroundColor: 'transparent',
     },
     errorContainer: {
       flex: 1,

@@ -11,7 +11,7 @@ import {
 import { Edge, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { ChatHeader, ChatSearchBar, MessageInput, MessageList } from '@/components/chat';
-import { Loading } from '@/components/common';
+import { AtmosphericBackground, Loading } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { websocketService } from '@/services/websocket/websocketService';
@@ -214,6 +214,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* 1-to-1 Chat Header or Search Bar */}
       {isSearchActive ? (
         <ChatSearchBar

@@ -1,11 +1,21 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
-import { useRouter } from 'expo-router';
-import { BottomSheet, BottomSheetOption } from '@/components/common';
+import {
+  Alert,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { MuteDurationModal } from '@/components/chat/MuteDurationModal/MuteDurationModal';
 import { useMeetSafe } from '@/context/MeetSafeContext';
 import { chatMuteApi, MuteDuration } from '@/services/chat/chatMuteApi';
 import { connectionApi } from '@/services/connection/connectionApi';
+import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 
 export interface ChatActionsSheetProps {
@@ -20,6 +30,7 @@ export interface ChatActionsSheetProps {
   onUnblockUser?: () => void;
   isMuted?: boolean;
   onMuteChange?: (isMuted: boolean) => void;
+  onViewContact?: () => void;
 }
 
 export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
@@ -34,16 +45,15 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   onUnblockUser,
   isMuted = false,
   onMuteChange,
+  onViewContact,
 }) => {
-  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
   const { activeSession, openStartModal, openLiveTracking } = useMeetSafe();
-  const [showConfirmClear, setShowConfirmClear] = useState(false);
-  const [showConfirmBlock, setShowConfirmBlock] = useState(false);
-  const [showConfirmUnblock, setShowConfirmUnblock] = useState(false);
-  const [showConfirmUnmute, setShowConfirmUnmute] = useState(false);
   const [showMuteDurationModal, setShowMuteDurationModal] = useState(false);
 
   const targetId = (user?.mobileNumber || user?.id || '').trim();
+  const contactName = user?.name || 'this contact';
 
   const isMeetSafeActiveWithUser = Boolean(
     activeSession &&
@@ -54,6 +64,108 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
           user.id.replace(/\D/g, '').slice(-10))
   );
 
+  // 1. View Contact
+  const handleViewContact = () => {
+    onClose();
+    if (onViewContact) {
+      onViewContact();
+    } else {
+      Alert.alert(
+        contactName,
+        `Status: ${user?.isOnline ? 'Online' : 'Offline'}\n${targetId ? `Number: ${targetId}` : ''}`
+      );
+    }
+  };
+
+  // 2. Search in Chat
+  const handleSearch = () => {
+    onClose();
+    onSearchInChat?.();
+  };
+
+  // 3. Mute / Unmute
+  const handleMuteToggle = async () => {
+    onClose();
+    if (isMuted) {
+      // Unmute in 1 step
+      if (!targetId) return;
+      try {
+        await chatMuteApi.unmuteChat(targetId);
+        onMuteChange?.(false);
+      } catch {
+        Alert.alert('Error', 'Unable to unmute notifications.');
+      }
+    } else {
+      setShowMuteDurationModal(true);
+    }
+  };
+
+  const handleConfirmMute = async (duration: MuteDuration) => {
+    setShowMuteDurationModal(false);
+    if (!targetId) return;
+    try {
+      await chatMuteApi.muteChat(targetId, duration);
+      onMuteChange?.(true);
+    } catch {
+      Alert.alert('Error', 'Unable to mute notifications.');
+    }
+  };
+
+  // 4. Clear Chat (1 step confirmation matching WhatsApp)
+  const handleClearChat = () => {
+    onClose();
+    Alert.alert(
+      'Clear this chat?',
+      'Messages will be permanently removed from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear chat',
+          style: 'destructive',
+          onPress: () => onClearChat?.(),
+        },
+      ]
+    );
+  };
+
+  // 5. Block / Unblock (1 step completion without double prompting)
+  const handleBlockToggle = () => {
+    onClose();
+    if (isBlocked) {
+      // Unblock in 1 step directly
+      if (!targetId) return;
+      connectionApi
+        .unblockUser(targetId)
+        .then(() => onUnblockUser?.())
+        .catch((err: any) => {
+          Alert.alert('Error', err?.message || 'Unable to unblock contact.');
+        });
+    } else {
+      // Block in 1 single step confirmation
+      Alert.alert(
+        `Block ${contactName}?`,
+        'Blocked contacts will no longer be able to call or send you messages.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Block',
+            style: 'destructive',
+            onPress: async () => {
+              if (!targetId) return;
+              try {
+                await connectionApi.blockUser(targetId);
+                onBlockUser?.();
+              } catch (err: any) {
+                Alert.alert('Error', err?.message || 'Unable to block contact.');
+              }
+            },
+          },
+        ]
+      );
+    }
+  };
+
+  // 6. Meet Safe
   const handleMeetSafe = () => {
     onClose();
     if (!user?.id) return;
@@ -68,259 +180,151 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
     }
   };
 
-  const handleSearch = () => {
-    onClose();
-    if (onSearchInChat) {
-      onSearchInChat();
-    } else {
-      Alert.alert('Search', 'Search feature in this conversation coming soon.');
-    }
-  };
-
-  const handleMutePress = () => {
-    onClose();
-    setShowMuteDurationModal(true);
-  };
-
-  const handleConfirmMute = async (duration: MuteDuration) => {
-    setShowMuteDurationModal(false);
-    if (!targetId) return;
-
-    try {
-      await chatMuteApi.muteChat(targetId, duration);
-      onMuteChange?.(true);
-      Alert.alert(
-        'Muted',
-        `Notifications from ${user?.name || 'this contact'} have been muted.`
-      );
-    } catch {
-      Alert.alert('Error', 'Unable to mute notifications. Please check your connection.');
-    }
-  };
-
-  const confirmUnmuteExecution = async () => {
-    setShowConfirmUnmute(false);
-    onClose();
-    if (!targetId) return;
-
-    try {
-      await chatMuteApi.unmuteChat(targetId);
-      onMuteChange?.(false);
-      Alert.alert(
-        'Unmuted',
-        `Notifications from ${user?.name || 'this contact'} have been restored.`
-      );
-    } catch {
-      Alert.alert('Error', 'Unable to unmute notifications. Please try again.');
-    }
-  };
-
-  const handleClear = () => {
-    setShowConfirmClear(true);
-  };
-
-  const confirmClearExecution = () => {
-    setShowConfirmClear(false);
-    onClose();
-    onClearChat?.();
-  };
-
-  const confirmBlockExecution = async () => {
-    setShowConfirmBlock(false);
-    onClose();
-    if (!targetId) return;
-
-    try {
-      await connectionApi.blockUser(targetId);
-      Alert.alert(
-        'Blocked',
-        `${user?.name || 'User'} has been blocked and will no longer be able to message you.`
-      );
-      if (onBlockUser) {
-        onBlockUser();
-      } else {
-        router.back();
-      }
-    } catch (err: any) {
-      const msg = err?.message || 'Unable to block user. Please check your connection and try again.';
-      Alert.alert('Error', msg);
-    }
-  };
-
-  const confirmUnblockExecution = async () => {
-    setShowConfirmUnblock(false);
-    onClose();
-    if (!targetId) return;
-
-    try {
-      await connectionApi.unblockUser(targetId);
-      Alert.alert(
-        'Unblocked',
-        `${user?.name || 'Contact'} has been unblocked.`
-      );
-      onUnblockUser?.();
-    } catch (err: any) {
-      const msg = err?.message || 'Unable to unblock contact. Please check your connection and try again.';
-      Alert.alert('Error', msg);
-    }
-  };
-
-  const options: BottomSheetOption[] = [
-    {
-      label: isMeetSafeActiveWithUser ? 'View Live Meet Safe' : 'Start Meet Safe session',
-      icon: isMeetSafeActiveWithUser ? 'shield-checkmark' : 'shield-checkmark-outline',
-      color: '#10B981',
-      onPress: handleMeetSafe,
-    },
-    {
-      label: 'Search in chat',
-      icon: 'search-outline',
-      color: '#3B82F6',
-      onPress: handleSearch,
-    },
-    isMuted
-      ? {
-          label: 'Unmute notifications',
-          icon: 'notifications-outline',
-          color: '#10B981',
-          onPress: () => setShowConfirmUnmute(true),
-        }
-      : {
-          label: 'Mute notifications',
-          icon: 'notifications-off-outline',
-          color: '#F59E0B',
-          onPress: handleMutePress,
-        },
-    {
-      label: 'Clear chat history',
-      icon: 'trash-outline',
-      destructive: true,
-      onPress: handleClear,
-    },
-    isBlockedByThem
-      ? {
-          label: 'Block',
-          icon: 'ban-outline',
-          destructive: true,
-          onPress: () => setShowConfirmBlock(true),
-        }
-      : isBlocked
-      ? {
-          label: 'Unblock',
-          icon: 'lock-open-outline',
-          color: '#10B981',
-          onPress: () => setShowConfirmUnblock(true),
-        }
-      : {
-          label: 'Block',
-          icon: 'ban-outline',
-          destructive: true,
-          onPress: () => setShowConfirmBlock(true),
-        },
-  ];
-
   return (
     <>
-      <BottomSheet
-        visible={
-          visible &&
-          !showConfirmClear &&
-          !showConfirmBlock &&
-          !showConfirmUnblock &&
-          !showConfirmUnmute
-        }
-        onClose={onClose}
-        title="Chat Options"
-        options={options}
-      />
+      <Modal
+        visible={visible}
+        transparent
+        animationType="fade"
+        onRequestClose={onClose}
+      >
+        <TouchableWithoutFeedback onPress={onClose}>
+          <View style={styles.modalBackdrop}>
+            <TouchableWithoutFeedback>
+              <View
+                style={[
+                  styles.dropdownCard,
+                  {
+                    top: Math.max(insets.top, 0) + (Platform.OS === 'android' ? 8 : 12),
+                    backgroundColor: theme.isDark ? '#1E293B' : '#FFFFFF',
+                    borderColor: theme.isDark ? '#334155' : 'rgba(0,0,0,0.06)',
+                  },
+                ]}
+              >
+                {/* 1. View Contact */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleViewContact}
+                  activeOpacity={0.65}
+                >
+                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
+                    View contact
+                  </Text>
+                </TouchableOpacity>
+
+                {/* 2. Search */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleSearch}
+                  activeOpacity={0.65}
+                >
+                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
+                    Search
+                  </Text>
+                </TouchableOpacity>
+
+                {/* 3. Mute / Unmute */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleMuteToggle}
+                  activeOpacity={0.65}
+                >
+                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
+                    {isMuted ? 'Unmute notifications' : 'Mute notifications'}
+                  </Text>
+                </TouchableOpacity>
+
+                {/* 4. Meet Safe */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleMeetSafe}
+                  activeOpacity={0.65}
+                >
+                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
+                    {isMeetSafeActiveWithUser ? 'View Live Meet Safe' : 'Meet Safe session'}
+                  </Text>
+                </TouchableOpacity>
+
+                <View
+                  style={[
+                    styles.menuDivider,
+                    { backgroundColor: theme.isDark ? '#334155' : '#F1F5F9' },
+                  ]}
+                />
+
+                {/* 5. Clear Chat */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleClearChat}
+                  activeOpacity={0.65}
+                >
+                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
+                    Clear chat
+                  </Text>
+                </TouchableOpacity>
+
+                {/* 6. Block / Unblock (1-step action) */}
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleBlockToggle}
+                  activeOpacity={0.65}
+                >
+                  <Text
+                    style={[
+                      styles.menuItemText,
+                      { color: isBlocked ? '#10B981' : '#EF4444' },
+                    ]}
+                  >
+                    {isBlocked ? 'Unblock' : 'Block'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
 
       {/* Mute Duration Selector Modal */}
       <MuteDurationModal
         visible={showMuteDurationModal}
         onClose={() => setShowMuteDurationModal(false)}
         onConfirm={handleConfirmMute}
-        targetName={user?.name || 'this contact'}
-      />
-
-      {/* Confirmation Bottom Sheet - Unmute Notifications */}
-      <BottomSheet
-        visible={showConfirmUnmute}
-        onClose={() => setShowConfirmUnmute(false)}
-        title="Unmute Notifications?"
-        subtitle={`Restore notification sounds and alerts for ${user?.name || 'this contact'}?`}
-        options={[
-          {
-            label: 'Unmute',
-            icon: 'notifications-outline',
-            color: '#10B981',
-            onPress: confirmUnmuteExecution,
-          },
-          {
-            label: 'Cancel',
-            onPress: () => setShowConfirmUnmute(false),
-          },
-        ]}
-      />
-
-      {/* Confirmation Bottom Sheet - Clear History */}
-      <BottomSheet
-        visible={showConfirmClear}
-        onClose={() => setShowConfirmClear(false)}
-        title="Clear Chat History?"
-        subtitle="All messages in this conversation will be permanently removed from your device. This cannot be undone."
-        options={[
-          {
-            label: 'Clear all messages',
-            icon: 'trash-outline',
-            destructive: true,
-            onPress: confirmClearExecution,
-          },
-          {
-            label: 'Cancel',
-            onPress: () => setShowConfirmClear(false),
-          },
-        ]}
-      />
-
-      {/* Confirmation Bottom Sheet - Block User */}
-      <BottomSheet
-        visible={showConfirmBlock}
-        onClose={() => setShowConfirmBlock(false)}
-        title="Block Contact?"
-        subtitle="Blocked contacts will no longer be able to send you messages or start calls with you."
-        options={[
-          {
-            label: 'Block',
-            icon: 'ban-outline',
-            destructive: true,
-            onPress: confirmBlockExecution,
-          },
-          {
-            label: 'Cancel',
-            onPress: () => setShowConfirmBlock(false),
-          },
-        ]}
-      />
-
-      {/* Confirmation Bottom Sheet - Unblock User */}
-      <BottomSheet
-        visible={showConfirmUnblock}
-        onClose={() => setShowConfirmUnblock(false)}
-        title="Unblock Contact?"
-        subtitle="Unblocking will allow this contact to send you messages and start calls with you."
-        options={[
-          {
-            label: 'Unblock',
-            icon: 'lock-open-outline',
-            color: '#10B981',
-            onPress: confirmUnblockExecution,
-          },
-          {
-            label: 'Cancel',
-            onPress: () => setShowConfirmUnblock(false),
-          },
-        ]}
+        targetName={contactName}
       />
     </>
   );
 };
+
+const styles = StyleSheet.create({
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.12)',
+  },
+  dropdownCard: {
+    position: 'absolute',
+    right: 8,
+    minWidth: 205,
+    borderRadius: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  menuItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  menuItemText: {
+    fontSize: 15.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
+  menuDivider: {
+    height: 1,
+    marginVertical: 4,
+    marginHorizontal: 12,
+  },
+});

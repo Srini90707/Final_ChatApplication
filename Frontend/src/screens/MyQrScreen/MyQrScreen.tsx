@@ -12,11 +12,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
 
 import { useTheme } from '@/theme';
 import { useAuth } from '@/hooks/useAuth';
-import { Avatar, GradientButton, Loading } from '@/components/common';
+import { AtmosphericBackground, Avatar, Loading } from '@/components/common';
 import { qrApi } from '@/services/connection/qrApi';
 import { QrTokenDto } from '@/types/connection';
 import { createStyles } from './MyQrScreen.styles';
@@ -109,16 +110,17 @@ export const MyQrScreen: React.FC = () => {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container}>
+        <AtmosphericBackground />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}
             onPress={() => router.back()}
             activeOpacity={0.7}
           >
-            <Ionicons name="arrow-back" size={20} color={theme.colors.text} />
+            <Ionicons name="arrow-back" size={20} color={theme.colors.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>My QR Code</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 42 }} />
         </View>
         <Loading message="Generating your secure QR code..." />
       </SafeAreaView>
@@ -129,6 +131,9 @@ export const MyQrScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* Top Navigation */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -136,7 +141,7 @@ export const MyQrScreen: React.FC = () => {
           onPress={() => router.back()}
           activeOpacity={0.7}
         >
-          <Ionicons name="arrow-back" size={20} color={theme.colors.text} />
+          <Ionicons name="arrow-back" size={20} color={theme.colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>My QR Code</Text>
         <TouchableOpacity
@@ -144,7 +149,7 @@ export const MyQrScreen: React.FC = () => {
           onPress={() => router.push('/(main)/scan-qr' as any)}
           activeOpacity={0.7}
         >
-          <Ionicons name="scan-outline" size={20} color={theme.colors.primary} />
+          <Ionicons name="scan-outline" size={20} color="#1D68FD" />
         </TouchableOpacity>
       </View>
 
@@ -172,7 +177,7 @@ export const MyQrScreen: React.FC = () => {
                 logoBorderRadius={18}
               />
             ) : (
-              <ActivityIndicator size="large" color={theme.colors.primary} />
+              <ActivityIndicator size="large" color="#1D68FD" />
             )}
           </View>
 
@@ -196,7 +201,7 @@ export const MyQrScreen: React.FC = () => {
               value={qrData?.instantConnect ?? true}
               onValueChange={handleToggleInstantConnect}
               disabled={isUpdatingSettings}
-              trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+              trackColor={{ false: theme.isDark ? '#2D3E5E' : '#E2E8F0', true: '#1D68FD' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -204,12 +209,21 @@ export const MyQrScreen: React.FC = () => {
 
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
-          <GradientButton
-            title="Share Invite Link"
+          <TouchableOpacity
+            style={styles.shareButtonContainer}
             onPress={handleShare}
-            icon="share-social-outline"
-            style={styles.shareButton}
-          />
+            activeOpacity={0.85}
+          >
+            <LinearGradient
+              colors={['#1D75FD', '#7A22FD']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.shareButtonGradient}
+            >
+              <Ionicons name="share-social-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.shareButtonText}>Share Invite Link</Text>
+            </LinearGradient>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.regenerateButton}

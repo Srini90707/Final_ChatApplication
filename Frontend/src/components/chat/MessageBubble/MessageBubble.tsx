@@ -19,6 +19,7 @@ import { formatMessageTime } from '@/utils/dateUtils';
 import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { AudioMessagePlayer } from '../AudioMessagePlayer';
 import { VideoMessagePlayer } from '../VideoMessagePlayer';
+import { DeleteMessageModal } from '../DeleteMessageModal/DeleteMessageModal';
 import { createStyles } from './MessageBubble.styles';
 
 export interface MessageBubbleProps {
@@ -52,7 +53,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const [imageLoading, setImageLoading] = useState(true);
   const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
-  const [isDeleteSheetOpen, setIsDeleteSheetOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
   React.useEffect(() => {
     setImageError(false);
@@ -134,7 +135,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     actionOptions.push({
       label: 'Copy text',
       icon: 'copy-outline',
-      color: '#2575E6',
       onPress: async () => {
         setIsActionSheetOpen(false);
         try {
@@ -150,7 +150,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     actionOptions.push({
       label: 'Edit message',
       icon: 'pencil-outline',
-      color: '#10B981',
       onPress: () => {
         setIsActionSheetOpen(false);
         onEdit?.(message);
@@ -158,46 +157,21 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     });
   }
 
+  const handleDeletePress = () => {
+    setIsActionSheetOpen(false);
+    setTimeout(() => {
+      setIsDeleteModalOpen(true);
+    }, 120);
+  };
+
   if (!isDeleted) {
     actionOptions.push({
       label: 'Delete message',
       icon: 'trash-outline',
       destructive: true,
-      onPress: () => {
-        setIsActionSheetOpen(false);
-        setTimeout(() => setIsDeleteSheetOpen(true), 250);
-      },
+      onPress: handleDeletePress,
     });
   }
-
-  const deleteOptions: BottomSheetOption[] = [];
-  if (isCurrentUser) {
-    deleteOptions.push({
-      label: 'Delete for everyone',
-      icon: 'people-outline',
-      destructive: true,
-      onPress: () => {
-        setIsDeleteSheetOpen(false);
-        onDelete?.(message, 'FOR_EVERYONE');
-      },
-    });
-  }
-
-  deleteOptions.push(
-    {
-      label: 'Delete for me',
-      icon: 'trash-outline',
-      destructive: true,
-      onPress: () => {
-        setIsDeleteSheetOpen(false);
-        onDelete?.(message, 'FOR_ME');
-      },
-    },
-    {
-      label: 'Cancel',
-      onPress: () => setIsDeleteSheetOpen(false),
-    }
-  );
 
   const bubbleRadiusStyle = [
     isCurrentUser ? styles.gradientBubble : styles.incomingBubble,
@@ -376,7 +350,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   styles.messageText,
                   isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming,
                 ]}
-                selectable
               >
                 {(() => {
                   if (!searchQuery || !searchQuery.trim() || !message.text) {
@@ -514,13 +487,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         </View>
       </BottomSheet>
 
-      {/* Delete Confirmation Sheet */}
-      <BottomSheet
-        visible={isDeleteSheetOpen}
-        onClose={() => setIsDeleteSheetOpen(false)}
-        title="Delete Message?"
-        subtitle="Choose how you want to delete this message."
-        options={deleteOptions}
+      {/* WhatsApp-style Aligned Delete Message Dialog */}
+      <DeleteMessageModal
+        visible={isDeleteModalOpen}
+        onClose={() => setIsDeleteModalOpen(false)}
+        canDeleteForEveryone={isCurrentUser}
+        onDeleteForEveryone={() => onDelete?.(message, 'FOR_EVERYONE')}
+        onDeleteForMe={() => onDelete?.(message, 'FOR_ME')}
       />
     </>
   );

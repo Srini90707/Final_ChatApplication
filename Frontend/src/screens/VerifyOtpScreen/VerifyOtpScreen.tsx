@@ -16,7 +16,7 @@ import {
   AuthHeader,
   OTPInput,
 } from '@/components/auth';
-import { Avatar } from '@/components/common';
+import { AtmosphericBackground, Avatar } from '@/components/common';
 import { API_CONFIG } from '@/config/api';
 import { useAuth } from '@/hooks/useAuth';
 import { getErrorMessage } from '@/services/api/errorHandler';
@@ -154,6 +154,9 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}

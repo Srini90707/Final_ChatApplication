@@ -10,12 +10,15 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import {
   ConversationItem,
   ConversationSearchBar,
   EmptyChatsState,
+  EmptyOnlineState,
+  EmptyUnreadState,
 } from '@/components/chat';
-import { ChatSkeletonList, ErrorView, FilterChip } from '@/components/common';
+import { AtmosphericBackground, ChatSkeletonList, ErrorView, FilterChip } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
@@ -101,32 +104,71 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* Global Active Safety Session Banner */}
       <MeetSafeActiveBanner />
 
-      {/* Modern Header */}
+      {/* Seamless Modern Header */}
       <View style={styles.header}>
-        {/* Header Top Row: Title + Total Chats on left, Settings gear on right */}
+        {/* Header Top Row: Title + Underline Accent on left, Settings button on right */}
         <View style={styles.headerTopRow}>
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerLargeTitle}>Chats</Text>
-            {hasConversations && (
-              <View style={styles.headerCountBadge}>
-                <Text style={styles.headerCountText}>{users.length}</Text>
-              </View>
-            )}
+            <View style={styles.headerTitleRow}>
+              <Text style={styles.headerLargeTitle}>Chats</Text>
+              {hasConversations && (
+                <View style={styles.headerCountBadge}>
+                  <Text style={styles.headerCountText}>{users.length}</Text>
+                </View>
+              )}
+            </View>
+            {/* Organic Curved Gradient Accent Underline */}
+            <Svg width={60} height={8} viewBox="0 0 60 8" style={styles.headerTitleUnderline}>
+              <Defs>
+                <SvgLinearGradient id="accentStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <Stop offset="0%" stopColor="#06B6D4" />
+                  <Stop offset="50%" stopColor="#3B82F6" />
+                  <Stop offset="100%" stopColor="#8B5CF6" />
+                </SvgLinearGradient>
+              </Defs>
+              <Path
+                d="M 2,4 C 14,1 26,7 40,4 C 48,2 53,3 58,4"
+                stroke="url(#accentStrokeGrad)"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </Svg>
           </View>
+
+          {/* Top-Right Settings Card */}
+          <TouchableOpacity
+            style={styles.headerSettingsButton}
+            onPress={handleProfilePress}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+          >
+            <Ionicons
+              name="settings-sharp"
+              size={20}
+              color={theme.isDark ? '#F8FAFC' : '#1E293B'}
+            />
+          </TouchableOpacity>
         </View>
 
         {/* Full-width Search Bar with Focus Glow */}
-        <ConversationSearchBar
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          onClear={() => setSearchQuery('')}
-          placeholder="Search chats or messages..."
-        />
+        <View style={styles.searchContainer}>
+          <ConversationSearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onClear={() => setSearchQuery('')}
+            placeholder="Search chats or messages..."
+          />
+        </View>
 
-        {/* Filter Chips (All | Unread | Online) */}
+        {/* Filter Chips (All | Unread | Online) with Distinct Themed UI */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -135,19 +177,20 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
         >
           <FilterChip
             label="All"
-            count={users.length}
             isActive={activeFilter === 'all'}
             onPress={() => setActiveFilter('all')}
           />
           <FilterChip
             label="Unread"
             count={unreadCountTotal}
+            showCount={unreadCountTotal > 0}
             isActive={activeFilter === 'unread'}
             onPress={() => setActiveFilter('unread')}
           />
           <FilterChip
             label="Online"
             count={onlineCountTotal}
+            showCount={onlineCountTotal > 0}
             isActive={activeFilter === 'online'}
             onPress={() => setActiveFilter('online')}
             showDot={true}
@@ -214,10 +257,47 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           </View>
         </View>
       ) : !hasConversations ? (
-        /* Premium Empty State */
-        <EmptyChatsState
-          onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-        />
+        /* Initial Empty State: Distinct dedicated UI for All vs Unread vs Online */
+        activeFilter === 'unread' ? (
+          <View style={styles.emptyStateContainer}>
+            <EmptyUnreadState
+              onStartChat={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+              onViewAll={() => setActiveFilter('all')}
+            />
+          </View>
+        ) : activeFilter === 'online' ? (
+          <View style={styles.emptyStateContainer}>
+            <EmptyOnlineState
+              onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+              onViewAll={() => setActiveFilter('all')}
+            />
+          </View>
+        ) : (
+          <EmptyChatsState
+            onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+          />
+        )
+      ) : filteredUsers.length === 0 && !isSearching ? (
+        /* Filtered Empty State: Dedicated UI when zero unread or zero online contacts exist */
+        activeFilter === 'unread' ? (
+          <View style={styles.emptyStateContainer}>
+            <EmptyUnreadState
+              onStartChat={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+              onViewAll={() => setActiveFilter('all')}
+            />
+          </View>
+        ) : activeFilter === 'online' ? (
+          <View style={styles.emptyStateContainer}>
+            <EmptyOnlineState
+              onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+              onViewAll={() => setActiveFilter('all')}
+            />
+          </View>
+        ) : (
+          <EmptyChatsState
+            onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+          />
+        )
       ) : (
         /* Polished Conversation List */
         <View style={styles.contentArea}>
@@ -225,7 +305,11 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             data={filteredUsers}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => (
-              <ConversationItem user={item} onPress={handleUserPress} />
+              <ConversationItem
+                user={item}
+                onPress={handleUserPress}
+                filterMode={activeFilter}
+              />
             )}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}

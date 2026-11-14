@@ -4,7 +4,7 @@ import { theme as defaultTheme, Theme } from '@/theme';
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     row: {
-      paddingHorizontal: 12,
+      paddingHorizontal: 16,
       marginVertical: 4,
       flexDirection: 'row',
       width: '100%',
@@ -19,16 +19,16 @@ export const createStyles = (theme: Theme) =>
       justifyContent: 'flex-start',
     },
     bubbleWrapper: {
-      maxWidth: '78%',
-      minWidth: 70,
+      maxWidth: '82%',
+      minWidth: 76,
     },
     gradientBubble: {
       borderRadius: 18,
       overflow: 'hidden',
       shadowColor: '#2575E6',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.22,
-      shadowRadius: 4,
+      shadowOpacity: theme.isDark ? 0.18 : 0.12,
+      shadowRadius: 6,
       elevation: 2,
     },
     incomingBubble: {
@@ -39,8 +39,8 @@ export const createStyles = (theme: Theme) =>
       borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: theme.isDark ? 0.35 : 0.06,
-      shadowRadius: 3,
+      shadowOpacity: theme.isDark ? 0.24 : 0.04,
+      shadowRadius: 5,
       elevation: 1,
     },
     // Tail corners
@@ -51,17 +51,17 @@ export const createStyles = (theme: Theme) =>
       borderBottomLeftRadius: 4,
     },
     bubbleContent: {
-      paddingHorizontal: 13,
-      paddingTop: 9,
-      paddingBottom: 7,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 8,
     },
     bubbleContentNoText: {
       padding: 0,
     },
     messageText: {
       fontSize: 15,
-      lineHeight: 21,
-      letterSpacing: -0.15,
+      lineHeight: 22,
+      letterSpacing: 0,
     },
     messageTextOutgoing: {
       color: '#FFFFFF',
@@ -192,20 +192,20 @@ export const createStyles = (theme: Theme) =>
     // Actions sheet reaction pill
     reactionRow: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
+      justifyContent: 'space-around',
       alignItems: 'center',
-      paddingVertical: 6,
-      paddingHorizontal: 10,
-      backgroundColor: theme.isDark ? '#16233B' : '#F1F5F9',
-      borderRadius: 24,
-      marginBottom: 12,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
+      paddingVertical: 4,
+      paddingHorizontal: 8,
+      backgroundColor: theme.isDark ? '#1E293B' : '#F8FAFC',
+      borderRadius: 20,
+      marginBottom: 8,
+      borderWidth: 1,
+      borderColor: theme.isDark ? '#334155' : '#F1F5F9',
     },
     reactionButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
     },

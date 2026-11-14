@@ -3,28 +3,45 @@ import { theme as defaultTheme, Theme } from '@/theme';
 
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
-    button: {
-      backgroundColor: theme.colors.primary,
+    buttonWrapper: {
       height: 52,
-      borderRadius: theme.dimensions.borderRadius.md,
+      borderRadius: 26,
+      overflow: 'hidden',
+      width: '100%',
+      shadowColor: '#1D75FD',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 10,
+      elevation: 4,
+    },
+    buttonDisabled: {
+      shadowOpacity: 0,
+      elevation: 0,
+    },
+    disabledInner: {
+      flex: 1,
+      backgroundColor: theme.isDark ? '#1E2D4A' : '#E2E8F0',
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 26,
+    },
+    gradientInner: {
+      flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: theme.spacing.lg,
-      flexDirection: 'row',
-      gap: theme.spacing.sm,
-      width: '100%',
-    },
-    buttonDisabled: {
-      backgroundColor: theme.colors.border,
+      borderRadius: 26,
     },
     text: {
-      ...theme.typography.subtitle,
-      color: theme.colors.white,
+      color: '#FFFFFF',
       fontSize: 16,
       fontWeight: '700',
+      letterSpacing: -0.2,
     },
     textDisabled: {
       color: theme.colors.textMuted,
+      fontSize: 16,
+      fontWeight: '600',
     },
   });
 

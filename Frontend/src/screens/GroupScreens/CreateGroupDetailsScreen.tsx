@@ -14,6 +14,8 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { AtmosphericBackground } from '@/components/common';
 import { groupApi } from '@/services/group/groupApi';
 import { useThemedStyles } from '@/theme';
 import { BackendUserDto } from '@/types/auth';
@@ -81,14 +83,18 @@ export const CreateGroupDetailsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => router.back()}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.75}
         >
-          <Ionicons name="arrow-back" size={24} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#1E293B" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>New Group Details</Text>
       </View>
@@ -102,57 +108,58 @@ export const CreateGroupDetailsScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Avatar Header */}
-          <View style={styles.avatarSection}>
-            <View style={styles.avatarWrapper}>
-              <Ionicons name="people" size={44} color="#2675E8" />
-              <View style={styles.avatarCameraBadge}>
-                <Ionicons name="camera" size={16} color="#FFFFFF" />
+          {/* Main Details Card */}
+          <View style={styles.formCard}>
+            {/* Avatar Header */}
+            <View style={styles.avatarSection}>
+              <View style={styles.avatarWrapper}>
+                <Ionicons name="people" size={44} color="#1D68FD" />
+                <View style={styles.avatarCameraBadge}>
+                  <Ionicons name="camera" size={16} color="#FFFFFF" />
+                </View>
+              </View>
+              <Text style={styles.avatarHint}>Group Profile Picture</Text>
+            </View>
+
+            {/* Group Name Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Group Subject</Text>
+              <View style={styles.nameInputRow}>
+                <TextInput
+                  style={styles.nameInput}
+                  placeholder="Type group subject here..."
+                  placeholderTextColor="#94A3B8"
+                  value={groupName}
+                  onChangeText={setGroupName}
+                  maxLength={100}
+                  autoFocus
+                />
+                <Text style={styles.charCount}>{100 - groupName.length}</Text>
               </View>
             </View>
-            <Text style={styles.avatarHint}>Group Profile Picture</Text>
-          </View>
 
-          {/* Group Name Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Group Subject</Text>
-            <View style={styles.nameInputRow}>
+            {/* Group Description Input */}
+            <View style={[styles.inputGroup, { marginBottom: 0 }]}>
+              <Text style={styles.inputLabel}>Description (Optional)</Text>
               <TextInput
-                style={styles.nameInput}
-                placeholder="Type group subject here..."
+                style={styles.descInput}
+                placeholder="What is this group about?"
                 placeholderTextColor="#94A3B8"
-                value={groupName}
-                onChangeText={setGroupName}
-                maxLength={100}
-                autoFocus
+                value={description}
+                onChangeText={setDescription}
+                maxLength={255}
+                multiline
               />
-              <Text style={styles.charCount}>{100 - groupName.length}</Text>
             </View>
           </View>
 
-          {/* Group Description Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Description (Optional)</Text>
-            <TextInput
-              style={styles.descInput}
-              placeholder="What is this group about?"
-              placeholderTextColor="#94A3B8"
-              value={description}
-              onChangeText={setDescription}
-              maxLength={255}
-              multiline
-            />
-          </View>
-
-          {/* Participants Preview Roster */}
-          <View style={styles.rosterSection}>
+          {/* Participants Preview Roster Card */}
+          <View style={styles.rosterCard}>
             <View style={styles.rosterTitleRow}>
-              <Text style={styles.rosterTitle}>
-                Participants
-              </Text>
+              <Text style={styles.rosterTitle}>Participants</Text>
               <View style={styles.rosterCountBadge}>
                 <Text style={styles.rosterCountText}>
-                  {selectedMembers.length + 1} members (including you)
+                  {selectedMembers.length + 1} members
                 </Text>
               </View>
             </View>
@@ -184,19 +191,29 @@ export const CreateGroupDetailsScreen: React.FC = () => {
 
           {/* Create Button */}
           <TouchableOpacity
-            style={[styles.createButton, (!groupName.trim() || creating) && styles.createButtonDisabled]}
+            style={[
+              styles.createButtonContainer,
+              (!groupName.trim() || creating) && styles.createButtonDisabled,
+            ]}
             onPress={handleCreateGroup}
             disabled={!groupName.trim() || creating}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
           >
-            {creating ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <>
-                <Text style={styles.createButtonText}>Create Group</Text>
-                <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-              </>
-            )}
+            <LinearGradient
+              colors={['#1D75FD', '#7A22FD']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.createButtonGradient}
+            >
+              {creating ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Text style={styles.createButtonText}>Create Group</Text>
+                  <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+                </>
+              )}
+            </LinearGradient>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>

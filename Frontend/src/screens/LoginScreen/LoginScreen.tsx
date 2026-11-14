@@ -15,7 +15,7 @@ import {
   AuthHeader,
   PhoneInput,
 } from '@/components/auth';
-import { ServerConfigModal } from '@/components/common';
+import { AtmosphericBackground, ServerConfigModal } from '@/components/common';
 import {
   getErrorMessage,
   isNetworkOrServerConnectivityError,
@@ -73,6 +73,9 @@ export const LoginScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      {/* Diffuse Watercolor Ambient Background */}
+      <AtmosphericBackground />
+
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}

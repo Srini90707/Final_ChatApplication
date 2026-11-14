@@ -94,7 +94,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         <Avatar
           uri={user?.avatar}
           name={user?.name}
-          size={38}
+          size={42}
           isOnline={user?.isOnline}
           showStatus
         />
@@ -204,6 +204,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         onUnblockUser={onUnblockUser}
         isMuted={isMuted}
         onMuteChange={setIsMuted}
+        onViewContact={handleProfilePress}
       />
     </View>
   );

@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
+  View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, useThemedStyles } from '@/theme';
 import { createStyles } from './AuthButton.styles';
 
@@ -26,20 +28,34 @@ export const AuthButton: React.FC<AuthButtonProps> = ({
 
   return (
     <TouchableOpacity
-      style={[styles.button, isDisabled && styles.buttonDisabled]}
+      style={[styles.buttonWrapper, isDisabled && styles.buttonDisabled]}
       onPress={onPress}
       disabled={isDisabled}
-      activeOpacity={0.8}
+      activeOpacity={0.85}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
     >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={theme.colors.white}
-        />
+      {isDisabled ? (
+        <View style={styles.disabledInner}>
+          {loading ? (
+            <ActivityIndicator size="small" color={theme.colors.white} />
+          ) : (
+            <Text style={styles.textDisabled}>{title}</Text>
+          )}
+        </View>
       ) : (
-        <Text style={[styles.text, isDisabled && styles.textDisabled]}>{title}</Text>
+        <LinearGradient
+          colors={['#1D75FD', '#7A22FD']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.gradientInner}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.text}>{title}</Text>
+          )}
+        </LinearGradient>
       )}
     </TouchableOpacity>
   );
