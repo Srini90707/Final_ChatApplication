@@ -4,6 +4,7 @@ import {
   Keyboard,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -81,7 +82,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   }, [activeHighlightId, timelineItems]);
 
   useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const showSub = Keyboard.addListener(showEvent, () => {
       setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 50);
@@ -168,6 +170,7 @@ export const MessageList: React.FC<MessageListProps> = ({
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         ListFooterComponent={isTyping ? <TypingIndicator userName={chatPartner?.name} /> : undefined}

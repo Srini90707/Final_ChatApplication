@@ -63,8 +63,15 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
   useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => setIsKeyboardVisible(true));
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => setIsKeyboardVisible(false));
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setIsKeyboardVisible(true);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 50);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
     return () => {
       showSub.remove();
       hideSub.remove();
@@ -419,7 +426,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       {/* Messages View */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {loading ? (
           <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
@@ -433,6 +440,13 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
             contentContainerStyle={styles.messagesContainer}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            onContentSizeChange={() => {
+              flatListRef.current?.scrollToEnd({ animated: false });
+            }}
+            onLayout={() => {
+              flatListRef.current?.scrollToEnd({ animated: false });
+            }}
             renderItem={({ item }) => {
               const myDigits = currentUserId.replace(/\D/g, '').slice(-10);
               const senderDigits = (item.senderId || '').replace(/\D/g, '').slice(-10);

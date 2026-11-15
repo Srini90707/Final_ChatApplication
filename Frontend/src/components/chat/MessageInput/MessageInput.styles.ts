@@ -9,7 +9,7 @@ export const createStyles = (theme: Theme) =>
       borderTopColor: theme.isDark ? '#1E2D4A' : '#E8EEF5',
       paddingHorizontal: 14,
       paddingTop: 10,
-      paddingBottom: Platform.OS === 'ios' ? 24 : 10,
+      paddingBottom: 10,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: -2 },
       shadowOpacity: theme.isDark ? 0.25 : 0.04,

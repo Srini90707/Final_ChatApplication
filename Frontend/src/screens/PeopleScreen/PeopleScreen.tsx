@@ -414,8 +414,11 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             </Text>
             <View style={[styles.badgeRow, styles.requestedBadge]}>
               <View style={[styles.statusDot, { backgroundColor: '#6366F1' }]} />
-              <Text style={[styles.statusLabel, { color: theme.isDark ? '#A5B4FC' : '#4F46E5' }]}>
-                Requested connection
+              <Text
+                style={[styles.statusLabel, { color: theme.isDark ? '#A5B4FC' : '#4F46E5' }]}
+                numberOfLines={1}
+              >
+                Requested
               </Text>
             </View>
           </View>
@@ -445,7 +448,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
                 onPress={() => handleReject(item.id, item.senderId)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="close" size={13} color="#EF4444" />
+                <Ionicons name="close" size={13} color="#DC2626" />
                 <Text style={styles.rejectBtnText}>Decline</Text>
               </TouchableOpacity>
             </>
@@ -483,7 +486,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
             </Text>
             <View style={[styles.badgeRow, styles.pendingBadge]}>
               <View style={[styles.statusDot, { backgroundColor: '#F97316' }]} />
-              <Text style={[styles.statusLabel, { color: theme.isDark ? '#FB923C' : '#EA580C' }]}>
+              <Text
+                style={[styles.statusLabel, { color: theme.isDark ? '#FB923C' : '#EA580C' }]}
+                numberOfLines={1}
+              >
                 Pending reply
               </Text>
             </View>
@@ -499,7 +505,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
               onPress={() => handleReject(item.id, item.receiverId)}
               activeOpacity={0.8}
             >
-              <Ionicons name="close" size={13} color="#EF4444" />
+              <Ionicons name="close" size={13} color="#DC2626" />
               <Text style={styles.rejectBtnText}>Cancel</Text>
             </TouchableOpacity>
           )}
