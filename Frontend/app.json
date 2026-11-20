@@ -7,6 +7,15 @@
     "icon": "./assets/images/icon.png",
     "scheme": "chatapp",
     "userInterfaceStyle": "automatic",
+    "updates": {
+      "url": "https://u.expo.dev/4a0a0882-2090-4a61-bca7-1f39782edc4f",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "statusBar": {
       "translucent": false
     },
