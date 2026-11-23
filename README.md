@@ -64,7 +64,7 @@ A production-grade, end-to-end encrypted communication ecosystem featuring a cro
 
 The system is decoupled into three primary layers:
 1. **Frontend Client (`/Frontend`)**: Native iOS & Android client providing WhatsApp/Telegram-style direct messaging, group rooms, presence tracking, Agora voice/video calls, and MeetSafe personal safety sessions.
-2. **Backend Engine (`/Backend`)**: High-throughput Java 21 & Spring Boot 3 microservice handling phone-based OTP authentication, JWT security filter chains, real-time STOMP WebSocket routing, PostgreSQL data persistence, and Redis distributed caching.
+2. **Backend Engine (`/Chat-Backend`)**: High-throughput Java 21 & Spring Boot 3 microservice handling phone-based OTP authentication, JWT security filter chains, real-time STOMP WebSocket routing, PostgreSQL data persistence, and Redis distributed caching.
 3. **Admin Control Console (`/admin-panel`)**: Web interface built with React 19, Tailwind CSS, TanStack Table, and Recharts for system monitoring, user administration, message moderation, and call telemetry.
 
 ---
@@ -89,7 +89,7 @@ Final_ChatApplication/
 │       ├── services/         # WebSocket, Agora RTC, Storage, Encryption
 │       └── theme/            # Dynamic Light/Dark Watercolor Palette
 │
-├── Backend/                  # Enterprise Spring Boot Backend Service
+├── Chat-Backend/             # Enterprise Spring Boot Backend Service
 │   ├── src/main/java/com/chatapp/backend/
 │   │   ├── config/           # Security, WebSocket STOMP, Redis, OpenAPI
 │   │   ├── controller/       # Auth, Messages, Conversations, Users, Calls
@@ -203,7 +203,7 @@ redis-cli ping
 
 1. Navigate to the backend directory:
    ```bash
-   cd Backend
+   cd Chat-Backend
    ```
 
 2. Copy the sample environment configuration and configure your secrets:
@@ -297,7 +297,7 @@ redis-cli ping
 
 ## ⚙️ Configuration & Environment Variables
 
-### Backend (`Backend/.env`)
+### Backend (`Chat-Backend/.env`)
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |

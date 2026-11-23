@@ -7,7 +7,7 @@ Production-grade, high-performance Java backend built with **Spring Boot 3.3**, 
 ## 🏗️ Architecture & Package Layout
 
 ```
-Backend/
+Chat-Backend/
 ├── .gitignore                          # Standard git ignore for Java/Maven/IntelliJ/VSCode
 ├── pom.xml                             # Maven build configuration with all dependencies
 ├── README.md                           # Comprehensive documentation and developer guide
