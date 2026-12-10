@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { Sparkles, X } from 'lucide-react'
 
 interface SidebarBrandProps {
@@ -15,10 +15,10 @@ export const SidebarBrand: React.FC<SidebarBrandProps> = ({ collapsed, onMobileC
         </div>
         {!collapsed && (
           <div className="flex flex-col truncate">
-            <span className="text-base font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            <span className="text-[length:var(--text-brand-title)] font-bold tracking-tight text-[var(--color-text-primary)] leading-tight">
               ChatApp
             </span>
-            <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
+            <span className="text-[length:var(--text-brand-subtitle)] font-semibold text-orange-600 dark:text-orange-400 uppercase tracking-[0.12em]">
               Admin Console
             </span>
           </div>

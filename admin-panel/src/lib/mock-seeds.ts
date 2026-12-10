@@ -1,4 +1,4 @@
-﻿import {
+import {
   AdminUser,
   AppConfig,
   AuditLog,
@@ -58,29 +58,4 @@ export const INITIAL_APP_CONFIG: AppConfig = {
   updatedAt: new Date().toISOString(),
 }
 
-export const INITIAL_AUDIT_LOGS: AuditLog[] = [
-  {
-    id: 'aud_1',
-    adminId: 'adm_1',
-    adminName: 'Naru Srinivasa',
-    adminEmail: 'admin@chatapp.io',
-    action: 'BROADCAST_SENT',
-    target: 'All Registered Users',
-    details: 'Sent broadcast announcement "ChatApp v2.4.1 is now live!".',
-    ipAddress: '103.25.14.88',
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0',
-    createdAt: '2025-10-14T10:00:00Z',
-  },
-  {
-    id: 'aud_2',
-    adminId: 'adm_1',
-    adminName: 'Naru Srinivasa',
-    adminEmail: 'admin@chatapp.io',
-    action: 'CONFIG_UPDATE',
-    target: 'System Feature Flags',
-    details: 'Updated media upload limit to 50MB and enabled stories flag.',
-    ipAddress: '103.25.14.88',
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0',
-    createdAt: '2025-10-15T09:15:00Z',
-  },
-]
+export const INITIAL_AUDIT_LOGS: AuditLog[] = []

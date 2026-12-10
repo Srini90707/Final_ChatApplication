@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { NavLink } from 'react-router-dom'
 import { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -27,10 +27,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ items, collapsed, onItem
             onClick={onItemClick}
             className={({ isActive }) =>
               cn(
-                'group flex items-center rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 relative',
+                'group flex items-center rounded-xl px-3 py-2.5 text-[length:var(--text-nav-item)] font-medium leading-[1.4] transition-all duration-150 relative',
                 isActive
-                  ? 'bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400 font-semibold'
-                  : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800/80 hover:text-stone-900 dark:hover:text-stone-100',
+                  ? 'bg-[#FFF1E6] text-[#EA580C] dark:bg-orange-950/60 dark:text-orange-400 font-semibold'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[#F8FAFC] dark:hover:bg-stone-800/80 hover:text-[var(--color-text-primary)]',
                 collapsed && 'justify-center px-2'
               )
             }

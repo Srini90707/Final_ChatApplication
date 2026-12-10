@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, Sliders } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -15,12 +15,37 @@ import { useNotifications } from '@/features/notifications/hooks/useNotification
 import { ROUTES } from '@/config/routes'
 
 export const DashboardOverviewPage: React.FC = () => {
-  const { data: stats, isLoading: statsLoading } = useDashboardStats(7)
+  const {
+    data: stats,
+    isLoading: statsLoading,
+    isError: statsError,
+    refetch: refetchStats,
+  } = useDashboardStats(7)
   const { data: config, isLoading: configLoading } = useAppConfig()
   const { data: notifications = [], isLoading: notifsLoading } = useNotifications()
 
-  if (statsLoading || configLoading || notifsLoading || !stats) {
+  if (statsLoading || configLoading || notifsLoading) {
     return <Loader text="Loading system console overview..." />
+  }
+
+  if (statsError || !stats) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
+        <p className="text-base font-semibold text-[#172033] dark:text-stone-100">
+          Unable to load dashboard overview
+        </p>
+        <p className="text-sm text-[#64748B] dark:text-stone-400 mt-1 max-w-md">
+          The server returned an error or your session may have expired. Please try again or sign in again.
+        </p>
+        <Button
+          type="button"
+          onClick={() => refetchStats()}
+          className="mt-4 bg-[#F97316] hover:bg-[#EA580C] text-white"
+        >
+          Retry
+        </Button>
+      </div>
+    )
   }
 
   const latestBroadcast = notifications[0]

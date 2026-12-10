@@ -128,7 +128,7 @@ public class MediaController {
      * Serve uploaded images, videos, audio, and documents with Range request support for streaming.
      * GET /uploads/{fileName}
      */
-    @GetMapping({"/uploads/{fileName:.+}", "/uploads/{fileName}"})
+    @GetMapping("/uploads/{fileName}")
     public ResponseEntity<StreamingResponseBody> serveFile(
             @PathVariable("fileName") String fileName,
             @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader) {

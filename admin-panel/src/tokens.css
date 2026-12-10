@@ -1,0 +1,40 @@
+/* Central Typography & Visual Polish Tokens */
+:root {
+  /* Font Families */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Type Scale */
+  --text-page-title: clamp(22px, 2.5vw, 28px);
+  --text-page-subtitle: 14px;
+  --text-section-title: 16px;
+  --text-stat-label: 13px;
+  --text-stat-value: 32px;
+  --text-stat-helper: 12.5px;
+  --text-nav-item: 14px;
+  --text-brand-title: 18px;
+  --text-brand-subtitle: 10.5px;
+  --text-badge: 11.5px;
+  --text-table: 13.5px;
+  --text-table-header: 12px;
+  --text-button: 13.5px;
+  --text-header: 14px;
+
+  /* Text Colors (Light Mode) */
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #475569;
+  --color-text-muted: #94A3B8;
+
+  /* Card & Surface Polish */
+  --card-radius: 16px;
+  --card-border: #F1E5DC;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.dark {
+  --color-text-primary: #F1F5F9;
+  --color-text-secondary: #94A3B8;
+  --color-text-muted: #64748B;
+  --card-border: rgba(255, 255, 255, 0.08);
+}

@@ -18,7 +18,7 @@ import java.util.Map;
 
 @Slf4j
 @RestController
-@RequestMapping({"/connection", "/api/v1/connection"})
+@RequestMapping("/connection")
 @RequiredArgsConstructor
 public class ConnectionController {
 

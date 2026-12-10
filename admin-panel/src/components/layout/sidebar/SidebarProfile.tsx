@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { AdminUser } from '@/types'
 
@@ -29,11 +29,11 @@ export const SidebarProfile: React.FC<SidebarProfileProps> = ({
             </div>
           )}
           <div className="truncate flex-1">
-            <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+            <p className="text-[13px] font-semibold text-[#172033] dark:text-stone-100 truncate leading-[1.4]">
               {user.name}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase bg-orange-200/60 text-orange-800 dark:bg-orange-900/60 dark:text-orange-300">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-orange-200/60 text-orange-800 dark:bg-orange-900/60 dark:text-orange-300">
                 {user.role}
               </span>
             </div>

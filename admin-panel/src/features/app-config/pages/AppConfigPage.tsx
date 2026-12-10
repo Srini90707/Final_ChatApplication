@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { Save, CheckCircle2, ShieldCheck } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -21,8 +21,21 @@ export const AppConfigPage: React.FC = () => {
     updateFeature,
   } = useAppConfigForm()
 
-  if (isLoading || !config) {
+  if (isLoading) {
     return <Loader text="Loading global application configuration..." />
+  }
+
+  if (!config) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
+        <p className="text-base font-semibold text-[#172033] dark:text-stone-100">
+          Unable to load application configuration
+        </p>
+        <p className="text-sm text-[#64748B] dark:text-stone-400 mt-1 max-w-md">
+          The server returned an error or your session may have expired. Please refresh or sign in again.
+        </p>
+      </div>
+    )
   }
 
   return (

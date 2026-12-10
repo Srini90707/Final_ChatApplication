@@ -97,7 +97,7 @@ public class UserController {
      * Register or update user's E2EE public key
      * POST /user/public-key or POST /user/keys
      */
-    @PostMapping({"/public-key", "/keys"})
+    @PostMapping("/public-key")
     public ResponseEntity<java.util.Map<String, Object>> updatePublicKey(
             @RequestBody java.util.Map<String, String> payload,
             java.security.Principal principal
@@ -125,7 +125,7 @@ public class UserController {
      * Retrieve recipient's E2EE public key for encrypting messages
      * GET /user/public-key/{number} or GET /user/keys/{number}
      */
-    @GetMapping({"/public-key/{number}", "/keys/{number}"})
+    @GetMapping("/public-key/{number}")
     public ResponseEntity<java.util.Map<String, Object>> getPublicKey(@PathVariable("number") String number) {
         String publicKey = userService.getPublicKey(number);
         if (publicKey == null || publicKey.isBlank()) {

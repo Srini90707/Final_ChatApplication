@@ -16,27 +16,15 @@ import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 import java.util.Optional;
 
-/**
- * Production-ready REST controller for the Meet Safe safety session ecosystem.
- * Supports starting sessions, real-time GPS telemetry updates, check-in confirmations,
- * duration extensions, emergency triggers, active session queries, and safety session history.
- *
- * All caller ID resolutions and security verifications are delegated to MeetSafeHelper,
- * ensuring clean separation of concerns and maximum throughput.
- */
 @Slf4j
 @RestController
-@RequestMapping({"/api/v1/meetsafe", "/meetsafe"})
+@RequestMapping("/api/v1/meetsafe")
 @RequiredArgsConstructor
 public class MeetSafeController {
 
     private final MeetSafeService meetSafeService;
     private final MeetSafeHelper helper;
 
-    /**
-     * POST /api/v1/meetsafe/start
-     * Initiates a new safety session with a designated trusted friend.
-     */
     @PostMapping("/start")
     public ResponseEntity<MeetSafeSessionDto> startSession(
             @Valid @RequestBody StartMeetSafeRequest request,
@@ -52,10 +40,6 @@ public class MeetSafeController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    /**
-     * PUT /api/v1/meetsafe/{sessionId}/location
-     * Ingests real-time GPS coordinates and broadcasts them via WebSocket to the trusted friend.
-     */
     @PutMapping("/{sessionId}/location")
     public ResponseEntity<MeetSafeSessionDto> updateLocation(
             @PathVariable("sessionId") String sessionId,
@@ -72,10 +56,6 @@ public class MeetSafeController {
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * POST /api/v1/meetsafe/{sessionId}/safe
-     * Initiator confirms safety ("I'm Safe"), ending the session and notifying the friend.
-     */
     @PostMapping("/{sessionId}/safe")
     public ResponseEntity<MeetSafeSessionDto> markSafe(
             @PathVariable("sessionId") String sessionId,
@@ -91,10 +71,6 @@ public class MeetSafeController {
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * POST /api/v1/meetsafe/{sessionId}/extend
-     * Extends the session duration by additional minutes.
-     */
     @PostMapping("/{sessionId}/extend")
     public ResponseEntity<MeetSafeSessionDto> extendSession(
             @PathVariable("sessionId") String sessionId,
@@ -111,11 +87,7 @@ public class MeetSafeController {
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * POST /api/v1/meetsafe/{sessionId}/emergency or /sos
-     * Panic button: escalates immediately to emergency status and alerts the trusted friend.
-     */
-    @PostMapping({"/{sessionId}/emergency", "/{sessionId}/sos"})
+    @PostMapping("/{sessionId}/emergency")
     public ResponseEntity<MeetSafeSessionDto> triggerEmergency(
             @PathVariable("sessionId") String sessionId,
             @RequestParam(value = "userId", required = false) String userId,
@@ -130,10 +102,6 @@ public class MeetSafeController {
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * GET /api/v1/meetsafe/active
-     * Retrieves the current user's active session (as initiator or trusted friend).
-     */
     @GetMapping("/active")
     public ResponseEntity<MeetSafeSessionDto> getActiveSession(
             @RequestParam(value = "userId", required = false) String userId,
@@ -149,10 +117,6 @@ public class MeetSafeController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
-    /**
-     * GET /api/v1/meetsafe/{sessionId}
-     * Retrieves full session details by ID (initiator or trusted friend only).
-     */
     @GetMapping("/{sessionId}")
     public ResponseEntity<MeetSafeSessionDto> getSessionById(
             @PathVariable("sessionId") String sessionId,
@@ -168,10 +132,6 @@ public class MeetSafeController {
         return ResponseEntity.ok(dto);
     }
 
-    /**
-     * DELETE /api/v1/meetsafe/{sessionId}
-     * Cancels an ongoing safety session (initiator only).
-     */
     @DeleteMapping("/{sessionId}")
     public ResponseEntity<MeetSafeSessionDto> cancelSession(
             @PathVariable("sessionId") String sessionId,
@@ -187,10 +147,6 @@ public class MeetSafeController {
         return ResponseEntity.ok(cancelled);
     }
 
-    /**
-     * GET /api/v1/meetsafe/history
-     * Retrieves paginated safety session history for the caller.
-     */
     @GetMapping("/history")
     public ResponseEntity<Page<MeetSafeSessionDto>> getSessionHistory(
             @RequestParam(value = "page", defaultValue = "0") int page,

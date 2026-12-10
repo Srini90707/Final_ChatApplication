@@ -27,7 +27,7 @@ public class NotificationController {
      * Send broadcast push notification to every registered user device.
      * Mapped to both "/api/admin/notifications" (Admin Console) and "/notifications/broadcast".
      */
-    @PostMapping({"/api/admin/notifications", "/notifications/broadcast"})
+    @PostMapping("/api/admin/notifications")
     public ResponseEntity<Map<String, Object>> sendBroadcast(
             @Valid @RequestBody BroadcastNotificationRequest request) {
 
@@ -67,7 +67,7 @@ public class NotificationController {
     /**
      * Get list of recent broadcast notifications dispatched by Admin.
      */
-    @GetMapping({"/api/admin/notifications", "/notifications/history"})
+    @GetMapping("/api/admin/notifications")
     public ResponseEntity<Map<String, Object>> getBroadcastHistory() {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("success", true);

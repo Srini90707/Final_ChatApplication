@@ -18,7 +18,7 @@ public class AdminController {
     private final AdminService adminService;
 
    
-    @PostMapping({"/api/admin/auth/login", "/api/admin/login", "/admin/login"})
+    @PostMapping("/api/admin/auth/login")
     public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> payload) {
         String email = payload.get("email");
         String password = payload.get("password");
@@ -43,7 +43,7 @@ public class AdminController {
     /**
      * Admin logout endpoint.
      */
-    @PostMapping({"/api/admin/auth/logout", "/api/admin/logout"})
+    @PostMapping("/api/admin/auth/logout")
     public ResponseEntity<Map<String, Object>> logout() {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("success", true);
@@ -51,7 +51,7 @@ public class AdminController {
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping({"/api/admin/auth/reset-password", "/api/admin/auth/forgot-password", "/reset-password", "/forgot-password"})
+    @PostMapping("/api/admin/auth/reset-password")
     public ResponseEntity<Map<String, Object>> resetPassword(@RequestBody Map<String, String> payload) {
         String email = payload.get("email");
         String newPassword = payload.get("newPassword");

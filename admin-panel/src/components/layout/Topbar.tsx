@@ -1,4 +1,4 @@
-﻿import React from 'react'
+import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Menu, Search } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/useAuth'
@@ -27,7 +27,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           .replace(/\b\w/g, (l) => l.toUpperCase())
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6">
+    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6">
       {/* Left: Mobile trigger & Breadcrumbs */}
       <div className="flex items-center gap-3">
         <button
@@ -38,15 +38,17 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           <Menu className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-[14px]">
           <Link
             to={ROUTES.DASHBOARD}
-            className="text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 font-medium"
+            className="text-[#64748B] hover:text-[#172033] dark:hover:text-stone-100 font-medium"
           >
             Admin
           </Link>
-          <span className="text-stone-300 dark:text-stone-600">/</span>
-          <span className="font-semibold text-stone-900 dark:text-stone-100">{currentRouteTitle}</span>
+          <span className="text-slate-300 dark:text-stone-600">/</span>
+          <span className="text-[15px] font-semibold text-[#172033] dark:text-stone-100">
+            {currentRouteTitle}
+          </span>
         </div>
       </div>
 
@@ -56,7 +58,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
           <Input
             placeholder="Quick search broadcasts, configs, or audit logs..."
-            className="pl-9.5 h-9 rounded-full bg-stone-100/80 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700 text-xs focus-visible:ring-orange-400/40 focus-visible:border-orange-500"
+            className="pl-9.5 h-10 rounded-full bg-slate-100/80 dark:bg-stone-800/60 border-[#E2E8F0] dark:border-stone-700 text-[length:var(--text-header)] placeholder:text-[var(--color-text-muted)] focus-visible:ring-orange-400/40 focus-visible:border-[#F97316]"
           />
         </div>
       </div>
