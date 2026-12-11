@@ -17,6 +17,13 @@ spring:
     multipart:
       max-file-size: 100MB
       max-request-size: 110MB
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      base-url: https://api.groq.com/openai
+      chat:
+        options:
+          model: openai/gpt-oss-20b
 
 server:
   port: ${PORT:8085}

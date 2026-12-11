@@ -35,18 +35,17 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/otp/**").permitAll()
-                        .requestMatchers("/user/register", "/user/login", "/user/retrive/**", "/user/retrieve/**", "/user/search/**", "/user/check/**", "/user/public-key/**", "/user/keys/**", "/user/public-key", "/user/keys").permitAll()
+                        .requestMatchers("/user/register", "/user/login", "/user/retrive/**", "/user/search/**", "/user/check/**", "/user/public-key/**", "/user/public-key").permitAll()
                         .requestMatchers("/jwt/refresh", "/jwt/**").permitAll()
-                        .requestMatchers("/api/admin/auth/login", "/api/admin/login", "/admin/login").permitAll()
-                        .requestMatchers("/api/admin/auth/forgot-password", "/api/admin/forgot-password", "/forgot-password").permitAll()
-                        .requestMatchers("/api/admin/auth/reset-password", "/api/admin/reset-password", "/reset-password").permitAll()
+                        .requestMatchers("/api/admin/auth/login", "/api/admin/auth/reset-password").permitAll()
                         .requestMatchers("/call/**", "/api/calls/**", "/api/v1/call/**").permitAll()
                         .requestMatchers("/api/chats/**", "/chats/**").permitAll()
+                        .requestMatchers("/api/ai/**").permitAll()
 
                         .requestMatchers("/media/**", "/uploads/**").permitAll()
                         .requestMatchers("/ws/**", "/ws", "/ws-sockjs/**", "/ws-sockjs").permitAll()
 
-                        .requestMatchers("/actuator/health", "/actuator/info", "/health", "/api/health").permitAll()
+                        .requestMatchers("/health").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
 
