@@ -1,16 +1,11 @@
+import { BASE_URL, WS_URL as ENV_WS_URL } from '@/config/env';
 import { storageService } from '@/services/storage/storageService';
 import { logger } from '@/utils/logger';
 
-export const DEFAULT_BACKEND_HOST = '192.168.1.32';
-export const DEFAULT_BACKEND_PORT = 8085;
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}`;
-export const WS_URL = process.env.EXPO_PUBLIC_WS_URL || `ws://${DEFAULT_BACKEND_HOST}:${DEFAULT_BACKEND_PORT}/ws`;
-
-// Production Cloud URL (commented out)
-// export const API_BASE = "https://srinichat.duckdns.org";
-// export const WS_URL   = "wss://srinichat.duckdns.org/ws";
-// export const DEFAULT_BACKEND_HOST = 'srinichat.duckdns.org';
-// export const DEFAULT_BACKEND_PORT = 443;
+export const DEFAULT_BACKEND_HOST = 'srinichat.duckdns.org';
+export const DEFAULT_BACKEND_PORT = 443;
+export const API_BASE = BASE_URL;
+export const WS_URL = ENV_WS_URL;
 
 export const DEFAULT_BASE_URL = API_BASE;
 export const SERVER_STORAGE_KEY = 'chat_app_server_url';
@@ -47,8 +42,8 @@ class ServerConfigService {
     try {
       const storedUrl = await storageService.getServerUrl();
       if (storedUrl) {
-        // If stored URL points to outdated IP 192.168.1.26, clear it to use the new default
-        if (storedUrl.includes('192.168.1.26')) {
+        // If stored URL points to an old LAN IP, clear it to use the production default
+        if (storedUrl.includes('192.168.')) {
           logger.info(`Clearing outdated server URL: ${storedUrl}`);
           await storageService.clearServerUrl();
           this.activeBaseUrl = DEFAULT_BASE_URL;

@@ -196,7 +196,7 @@ const ServerConfigDialog: React.FC<Pick<ServerConfigModalProps, 'onClose' | 'onS
             label="Backend Server URL"
             value={inputUrl}
             onChangeText={handleTextChange}
-            placeholder="http://192.168.1.20:8085"
+            placeholder="https://srinichat.duckdns.org"
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
