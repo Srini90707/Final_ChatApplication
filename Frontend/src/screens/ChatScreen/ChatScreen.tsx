@@ -14,6 +14,7 @@ import { ChatHeader, ChatSearchBar, MessageInput, MessageList } from '@/componen
 import { AtmosphericBackground, Loading } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { connectionApi } from '@/services/connection/connectionApi';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { useAuth } from '@/hooks/useAuth';
@@ -28,6 +29,7 @@ interface ChatScreenProps {
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   const { theme } = useTheme();
+  const [isChatMuted, setIsChatMuted] = useState(false);
   const styles = useThemedStyles(createStyles);
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || 'user-me';
@@ -240,7 +242,65 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
           isBlockedByThem={blockStatus.blockedByThem}
           onBlockUser={() => setBlockStatus({ blocked: true, blockedByMe: true, blockedByThem: false })}
           onUnblockUser={() => setBlockStatus({ blocked: false, blockedByMe: false, blockedByThem: false })}
+          isMuted={isChatMuted}
+          onMuteChange={setIsChatMuted}
         />
+      )}
+
+      {/* Muted Notifications Banner */}
+      {isChatMuted && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+            backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
+            borderBottomWidth: 1,
+            borderBottomColor: theme.isDark ? 'rgba(245, 158, 11, 0.25)' : '#FDE68A',
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons
+              name="notifications-off"
+              size={15}
+              color={theme.isDark ? '#FBBF24' : '#B45309'}
+            />
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontWeight: '500',
+                color: theme.isDark ? '#FDE68A' : '#92400E',
+              }}
+            >
+              Notifications are muted for this chat
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={async () => {
+              const targetId = partner?.mobileNumber || partner?.id || userId;
+              if (!targetId) return;
+              try {
+                await chatMuteApi.unmuteChat(targetId);
+                setIsChatMuted(false);
+              } catch {
+                // Keep current state if unmute fails
+              }
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontWeight: '700',
+                color: theme.isDark ? '#FBBF24' : '#B45309',
+              }}
+            >
+              Unmute
+            </Text>
+          </TouchableOpacity>
+        </View>
       )}
 
       {/* Active Safety Session Banner */}

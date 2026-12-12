@@ -160,6 +160,7 @@ class WebSocketService {
         this.safeSend('SUBSCRIBE\nid:sub-typing\ndestination:/user/queue/typing\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-call\ndestination:/user/queue/call\n\n\0');
         this.safeSend('SUBSCRIBE\nid:sub-connections\ndestination:/user/queue/connections\n\n\0');
+        this.safeSend('SUBSCRIBE\nid:sub-presence\ndestination:/topic/presence\n\n\0');
 
         // Also subscribe directly to user call topic to ensure delivery across phone number variations
         if (this.currentUserId) {
@@ -228,6 +229,14 @@ class WebSocketService {
             console.log('[WebSocket Received Call Signal]', normalizedData.type, 'callId:', normalizedData.callId, 'caller:', normalizedData.callerId);
             this.callListeners.forEach((fn) => {
               try { fn(normalizedData); } catch (e) { console.warn('Error in call listener:', e); }
+            });
+            continue;
+          }
+
+          // Presence updates: destination: /topic/presence
+          if (frameDest === '/topic/presence' && data.userId) {
+            this.statusListeners.forEach((fn) => {
+              try { fn({ userId: data.userId, isOnline: Boolean(data.isOnline) }); } catch {}
             });
             continue;
           }

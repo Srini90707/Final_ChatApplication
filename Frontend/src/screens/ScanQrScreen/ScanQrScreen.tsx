@@ -137,7 +137,7 @@ export const ScanQrScreen: React.FC = () => {
         </View>
         <Text style={styles.permissionTitle}>Camera Access Required</Text>
         <Text style={styles.permissionSubtitle}>
-          ChatApp needs camera permission to scan your friend's QR code and instantly connect.
+          ChatApp needs camera permission to scan your friend&apos;s QR code and instantly connect.
         </Text>
         <GradientButton
           title="Grant Camera Access"

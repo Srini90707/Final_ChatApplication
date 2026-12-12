@@ -14,16 +14,14 @@ export default function AddViaLinkRoute() {
   const router = useRouter();
   const { t } = useLocalSearchParams<{ t: string }>();
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(t));
   const [claimResult, setClaimResult] = useState<QrClaimResponseDto | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(
+    t ? null : 'No invite token found in link.'
+  );
 
   useEffect(() => {
-    if (!t) {
-      setErrorMsg('No invite token found in link.');
-      setIsLoading(false);
-      return;
-    }
+    if (!t) return;
 
     const claim = async () => {
       try {

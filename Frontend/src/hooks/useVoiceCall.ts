@@ -321,12 +321,23 @@ export function useVoiceCall() {
           break;
 
         case 'CALL_REJECT':
-        case 'CALL_END':
+        case 'CALL_END': {
+          const wasCalling = callStateRef.current === 'CALLING';
           if (signal.callId) {
             notifee.cancelNotification(signal.callId).catch(() => {});
           }
           cleanupCall();
+          if (signal.type === 'CALL_REJECT' && wasCalling) {
+            const reason = (signal as any)?.reason;
+            Alert.alert(
+              reason === 'BUSY' ? 'User Busy' : 'Call Declined',
+              reason === 'BUSY'
+                ? 'The person you are calling is on another call.'
+                : 'Your call was declined.'
+            );
+          }
           break;
+        }
 
         default:
           break;

@@ -25,6 +25,8 @@ export interface ChatHeaderProps {
   isBlockedByThem?: boolean;
   onUnblockUser?: () => void;
   onSearchInChat?: () => void;
+  isMuted?: boolean;
+  onMuteChange?: (isMuted: boolean) => void;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -36,6 +38,8 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   isBlockedByThem = false,
   onUnblockUser,
   onSearchInChat,
+  isMuted: controlledIsMuted,
+  onMuteChange,
 }) => {
   const router = useRouter();
   const { theme } = useTheme();
@@ -43,16 +47,23 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const { startCall } = useCall();
   const { activeSession, openLiveTracking } = useMeetSafe();
   const [isActionsSheetVisible, setActionsSheetVisible] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [internalIsMuted, setInternalIsMuted] = useState(false);
 
-  const effectiveUserId = user?.id || targetUserId;
+  const isMuted = controlledIsMuted !== undefined ? controlledIsMuted : internalIsMuted;
+  const handleMuteChange = (muted: boolean) => {
+    setInternalIsMuted(muted);
+    onMuteChange?.(muted);
+  };
+
+  const effectiveUserId = user?.mobileNumber || user?.id || targetUserId;
   const effectiveUserName = user?.name || effectiveUserId;
 
   useEffect(() => {
     if (!effectiveUserId) return;
-    setIsMuted(chatMuteApi.isChatMutedLocally(effectiveUserId));
+    const localMuted = chatMuteApi.isChatMutedLocally(effectiveUserId);
+    handleMuteChange(localMuted);
     chatMuteApi.getMuteStatus(effectiveUserId).then((res) => {
-      setIsMuted(res.isMuted);
+      handleMuteChange(res.isMuted);
     }).catch(() => {});
   }, [effectiveUserId]);
 
@@ -203,7 +214,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         isBlockedByThem={isBlockedByThem}
         onUnblockUser={onUnblockUser}
         isMuted={isMuted}
-        onMuteChange={setIsMuted}
+        onMuteChange={handleMuteChange}
         onViewContact={handleProfilePress}
       />
     </View>

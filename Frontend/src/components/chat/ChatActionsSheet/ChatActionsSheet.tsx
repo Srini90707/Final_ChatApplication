@@ -132,12 +132,13 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   const handleBlockToggle = () => {
     onClose();
     if (isBlocked) {
-      // Unblock in 1 step directly
+      // Unblock optimistically in 1 step
       if (!targetId) return;
+      onUnblockUser?.();
       connectionApi
         .unblockUser(targetId)
-        .then(() => onUnblockUser?.())
         .catch((err: any) => {
+          onBlockUser?.();
           Alert.alert('Error', err?.message || 'Unable to unblock contact.');
         });
     } else {
@@ -152,10 +153,11 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
             style: 'destructive',
             onPress: async () => {
               if (!targetId) return;
+              onBlockUser?.();
               try {
                 await connectionApi.blockUser(targetId);
-                onBlockUser?.();
               } catch (err: any) {
+                onUnblockUser?.();
                 Alert.alert('Error', err?.message || 'Unable to block contact.');
               }
             },
@@ -201,16 +203,6 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
                   },
                 ]}
               >
-                {/* 1. View Contact */}
-                <TouchableOpacity
-                  style={styles.menuItem}
-                  onPress={handleViewContact}
-                  activeOpacity={0.65}
-                >
-                  <Text style={[styles.menuItemText, { color: theme.colors.textPrimary }]}>
-                    View contact
-                  </Text>
-                </TouchableOpacity>
 
                 {/* 2. Search */}
                 <TouchableOpacity

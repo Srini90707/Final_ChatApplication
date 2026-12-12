@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   RefreshControl,
@@ -91,11 +93,21 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
     }
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
   useEffect(() => {
     loadData();
 
     // Subscribe to live connection STOMP WebSocket frames
-    const unsubscribe = websocketService.subscribeToConnections(() => {
+    const unsubscribe = websocketService.subscribeToConnections((payload: any) => {
+      if (payload?.status === 'REJECTED') {
+        const name = payload.receiverName || payload.receiverId || 'The user';
+        Alert.alert('Request Rejected', `${name} rejected your connection request.`);
+      }
       loadData();
     });
 

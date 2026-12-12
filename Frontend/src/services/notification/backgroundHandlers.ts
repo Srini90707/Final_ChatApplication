@@ -105,6 +105,7 @@ setBackgroundMessageHandler(getMessaging(), async (remoteMessage: RemoteMessage)
         ongoing: true,
         autoCancel: false,
         timeoutAfter: 30000,
+        sound: 'default',
         loopSound: true,
         visibility: AndroidVisibility.PUBLIC,
         fullScreenAction: {

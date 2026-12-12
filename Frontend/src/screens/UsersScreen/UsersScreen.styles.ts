@@ -5,7 +5,7 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#0B1120' : '#F8FAFC',
+      backgroundColor: theme.isDark ? '#0B1120' : '#F8FAFF',
     },
 
     /* Seamless Airy Header Section */
@@ -32,10 +32,10 @@ export const createStyles = (theme: Theme) =>
       gap: 10,
     },
     headerLargeTitle: {
-      fontSize: 34,
-      fontWeight: '800',
+      fontSize: 28,
+      fontWeight: '700',
       color: theme.isDark ? '#F8FAFC' : '#0F172A',
-      letterSpacing: -0.6,
+      letterSpacing: -0.5,
     },
     headerTitleUnderline: {
       width: 60,

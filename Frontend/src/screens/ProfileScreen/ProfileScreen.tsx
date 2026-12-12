@@ -584,33 +584,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             <Ionicons name="chevron-forward" size={18} color={chevronColor} />
           </TouchableOpacity>
 
-          {/* Row 2: Appearance */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => setShowThemeModal(true)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Appearance"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="brush" size={20} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Appearance</Text>
-              <Text style={styles.menuSubtitle}>
-                {themeMode === 'dark' ? 'Dark theme active' : 'Light theme active'}
-              </Text>
-            </View>
-            <View style={styles.menuTrailing}>
-              <View style={styles.appearanceBadgeContainer}>
-                <Text style={styles.appearanceBadge}>
-                  {themeMode === 'dark' ? 'Dark' : 'Light'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-            </View>
-          </TouchableOpacity>
-
           {/* Row 3: Blocked Contacts */}
           <TouchableOpacity
             style={styles.menuItem}

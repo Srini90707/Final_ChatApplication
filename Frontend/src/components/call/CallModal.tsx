@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Text,
   TouchableOpacity,
+  Vibration,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -57,6 +58,25 @@ export const CallModal: React.FC<CallModalProps> = ({
   onToggleVideoMute,
 }) => {
   const styles = useThemedStyles(createStyles);
+  const [isLocalMain, setIsLocalMain] = useState(false);
+
+  useEffect(() => {
+    if (!visible || callState === 'IDLE') {
+      setIsLocalMain(false);
+    }
+  }, [visible, callState]);
+
+  // Vibrate while incoming call is ringing in foreground; stop immediately on accept/reject/end
+  useEffect(() => {
+    if (visible && callState === 'INCOMING') {
+      Vibration.vibrate([0, 500, 1000], true);
+    } else {
+      Vibration.cancel();
+    }
+    return () => {
+      Vibration.cancel();
+    };
+  }, [visible, callState]);
 
   if (!visible || callState === 'IDLE') return null;
 
@@ -88,8 +108,23 @@ export const CallModal: React.FC<CallModalProps> = ({
       <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
         <StatusBar style="light" />
         <View style={styles.videoContainer}>
-          {/* Main Remote Video or Connecting Placeholder */}
-          {remoteUid !== null && remoteUid !== undefined && remoteUid > 0 ? (
+          {/* Main Full-Screen Video (Remote by default, or Local when swapped) */}
+          {isLocalMain ? (
+            !isVideoMuted ? (
+              <AgoraVideoView
+                uid={0}
+                renderMode={1}
+                style={styles.fullScreenVideo}
+              />
+            ) : (
+              <View style={styles.remoteVideoPlaceholder}>
+                <View style={styles.avatarPlaceholder}>
+                  <Ionicons name="videocam-off" size={40} color="#94A3B8" />
+                </View>
+                <Text style={styles.remotePlaceholderText}>Camera Off</Text>
+              </View>
+            )
+          ) : remoteUid !== null && remoteUid !== undefined && remoteUid > 0 ? (
             <AgoraVideoView
               uid={remoteUid}
               channelId={activeCall?.channelName}
@@ -112,14 +147,28 @@ export const CallModal: React.FC<CallModalProps> = ({
             </View>
           )}
 
-          {/* Picture-in-Picture Local User Camera Stream */}
+          {/* Picture-in-Picture Video (Tap to swap full-screen & PiP) */}
           <TouchableOpacity
             style={styles.pipContainer}
-            onPress={onSwitchCamera}
+            onPress={() => setIsLocalMain((prev) => !prev)}
             activeOpacity={0.9}
-            accessibilityLabel="Tap to switch camera"
+            accessibilityLabel="Tap to swap video views"
           >
-            {!isVideoMuted ? (
+            {isLocalMain ? (
+              remoteUid !== null && remoteUid !== undefined && remoteUid > 0 ? (
+                <AgoraVideoView
+                  uid={remoteUid}
+                  channelId={activeCall?.channelName}
+                  zOrderMediaOverlay={true}
+                  renderMode={1}
+                  style={styles.pipVideo}
+                />
+              ) : (
+                <View style={styles.pipMutedPlaceholder}>
+                  <Text style={styles.pipMutedText}>Connecting...</Text>
+                </View>
+              )
+            ) : !isVideoMuted ? (
               <AgoraVideoView
                 uid={0}
                 zOrderMediaOverlay={true}

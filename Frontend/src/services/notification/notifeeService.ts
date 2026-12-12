@@ -16,6 +16,7 @@ import {
 let isForegroundConfigured = false;
 let navigationCallback: ((chatId: string) => void) | null = null;
 let callLaunchCallback: ((callData: any) => void) | null = null;
+const recentlyDisplayedMessageIds = new Set<string>();
 
 export const setNotificationNavigationHandler = (handler: (chatId: string) => void) => {
   navigationCallback = handler;
@@ -86,6 +87,13 @@ export function setupNotifeeForeground(
     if (isChatActive(chatId) || chatMuteApi.isChatMutedLocally(chatId)) {
       return;
     }
+
+    // Deduplicate: prevent showing the same message notification twice
+    if (recentlyDisplayedMessageIds.has(messageId)) {
+      return;
+    }
+    recentlyDisplayedMessageIds.add(messageId);
+    setTimeout(() => recentlyDisplayedMessageIds.delete(messageId), 15000);
 
     await ensureMessagesChannel();
 
