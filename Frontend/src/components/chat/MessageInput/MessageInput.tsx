@@ -276,8 +276,22 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+const QUICK_EMOJIS = [
+  '😀', '😂', '🥰', '😍', '🤩', '😎', '🥳', '😭',
+  '😡', '🤔', '👍', '👎', '❤️', '🔥', '🎉', '🙏',
+  '👏', '💯', '✨', '🤝', '😴', '🤗', '😇', '😜',
+];
+
+const QUICK_STICKERS = [
+  '👋', '🎉', '❤️', '🔥', '😂', '🥳', '🙏', '💯',
+  '🚀', '⭐', '💎', '🏆',
+];
+
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [pickerTab, setPickerTab] = useState<'emoji' | 'sticker'>('emoji');
+
   const handleEmoji = () => {
-    setText((prev) => prev + ' 😊');
+    setShowEmojiPicker((prev) => !prev);
   };
 
   // 7. Voice Note Recording Handlers
@@ -508,6 +522,79 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             )}
           </TouchableOpacity>
         </View>
+
+        {showEmojiPicker && (
+          <View
+            style={{
+              height: 220,
+              backgroundColor: theme.isDark ? '#0F172A' : '#FFFFFF',
+              borderTopWidth: 1,
+              borderTopColor: theme.isDark ? '#1E293B' : '#E5EAF5',
+              paddingHorizontal: 12,
+              paddingTop: 8,
+            }}
+          >
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              <TouchableOpacity
+                onPress={() => setPickerTab('emoji')}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: pickerTab === 'emoji' ? '#2563EB' : (theme.isDark ? '#1E293B' : '#F1F5F9'),
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '600', color: pickerTab === 'emoji' ? '#FFFFFF' : theme.colors.textSecondary }}>
+                  Emojis
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setPickerTab('sticker')}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: pickerTab === 'sticker' ? '#2563EB' : (theme.isDark ? '#1E293B' : '#F1F5F9'),
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '600', color: pickerTab === 'sticker' ? '#FFFFFF' : theme.colors.textSecondary }}>
+                  Stickers
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
+              {pickerTab === 'emoji'
+                ? QUICK_EMOJIS.map((emoji) => (
+                    <TouchableOpacity
+                      key={emoji}
+                      onPress={() => setText((prev) => prev + emoji)}
+                      style={{ width: '11%', alignItems: 'center', paddingVertical: 6 }}
+                    >
+                      <Text style={{ fontSize: 24 }}>{emoji}</Text>
+                    </TouchableOpacity>
+                  ))
+                : QUICK_STICKERS.map((sticker) => (
+                    <TouchableOpacity
+                      key={sticker}
+                      onPress={() => {
+                        onSendMessage(sticker);
+                        setShowEmojiPicker(false);
+                      }}
+                      style={{
+                        width: '22%',
+                        alignItems: 'center',
+                        paddingVertical: 10,
+                        borderRadius: 14,
+                        backgroundColor: theme.isDark ? '#1E293B' : '#F8FAFF',
+                      }}
+                    >
+                      <Text style={{ fontSize: 32 }}>{sticker}</Text>
+                    </TouchableOpacity>
+                  ))}
+            </View>
+          </View>
+        )}
       </View>
 
       {/* Attachment Options Bottom Sheet */}

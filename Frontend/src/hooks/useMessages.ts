@@ -113,10 +113,15 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         return;
       }
       setMessages((prev) => {
+        const isOwnEcho = normalizePhone(msg.senderId) === normalizePhone(currentUserId);
         const idx = prev.findIndex(
           (m) =>
             m.id === msg.id ||
-            (Boolean(m.clientMessageId) && Boolean(msg.clientMessageId) && m.clientMessageId === msg.clientMessageId)
+            (Boolean(m.clientMessageId) && Boolean(msg.clientMessageId) && m.clientMessageId === msg.clientMessageId) ||
+            (isOwnEcho &&
+              (m.status === 'sending' || m.id.startsWith('temp-') || m.id.startsWith('local-')) &&
+              m.messageType === msg.messageType &&
+              (m.text === msg.text || m.messageType !== 'text'))
         );
         if (idx !== -1) {
           const copy = [...prev];

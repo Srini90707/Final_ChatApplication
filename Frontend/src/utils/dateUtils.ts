@@ -16,12 +16,22 @@ export function isYesterday(targetDate: Date, today: Date = new Date()): boolean
   return isSameDay(targetDate, yesterday);
 }
 
+function parseUtcDate(dateString: string): Date {
+  const trimmed = dateString.trim();
+  const hasTimezone =
+    trimmed.endsWith('Z') ||
+    /[+-]\d{2}:?\d{2}$/.test(trimmed);
+  const normalized =
+    trimmed.includes('T') && !hasTimezone ? `${trimmed}Z` : trimmed;
+  return new Date(normalized);
+}
+
 /**
  * Format a timestamp into a human-friendly date separator label (e.g., "Today", "Yesterday", "Oct 12, 2026").
  */
 export function formatDateSeparator(dateString: string): string {
   if (!dateString) return '';
-  const date = new Date(dateString);
+  const date = parseUtcDate(dateString);
   const now = new Date();
 
   if (isNaN(date.getTime())) return '';
@@ -48,7 +58,7 @@ export function formatDateSeparator(dateString: string): string {
  */
 export function formatMessageTime(dateString: string): string {
   if (!dateString) return '';
-  const date = new Date(dateString);
+  const date = parseUtcDate(dateString);
   if (isNaN(date.getTime())) return '';
 
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });

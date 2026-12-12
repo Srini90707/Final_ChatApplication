@@ -27,6 +27,7 @@ export async function ensureMessagesChannel(): Promise<string> {
     name: 'Messages',
     importance: AndroidImportance.HIGH,
     vibration: true,
+    sound: 'default',
   });
 }
 

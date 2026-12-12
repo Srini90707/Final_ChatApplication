@@ -345,40 +345,92 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {/* Message Text / Caption */}
           {!!message.text && (
             <View style={[styles.bubbleContent, (isImage || isDoc || isVideo || isAudio) && styles.captionText]}>
-              <Text
-                style={[
-                  styles.messageText,
-                  isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming,
-                ]}
-              >
-                {(() => {
-                  if (!searchQuery || !searchQuery.trim() || !message.text) {
-                    return message.text;
-                  }
-                  const clean = searchQuery.trim();
-                  const regex = new RegExp(`(${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-                  const parts = message.text.split(regex);
-                  if (parts.length <= 1) return message.text;
-                  return parts.map((part, idx) => {
-                    if (part.toLowerCase() === clean.toLowerCase()) {
-                      return (
+              {(() => {
+                const locMatch = message.text.match(/https:\/\/(?:maps\.google\.com\/\?q=[^\s]+|www\.google\.com\/maps[^\s]*)/i);
+                if (locMatch) {
+                  const mapUrl = locMatch[0];
+                  return (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(mapUrl).catch(() => {})}
+                      activeOpacity={0.8}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}
+                    >
+                      <View
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 18,
+                          backgroundColor: isCurrentUser ? 'rgba(255,255,255,0.2)' : '#EAF1FF',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Ionicons
+                          name="location"
+                          size={19}
+                          color={isCurrentUser ? '#FFFFFF' : '#2563EB'}
+                        />
+                      </View>
+                      <View style={{ flexShrink: 1 }}>
                         <Text
-                          key={idx}
                           style={{
-                            backgroundColor: '#DBEAFE',
-                            color: '#1E40AF',
-                            borderRadius: 4,
-                            fontWeight: '700',
+                            fontSize: 15,
+                            fontWeight: '600',
+                            color: isCurrentUser ? '#FFFFFF' : '#0F172A',
                           }}
                         >
-                          {part}
+                          Shared Location
                         </Text>
-                      );
-                    }
-                    return part;
-                  });
-                })()}
-              </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: isCurrentUser ? 'rgba(255,255,255,0.85)' : '#64748B',
+                            marginTop: 2,
+                          }}
+                        >
+                          Tap to open in Maps
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }
+                return (
+                  <Text
+                    style={[
+                      styles.messageText,
+                      isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming,
+                    ]}
+                  >
+                    {(() => {
+                      if (!searchQuery || !searchQuery.trim() || !message.text) {
+                        return message.text;
+                      }
+                      const clean = searchQuery.trim();
+                      const regex = new RegExp(`(${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+                      const parts = message.text.split(regex);
+                      if (parts.length <= 1) return message.text;
+                      return parts.map((part, idx) => {
+                        if (part.toLowerCase() === clean.toLowerCase()) {
+                          return (
+                            <Text
+                              key={idx}
+                              style={{
+                                backgroundColor: '#DBEAFE',
+                                color: '#1E40AF',
+                                borderRadius: 4,
+                                fontWeight: '700',
+                              }}
+                            >
+                              {part}
+                            </Text>
+                          );
+                        }
+                        return part;
+                      });
+                    })()}
+                  </Text>
+                );
+              })()}
 
               {/* Timestamp & Status Footer */}
               <View style={styles.footer}>

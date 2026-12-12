@@ -16,7 +16,6 @@ import {
   ConversationSearchBar,
   EmptyChatsState,
   EmptyOnlineState,
-  EmptyUnreadState,
 } from '@/components/chat';
 import { AtmosphericBackground, ChatSkeletonList, ErrorView, FilterChip } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
@@ -161,13 +160,6 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             onPress={() => setActiveFilter('all')}
           />
           <FilterChip
-            label="Unread"
-            count={unreadCountTotal}
-            showCount={unreadCountTotal > 0}
-            isActive={activeFilter === 'unread'}
-            onPress={() => setActiveFilter('unread')}
-          />
-          <FilterChip
             label="Online"
             count={onlineCountTotal}
             showCount={onlineCountTotal > 0}
@@ -237,15 +229,8 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           </View>
         </View>
       ) : !hasConversations ? (
-        /* Initial Empty State: Distinct dedicated UI for All vs Unread vs Online */
-        activeFilter === 'unread' ? (
-          <View style={styles.emptyStateContainer}>
-            <EmptyUnreadState
-              onStartChat={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-              onViewAll={() => setActiveFilter('all')}
-            />
-          </View>
-        ) : activeFilter === 'online' ? (
+        /* Initial Empty State: Distinct dedicated UI for All vs Online */
+        activeFilter === 'online' ? (
           <View style={styles.emptyStateContainer}>
             <EmptyOnlineState
               onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
@@ -258,15 +243,8 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           />
         )
       ) : filteredUsers.length === 0 && !isSearching ? (
-        /* Filtered Empty State: Dedicated UI when zero unread or zero online contacts exist */
-        activeFilter === 'unread' ? (
-          <View style={styles.emptyStateContainer}>
-            <EmptyUnreadState
-              onStartChat={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-              onViewAll={() => setActiveFilter('all')}
-            />
-          </View>
-        ) : activeFilter === 'online' ? (
+        /* Filtered Empty State: Dedicated UI when zero online contacts exist */
+        activeFilter === 'online' ? (
           <View style={styles.emptyStateContainer}>
             <EmptyOnlineState
               onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}

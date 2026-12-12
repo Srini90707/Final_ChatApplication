@@ -16,7 +16,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Line } from 'react-native-svg';
@@ -59,6 +59,13 @@ export interface ProfileScreenProps {
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) => {
   const router = useRouter();
+  const scrollViewRef = useRef<any>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }, [])
+  );
   const insets = useSafeAreaInsets();
   const { user, isLoading, logout, updateUser } = useAuth();
   const { theme, themeMode, setThemeMode } = useTheme();
@@ -454,6 +461,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       <AtmosphericBackground />
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -526,23 +534,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               {user.name || 'Vasavi Varma'}
             </Text>
 
-            {/* Status Pill (e.g. Available v) */}
-            <TouchableOpacity
-              style={styles.statusPillTouch}
-              onPress={() => setShowStatusModal(true)}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel="Change Status"
-            >
-              <View style={styles.statusDot} />
-              <Text style={styles.statusText}>{currentStatus}</Text>
-              <Ionicons
-                name="chevron-down"
-                size={14}
-                color={isDark ? '#E2E8F0' : '#0F172A'}
-                style={styles.statusChevron}
-              />
-            </TouchableOpacity>
           </View>
         </View>
 

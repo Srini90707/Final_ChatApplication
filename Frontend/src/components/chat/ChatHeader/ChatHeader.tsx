@@ -113,7 +113,15 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             )}
           </View>
           <View style={styles.statusRow}>
-            <StatusIndicator isOnline={!!user?.isOnline} showText size={7} />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '500',
+                color: user?.isOnline ? '#22C55E' : theme.colors.textSecondary,
+              }}
+            >
+              {user?.isOnline ? 'Online' : 'Offline'}
+            </Text>
             {isMeetSafeActiveWithUser && !isBlocked && (
               <TouchableOpacity
                 style={styles.meetSafeActiveChip}
