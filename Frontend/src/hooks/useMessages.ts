@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { chatService } from '@/services/chat/chatService';
+import { storageService } from '@/services/storage/storageService';
 import { mediaService } from '@/services/media/mediaService';
 import { getChatRoomId, getFullChatRoomId, websocketService } from '@/services/websocket/websocketService';
 import { Message, MessageType, User } from '@/types/chat';
@@ -80,13 +81,29 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     if (!userId) return;
     let isMounted = true;
 
+    // Hydrate cached messages immediately (0ms) while fetching fresh messages in background
+    const msgCacheKey = `chat_messages_cache_${userId}`;
+    storageService
+      .getItem(msgCacheKey)
+      .then((cached) => {
+        if (!isMounted || !cached) return;
+        const parsed = JSON.parse(cached) as Message[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(dedupeMessages(parsed));
+          setLoading(false);
+        }
+      })
+      .catch(() => {});
+
     Promise.all([chatService.getUserById(userId), chatService.getMessages(userId)])
       .then(([fetchedUser, fetchedMessages]) => {
         if (isMounted) {
+          const deduped = dedupeMessages(fetchedMessages || []);
           setPartner(fetchedUser);
-          setMessages(dedupeMessages(fetchedMessages || []));
+          setMessages(deduped);
           setError(null);
           setLoading(false);
+          storageService.setItem(msgCacheKey, JSON.stringify(deduped.slice(-50))).catch(() => {});
         }
         return chatService.markMessagesAsRead(userId);
       })
