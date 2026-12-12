@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { chatService } from '@/services/chat/chatService';
+import { storageService } from '@/services/storage/storageService';
 import { websocketService } from '@/services/websocket/websocketService';
 import { User } from '@/types/chat';
+
+const CHATS_CACHE_KEY = 'chat_conversations_cache_v1';
 
 export type ChatFilterType = 'all' | 'unread' | 'online';
 
@@ -20,7 +23,7 @@ export function useChat() {
       const data = await chatService.getUsers();
       setUsers((prev) => {
         const prevMap = new Map(prev.map((u) => [u.id, u]));
-        return data.map((u) => {
+        const next = data.map((u) => {
           const existing = prevMap.get(u.id);
           const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
           return {
@@ -32,6 +35,8 @@ export function useChat() {
             unreadCount: existing?.unreadCount ?? u.unreadCount,
           };
         });
+        storageService.setItem(CHATS_CACHE_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
       });
       setError(null);
     } catch {
@@ -44,6 +49,19 @@ export function useChat() {
 
   useEffect(() => {
     let isMounted = true;
+
+    // Hydrate cached conversations immediately (0ms) while fetching fresh data in background
+    storageService
+      .getItem(CHATS_CACHE_KEY)
+      .then((cached) => {
+        if (!isMounted || !cached) return;
+        const parsed = JSON.parse(cached) as User[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setUsers(parsed);
+          setLoading(false);
+        }
+      })
+      .catch(() => {});
 
     fetchUsers();
 

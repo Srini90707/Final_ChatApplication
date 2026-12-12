@@ -117,11 +117,6 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           <View style={styles.headerTitleContainer}>
             <View style={styles.headerTitleRow}>
               <Text style={styles.headerLargeTitle}>Chats</Text>
-              {hasConversations && (
-                <View style={styles.headerCountBadge}>
-                  <Text style={styles.headerCountText}>{users.length}</Text>
-                </View>
-              )}
             </View>
             {/* Organic Curved Gradient Accent Underline */}
             <Svg width={60} height={8} viewBox="0 0 60 8" style={styles.headerTitleUnderline}>
@@ -141,21 +136,6 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
               />
             </Svg>
           </View>
-
-          {/* Top-Right Settings Card */}
-          <TouchableOpacity
-            style={styles.headerSettingsButton}
-            onPress={handleProfilePress}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <Ionicons
-              name="settings-sharp"
-              size={20}
-              color={theme.isDark ? '#F8FAFC' : '#1E293B'}
-            />
-          </TouchableOpacity>
         </View>
 
         {/* Full-width Search Bar with Focus Glow */}

@@ -87,17 +87,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   return (
     <View style={styles.container}>
       <TouchableOpacity
-        style={styles.backButton}
-        onPress={() => router.back()}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        activeOpacity={0.7}
-        accessibilityLabel="Go back"
-        accessibilityRole="button"
-      >
-        <Ionicons name="arrow-back" size={24} color={theme.colors.textPrimary} />
-      </TouchableOpacity>
-
-      <TouchableOpacity
         style={styles.profileRow}
         onPress={handleProfilePress}
         activeOpacity={0.75}
@@ -107,7 +96,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           name={user?.name}
           size={42}
           isOnline={user?.isOnline}
-          showStatus
         />
 
         <View style={styles.nameBlock}>
