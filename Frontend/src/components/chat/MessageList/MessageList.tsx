@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Keyboard,
+  ListRenderItem,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -12,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { EmptyState } from '@/components/common';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message, User } from '@/types/chat';
-import { TimelineItem, buildTimelineItems } from '@/utils/messageUtils';
+import { buildTimelineItems } from '@/utils/messageUtils';
 import { DateSeparator } from '../DateSeparator/DateSeparator';
 import { MessageBubble } from '../MessageBubble/MessageBubble';
 import { TypingIndicator } from '../TypingIndicator/TypingIndicator';
@@ -31,6 +32,29 @@ interface MessageListProps {
   activeHighlightId?: string;
 }
 
+type Row =
+  | { kind: 'date'; id: string; date: string }
+  | {
+      kind: 'message';
+      id: string;
+      message: Message;
+      isCurrentUser: boolean;
+      isFirstInGroup: boolean;
+      isLastInGroup: boolean;
+    };
+
+/** Distance from the bottom (in px) after which the "scroll to latest" button appears. */
+const SCROLL_BUTTON_THRESHOLD = 120;
+
+const last10 = (value?: string) => (value || '').replace(/\D/g, '').slice(-10);
+
+/**
+ * Chat message list.
+ *
+ * Uses an inverted FlatList (newest message at index 0, rendered at the bottom). This is the
+ * standard chat layout: the latest messages are drawn first with no "scroll to end" jump when the
+ * chat opens or content changes, and older rows are rendered lazily as the user scrolls up.
+ */
 export const MessageList: React.FC<MessageListProps> = ({
   messages,
   currentUserId,
@@ -45,27 +69,67 @@ export const MessageList: React.FC<MessageListProps> = ({
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const flatListRef = useRef<FlatList<TimelineItem>>(null);
+  const flatListRef = useRef<FlatList<Row>>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const showScrollBottomRef = useRef(false);
 
-  const timelineItems = useMemo(() => {
-    return buildTimelineItems(messages);
-  }, [messages]);
+  // Rows in display order for the inverted list (newest first), with bubble grouping precomputed
+  // once per data change instead of in every renderItem call.
+  const rows = useMemo<Row[]>(() => {
+    const items = buildTimelineItems(messages);
+    const normCurrent = last10(currentUserId);
+    const senderKeys = items.map((item) => (item.type === 'message' ? last10(item.message.senderId) : null));
+
+    const chronological: Row[] = items.map((item, index) => {
+      if (item.type === 'date') {
+        return { kind: 'date', id: item.id, date: item.date };
+      }
+      const normSender = senderKeys[index] as string;
+      const isCurrentUser =
+        item.message.senderId === currentUserId ||
+        (normSender.length >= 10 && normCurrent.length >= 10 && normSender === normCurrent);
+      const isPrevSameSender = index > 0 && senderKeys[index - 1] !== null && senderKeys[index - 1] === normSender;
+      const isNextSameSender =
+        index < items.length - 1 && senderKeys[index + 1] !== null && senderKeys[index + 1] === normSender;
+
+      return {
+        kind: 'message',
+        id: item.id,
+        message: item.message,
+        isCurrentUser,
+        isFirstInGroup: !isPrevSameSender,
+        isLastInGroup: !isNextSameSender,
+      };
+    });
+
+    return chronological.reverse();
+  }, [messages, currentUserId]);
+
+  const scrollToLatest = useCallback((animated: boolean) => {
+    flatListRef.current?.scrollToOffset({ offset: 0, animated });
+  }, []);
+
+  // New message added (sent or received): jump to the latest, as before. Skipped while searching.
+  const previousCountRef = useRef(messages.length);
+  useEffect(() => {
+    const previousCount = previousCountRef.current;
+    previousCountRef.current = messages.length;
+    if (searchQuery) return;
+    if (messages.length > previousCount && previousCount > 0) {
+      scrollToLatest(true);
+    }
+  }, [messages.length, searchQuery, scrollToLatest]);
 
   useEffect(() => {
-    if (searchQuery) return; // Do not auto-scroll to end while searching
-    if (timelineItems.length > 0 || isTyping) {
-      const timer = setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-      return () => clearTimeout(timer);
+    if (isTyping && !searchQuery && !showScrollBottomRef.current) {
+      scrollToLatest(true);
     }
-  }, [timelineItems.length, isTyping, searchQuery]);
+  }, [isTyping, searchQuery, scrollToLatest]);
 
   useEffect(() => {
     if (!activeHighlightId) return;
-    const targetIdx = timelineItems.findIndex(
-      (item) => item.type === 'message' && item.message.id === activeHighlightId
+    const targetIdx = rows.findIndex(
+      (row) => row.kind === 'message' && row.message.id === activeHighlightId
     );
     if (targetIdx !== -1) {
       const timer = setTimeout(() => {
@@ -79,29 +143,65 @@ export const MessageList: React.FC<MessageListProps> = ({
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [activeHighlightId, timelineItems]);
+  }, [activeHighlightId, rows]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const showSub = Keyboard.addListener(showEvent, () => {
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 50);
+      setTimeout(() => scrollToLatest(true), 50);
     });
     return () => showSub.remove();
+  }, [scrollToLatest]);
+
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Inverted list: offset 0 is the bottom (latest message).
+    const next = event.nativeEvent.contentOffset.y > SCROLL_BUTTON_THRESHOLD;
+    if (next !== showScrollBottomRef.current) {
+      showScrollBottomRef.current = next;
+      setShowScrollBottom(next);
+    }
   }, []);
 
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-    const paddingToBottom = 120;
-    const isCloseToBottom =
-      layoutMeasurement.height + contentOffset.y >= contentSize.height - paddingToBottom;
-    setShowScrollBottom(!isCloseToBottom && contentOffset.y > 100);
-  };
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({
+          offset: info.averageItemLength * info.index,
+          animated: true,
+        });
+      }, 100);
+    },
+    []
+  );
 
-  const scrollToBottom = () => {
-    flatListRef.current?.scrollToEnd({ animated: true });
-  };
+  const renderItem = useCallback<ListRenderItem<Row>>(
+    ({ item }) => {
+      if (item.kind === 'date') {
+        return <DateSeparator date={item.date} />;
+      }
+      return (
+        <MessageBubble
+          message={item.message}
+          isCurrentUser={item.isCurrentUser}
+          isFirstInGroup={item.isFirstInGroup}
+          isLastInGroup={item.isLastInGroup}
+          onRetry={onRetryMessage}
+          onEdit={onEditMessage}
+          onDelete={onDeleteMessage}
+          searchQuery={searchQuery}
+          isFocusedMatch={item.message.id === activeHighlightId}
+        />
+      );
+    },
+    [onRetryMessage, onEditMessage, onDeleteMessage, searchQuery, activeHighlightId]
+  );
+
+  const keyExtractor = useCallback((item: Row) => item.id, []);
+
+  const typingIndicator = useMemo(
+    () => (isTyping ? <TypingIndicator userName={chatPartner?.name} /> : undefined),
+    [isTyping, chatPartner?.name]
+  );
 
   if (messages.length === 0) {
     return (
@@ -117,92 +217,34 @@ export const MessageList: React.FC<MessageListProps> = ({
     );
   }
 
-  const renderItem = ({ item, index }: { item: TimelineItem; index: number }) => {
-    if (item.type === 'date') {
-      return <DateSeparator date={item.date} />;
-    }
-
-    const normSender = (item.message.senderId || '').replace(/\D/g, '').slice(-10);
-    const normCurrent = (currentUserId || '').replace(/\D/g, '').slice(-10);
-    const isCurrentUser =
-      item.message.senderId === currentUserId ||
-      (normSender.length >= 10 && normCurrent.length >= 10 && normSender === normCurrent);
-
-    // Grouping calculations:
-    const prev = timelineItems[index - 1];
-    const next = timelineItems[index + 1];
-
-    const isPrevSameSender =
-      prev &&
-      prev.type === 'message' &&
-      (prev.message.senderId || '').replace(/\D/g, '').slice(-10) === normSender;
-
-    const isNextSameSender =
-      next &&
-      next.type === 'message' &&
-      (next.message.senderId || '').replace(/\D/g, '').slice(-10) === normSender;
-
-    const isFirstInGroup = !isPrevSameSender;
-    const isLastInGroup = !isNextSameSender;
-
-    return (
-      <MessageBubble
-        message={item.message}
-        isCurrentUser={isCurrentUser}
-        isFirstInGroup={isFirstInGroup}
-        isLastInGroup={isLastInGroup}
-        onRetry={onRetryMessage}
-        onEdit={onEditMessage}
-        onDelete={onDeleteMessage}
-        searchQuery={searchQuery}
-        isFocusedMatch={item.message.id === activeHighlightId}
-      />
-    );
-  };
-
   return (
     <View style={styles.container}>
       <FlatList
         ref={flatListRef}
-        data={timelineItems}
-        keyExtractor={(item) => item.id}
+        inverted
+        data={rows}
+        keyExtractor={keyExtractor}
         renderItem={renderItem}
         contentContainerStyle={styles.contentContainer}
         initialNumToRender={15}
         maxToRenderPerBatch={10}
-        windowSize={7}
-        removeClippedSubviews={true}
+        updateCellsBatchingPeriod={50}
+        windowSize={11}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         onScroll={handleScroll}
-        scrollEventThrottle={16}
-        ListFooterComponent={isTyping ? <TypingIndicator userName={chatPartner?.name} /> : undefined}
-        onScrollToIndexFailed={(info) => {
-          setTimeout(() => {
-            flatListRef.current?.scrollToOffset({
-              offset: info.averageItemLength * info.index,
-              animated: true,
-            });
-          }, 100);
-        }}
-        onContentSizeChange={() => {
-          if (!searchQuery && !showScrollBottom) {
-            flatListRef.current?.scrollToEnd({ animated: false });
-          }
-        }}
-        onLayout={() => {
-          if (!searchQuery) {
-            flatListRef.current?.scrollToEnd({ animated: false });
-          }
-        }}
+        scrollEventThrottle={32}
+        // Inverted: the header renders at the bottom, directly under the latest message.
+        ListHeaderComponent={typingIndicator}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
       />
 
       {/* Floating Scroll to Bottom Button */}
       {showScrollBottom && (
         <TouchableOpacity
           style={styles.scrollToBottomButton}
-          onPress={scrollToBottom}
+          onPress={() => scrollToLatest(true)}
           activeOpacity={0.8}
           accessibilityLabel="Scroll to bottom"
           accessibilityRole="button"

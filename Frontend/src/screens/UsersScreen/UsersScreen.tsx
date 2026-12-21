@@ -53,6 +53,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     unreadCountTotal,
     onlineCountTotal,
     refreshUsers,
+    refreshUsersSilently,
   } = useChat();
 
   // Notify parent of unread counts
@@ -60,12 +61,17 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     onUnreadCountChange?.(unreadCountTotal);
   }, [unreadCountTotal, onUnreadCountChange]);
 
-  // When tab becomes active (e.g. switched from People to Chats), refresh conversations
+  // When the tab becomes active again (e.g. switched from People to Chats), refresh conversations
+  // in the background. Skipped on first mount: useChat already loads on mount, and the previous
+  // version fetched twice and flashed the pull-to-refresh spinner on every tab switch.
+  const wasActiveRef = React.useRef(isActive);
   React.useEffect(() => {
-    if (isActive) {
-      refreshUsers();
+    const becameActive = isActive && !wasActiveRef.current;
+    wasActiveRef.current = isActive;
+    if (becameActive) {
+      refreshUsersSilently();
     }
-  }, [isActive, refreshUsers]);
+  }, [isActive, refreshUsersSilently]);
 
   React.useEffect(() => {
     const phone = currentUser?.mobileNumber || currentUser?.id;
@@ -79,19 +85,31 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     }
   }, [currentUser]);
 
-  const handleUserPress = (user: User) => {
-    if (user.isGroup && user.groupId) {
-      router.push({
-        pathname: '/(main)/groups/[groupId]' as any,
-        params: { groupId: user.groupId },
-      });
-    } else {
-      router.push({
-        pathname: '/(main)/chat/[userId]',
-        params: { userId: user.id },
-      });
-    }
-  };
+  const handleUserPress = React.useCallback(
+    (user: User) => {
+      if (user.isGroup && user.groupId) {
+        router.push({
+          pathname: '/(main)/groups/[groupId]' as any,
+          params: { groupId: user.groupId },
+        });
+      } else {
+        router.push({
+          pathname: '/(main)/chat/[userId]',
+          params: { userId: user.id },
+        });
+      }
+    },
+    [router]
+  );
+
+  const renderConversation = React.useCallback(
+    ({ item }: { item: User }) => (
+      <ConversationItem user={item} onPress={handleUserPress} filterMode={activeFilter} />
+    ),
+    [handleUserPress, activeFilter]
+  );
+
+  const keyExtractor = React.useCallback((item: User) => item.id, []);
 
   const handleProfilePress = () => {
     router.push('/(main)/profile');
@@ -261,19 +279,12 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
         <View style={styles.contentArea}>
           <FlatList
             data={filteredUsers}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <ConversationItem
-                user={item}
-                onPress={handleUserPress}
-                filterMode={activeFilter}
-              />
-            )}
+            keyExtractor={keyExtractor}
+            renderItem={renderConversation}
             contentContainerStyle={styles.listContent}
             initialNumToRender={12}
             maxToRenderPerBatch={10}
-            windowSize={5}
-            removeClippedSubviews={true}
+            windowSize={7}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"

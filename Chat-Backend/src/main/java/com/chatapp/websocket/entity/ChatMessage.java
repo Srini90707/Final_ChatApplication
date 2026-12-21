@@ -10,7 +10,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "chat_messages", indexes = {
     @Index(name = "idx_chat_messages_group", columnList = "group_id"),
-    @Index(name = "idx_chat_messages_sender_client_id", columnList = "sender_id, client_message_id")
+    @Index(name = "idx_chat_messages_sender_client_id", columnList = "sender_id, client_message_id"),
+    // Serves 1-to-1 history: (sender, receiver) equality + ORDER BY created_at DESC LIMIT n
+    @Index(name = "idx_chat_messages_pair_created", columnList = "sender_id, receiver_id, created_at"),
+    // Serves group history and "latest message per group" lookups
+    @Index(name = "idx_chat_messages_group_created", columnList = "group_id, created_at")
 })
 @Getter
 @Setter

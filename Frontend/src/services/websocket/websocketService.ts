@@ -1,3 +1,4 @@
+import { AppState, AppStateStatus } from 'react-native';
 import { API_CONFIG } from '@/config/api';
 import { serverConfigService } from '@/services/config/serverConfigService';
 import { storageService } from '@/services/storage/storageService';
@@ -11,6 +12,22 @@ export type StatusChangeCallback = (payload: { userId: string; isOnline: boolean
 export type MessageStatusCallback = (payload: { messageId: string; status: MessageStatus }) => void;
 export type ConnectionCallback = (connection: Partial<ConnectionDto> & { status: string }) => void;
 export type MeetSafeCallback = (session: any) => void;
+export type ConnectionStateCallback = (isConnected: boolean) => void;
+
+/** Upper bound on remembered message ids used for de-duplication (prevents unbounded growth). */
+const MAX_PROCESSED_IDS = 2000;
+const RECONNECT_BASE_DELAY_MS = 1000;
+const RECONNECT_MAX_DELAY_MS = 15000;
+
+const last10 = (value?: string | null) => (value || '').replace(/\D/g, '').slice(-10);
+
+/** True when both identifiers refer to the same phone number (format-insensitive). */
+function isSameUser(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const da = last10(a);
+  return da.length > 0 && da === last10(b);
+}
 
 export function getChatRoomId(user1?: string, user2?: string): string {
   const d1 = (user1 || '').replace(/\D/g, '');
@@ -37,12 +54,15 @@ class WebSocketService {
   private typingListeners: Set<TypingCallback> = new Set();
   private statusListeners: Set<StatusChangeCallback> = new Set();
   private messageStatusListeners: Set<MessageStatusCallback> = new Set();
+  private readReceiptListeners: Set<(payload: { readerId: string }) => void> = new Set();
   private callListeners: Set<(payload: any) => void> = new Set();
   private connectionListeners: Set<ConnectionCallback> = new Set();
   private meetSafeListeners: Map<string, Set<MeetSafeCallback>> = new Map();
   private activeRoomSubscriptions: Map<string, MessageCallback> = new Map();
   private processedMessageIds: Set<string> = new Set();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private connectionStateListeners: Set<ConnectionStateCallback> = new Set();
 
   constructor() {
     serverConfigService.subscribe(() => {
@@ -52,6 +72,55 @@ class WebSocketService {
         this.connect(uid);
       }
     });
+
+    // Mobile OSes silently kill sockets in the background. Reconnect the moment the app returns
+    // to the foreground instead of waiting for the next backoff tick.
+    AppState.addEventListener('change', (state: AppStateStatus) => {
+      if (state === 'active' && this.currentUserId && !this.isSocketAlive()) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        this.reconnectAttempts = 0;
+        this.connect(this.currentUserId);
+      }
+    });
+  }
+
+  private isSocketAlive(): boolean {
+    const state = this.socket?.readyState;
+    return state === WebSocket.OPEN || state === WebSocket.CONNECTING;
+  }
+
+  private setConnected(connected: boolean): void {
+    if (this.isConnected === connected) return;
+    this.isConnected = connected;
+    this.connectionStateListeners.forEach((fn) => {
+      try { fn(connected); } catch {}
+    });
+  }
+
+  private rememberProcessedId(id: string): void {
+    this.processedMessageIds.add(id);
+    if (this.processedMessageIds.size > MAX_PROCESSED_IDS) {
+      // Sets iterate in insertion order: drop the oldest entry
+      const oldest = this.processedMessageIds.values().next().value;
+      if (oldest !== undefined) this.processedMessageIds.delete(oldest);
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer || !this.currentUserId) return;
+    // Exponential backoff with jitter: 1s, 2s, 4s, 8s, then capped at 15s
+    const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** this.reconnectAttempts, RECONNECT_MAX_DELAY_MS);
+    const jitter = Math.floor(Math.random() * 300);
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.currentUserId) {
+        this.connect(this.currentUserId);
+      }
+    }, delay + jitter);
   }
 
   /**
@@ -62,10 +131,16 @@ class WebSocketService {
       return;
     }
 
+    // Already connected or connecting as this user (possibly passed in a different number
+    // format, e.g. "+91..." vs "91..."): keep the live socket instead of tearing it down.
+    if (this.currentUserId && isSameUser(this.currentUserId, userId) && this.isSocketAlive()) {
+      return;
+    }
+
     this.currentUserId = userId;
 
     if (API_CONFIG.MOCK_AUTH) {
-      this.isConnected = true;
+      this.setConnected(true);
       return;
     }
 
@@ -73,19 +148,33 @@ class WebSocketService {
     const directToken = !session?.token ? await storageService.getItem('chat_auth_access_token') : null;
     const token = session?.token || directToken || '';
 
+    // Another connect() call may have opened a socket while we awaited the session.
+    if (this.isSocketAlive() && isSameUser(this.currentUserId, userId)) {
+      return;
+    }
+
     const wsUrl = serverConfigService.getWsUrl();
-    console.log('[WebSocket Connecting]', wsUrl);
+    if (__DEV__) console.log('[WebSocket Connecting]', wsUrl);
 
     try {
       if (this.socket) {
+        const previous = this.socket;
+        // Detach handlers first so the old socket's close event cannot mark the NEW socket as
+        // disconnected or schedule a reconnect that would tear the new socket down.
+        previous.onopen = null;
+        previous.onmessage = null;
+        previous.onclose = null;
+        previous.onerror = null;
         try {
-          this.socket.close();
+          previous.close();
         } catch {}
       }
 
-      this.socket = new WebSocket(wsUrl);
+      const ws = new WebSocket(wsUrl);
+      this.socket = ws;
 
-      this.socket.onopen = () => {
+      ws.onopen = () => {
+        if (this.socket !== ws) return;
         // Send STOMP CONNECT frame
         const headers = [
           'CONNECT',
@@ -103,30 +192,38 @@ class WebSocketService {
         this.safeSend(connectFrame);
       };
 
-      this.socket.onmessage = (event) => {
+      ws.onmessage = (event) => {
+        if (this.socket !== ws) return;
         if (typeof event.data === 'string') {
           this.handleStompFrame(event.data);
         }
       };
 
-      this.socket.onclose = () => {
-        this.isConnected = false;
-        if (!this.reconnectTimer && this.currentUserId) {
-          this.reconnectTimer = setTimeout(() => {
-            this.reconnectTimer = null;
-            if (this.currentUserId) {
-              this.connect(this.currentUserId);
-            }
-          }, 3000);
-        }
+      ws.onclose = () => {
+        if (this.socket !== ws) return;
+        this.setConnected(false);
+        this.scheduleReconnect();
       };
 
-      this.socket.onerror = () => {
-        this.isConnected = false;
+      ws.onerror = () => {
+        if (this.socket !== ws) return;
+        this.setConnected(false);
       };
     } catch {
-      this.isConnected = false;
+      this.setConnected(false);
+      this.scheduleReconnect();
     }
+  }
+
+  /**
+   * Notified with `true` each time the STOMP session is (re)established and `false` when it drops.
+   * Screens use it to fetch anything missed while the socket was down, instead of polling.
+   */
+  onConnectionChange(callback: ConnectionStateCallback): () => void {
+    this.connectionStateListeners.add(callback);
+    return () => {
+      this.connectionStateListeners.delete(callback);
+    };
   }
 
   private safeSend(payload: string): void {
@@ -153,7 +250,7 @@ class WebSocketService {
       if (!trimmed) continue;
 
       if (trimmed.startsWith('CONNECTED')) {
-        this.isConnected = true;
+        this.reconnectAttempts = 0;
 
         // 1. Subscribe to private user queues
         this.safeSend('SUBSCRIBE\nid:sub-messages\ndestination:/user/queue/messages\n\n\0');
@@ -189,6 +286,10 @@ class WebSocketService {
         this.meetSafeListeners.forEach((_, sessionId) => {
           this.safeSend(`SUBSCRIBE\nid:sub-meetsafe-${sessionId}\ndestination:/topic/meetsafe.${sessionId}\n\n\0`);
         });
+
+        // Notify after subscriptions are in place, so a catch-up fetch cannot miss live frames.
+        this.isConnected = false;
+        this.setConnected(true);
         continue;
       }
 
@@ -261,6 +362,19 @@ class WebSocketService {
             continue;
           }
 
+          // Read receipts ("the other person read your messages"). They arrive both on the chat topic
+          // ({ type: 'read_receipt', readerId }) and on the user queue as a message-shaped frame with
+          // messageType 'read_receipt' and no text. They must never be treated as chat messages.
+          if (data.type === 'read_receipt' || data.messageType === 'read_receipt') {
+            const readerId = data.readerId || data.receiverId;
+            if (readerId) {
+              this.readReceiptListeners.forEach((fn) => {
+                try { fn({ readerId }); } catch {}
+              });
+            }
+            continue;
+          }
+
           let rawText = data.text !== undefined ? data.text : data.content;
           if (rawText !== undefined) {
             // Decrypt message if encrypted
@@ -282,7 +396,7 @@ class WebSocketService {
             const msgId = data.id || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
             const isEditOrDeleteUpdate = !!data.isEdited || !!data.isDeleted || !!data.updatedAt || !!data.deleteType;
             if (!isEditOrDeleteUpdate && this.processedMessageIds.has(msgId)) continue;
-            this.processedMessageIds.add(msgId);
+            this.rememberProcessedId(msgId);
 
             const message: Message = {
               id: msgId,
@@ -292,11 +406,12 @@ class WebSocketService {
               groupId: data.groupId,
               text: rawText,
               timestamp: data.timestamp || new Date().toISOString(),
-              status: (data.status as MessageStatus) || 'delivered',
+              status: ((typeof data.status === 'string' ? data.status.toLowerCase() : data.status) as MessageStatus) || 'delivered',
               messageType: data.messageType || 'text',
               attachmentUrl: data.attachmentUrl,
               attachmentName: data.attachmentName,
               attachmentSize: data.attachmentSize,
+              clientMessageId: data.clientMessageId || undefined,
               isEdited: data.isEdited,
               isDeleted: data.isDeleted,
               updatedAt: data.updatedAt,
@@ -427,6 +542,7 @@ class WebSocketService {
     }
     this.socket = null;
     this.isConnected = false;
+    this.reconnectAttempts = 0;
     this.currentUserId = null;
     this.messageListeners.clear();
     this.typingListeners.clear();
@@ -444,7 +560,7 @@ class WebSocketService {
    * Send a live message through the WebSocket STOMP tunnel
    */
   sendMessage(message: Message): void {
-    this.processedMessageIds.add(message.id);
+    this.rememberProcessedId(message.id);
 
     if (!this.isConnected || !this.socket) {
       return;
@@ -500,6 +616,14 @@ class WebSocketService {
     };
   }
 
+  /** Fires when a contact has read the messages you sent them. */
+  onReadReceipt(callback: (payload: { readerId: string }) => void): () => void {
+    this.readReceiptListeners.add(callback);
+    return () => {
+      this.readReceiptListeners.delete(callback);
+    };
+  }
+
   onMessageStatus(callback: MessageStatusCallback): () => void {
     this.messageStatusListeners.add(callback);
     return () => {
@@ -508,7 +632,7 @@ class WebSocketService {
   }
 
   emitMessage(message: Message): void {
-    this.processedMessageIds.add(message.id);
+    this.rememberProcessedId(message.id);
     this.messageListeners.forEach((fn) => fn(message));
   }
 

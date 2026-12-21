@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -30,6 +29,12 @@ import { Message } from '@/types/chat';
 import { GroupDto } from '@/types/group';
 import { cryptoService } from '@/services/crypto/cryptoService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
+import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
+import { formatMessageTime, toEpochMs } from '@/utils/dateUtils';
+import { getMessageKey } from '@/utils/messageUtils';
+import { haptics } from '@/utils/haptics';
+import { reconcileServerMessages } from '@/utils/messageReconcile';
+import { MessageListSkeleton } from '@/components/chat/MessageListSkeleton/MessageListSkeleton';
 import { SelectGroupMembersScreen } from './SelectGroupMembersScreen';
 import { createStyles } from './GroupChatScreen.styles';
 
@@ -42,6 +47,135 @@ const getInitials = (name?: string | null): string => {
   return parts[0].substring(0, 2).toUpperCase();
 };
 
+/** Number of most recent group messages kept on the device for instant re-open. */
+const GROUP_MESSAGE_CACHE_LIMIT = 50;
+const last10 = (value?: string) => (value || '').replace(/\D/g, '').slice(-10);
+
+interface GroupMessageRowProps {
+  item: Message;
+  isOutgoing: boolean;
+  senderName: string;
+  styles: ReturnType<typeof createStyles>;
+  onEdit: (message: Message) => void;
+  onDelete: (message: Message) => void;
+}
+
+/**
+ * One group message bubble. Memoized: with stable keys a row only re-renders when its own message
+ * changes, instead of every row re-rendering on each new message, status change or keystroke.
+ */
+const GroupMessageRow = React.memo(function GroupMessageRow({
+  item,
+  isOutgoing,
+  senderName,
+  styles,
+  onEdit,
+  onDelete,
+}: GroupMessageRowProps) {
+  const isDeleted = !!item.isDeleted || item.status === 'deleted';
+
+  const handleLongPress = () => {
+    if (isDeleted || item.status === 'sending' || item.status === 'failed') return;
+    haptics.medium();
+
+    if (isOutgoing && !!item.text) {
+      Alert.alert(
+        'Message Options',
+        item.text.length > 50 ? `${item.text.slice(0, 50)}...` : item.text,
+        [
+          { text: 'Edit', onPress: () => onEdit(item) },
+          { text: 'Delete', style: 'destructive', onPress: () => onDelete(item) },
+          { text: 'Cancel', style: 'cancel' },
+        ]
+      );
+    } else {
+      onDelete(item);
+    }
+  };
+
+  const bubbleInner = (
+    <>
+      {!isOutgoing && !isDeleted && (
+        <Text style={styles.senderName} numberOfLines={1}>
+          {senderName}
+        </Text>
+      )}
+      {isDeleted ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+          <Ionicons
+            name="ban-outline"
+            size={15}
+            color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
+            style={{ marginRight: 6 }}
+          />
+          <Text
+            style={[
+              styles.messageText,
+              { fontStyle: 'italic', opacity: 0.75 },
+              isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+            ]}
+          >
+            This message was deleted
+          </Text>
+        </View>
+      ) : (
+        <Text
+          style={[
+            styles.messageText,
+            isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+          ]}
+        >
+          {item.text}
+        </Text>
+      )}
+      <View style={styles.timestampRow}>
+        {item.isEdited && !isDeleted && (
+          <Text
+            style={[
+              styles.timestamp,
+              { fontStyle: 'italic', marginRight: 4, opacity: 0.8 },
+              isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+            ]}
+          >
+            edited •
+          </Text>
+        )}
+        <Text
+          style={[
+            styles.timestamp,
+            isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
+          ]}
+        >
+          {/* Server timestamps are UTC without a suffix: parse them as UTC, like 1:1 chats. */}
+          {formatMessageTime(item.timestamp)}
+        </Text>
+      </View>
+    </>
+  );
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onLongPress={handleLongPress}
+      delayLongPress={300}
+      style={[styles.messageRow, isOutgoing ? styles.messageRowOutgoing : styles.messageRowIncoming]}
+    >
+      {isOutgoing ? (
+        <LinearGradient
+          colors={['#1D75FD', '#7A22FD']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.bubble, styles.bubbleOutgoing]}
+        >
+          {bubbleInner}
+        </LinearGradient>
+      ) : (
+        <View style={[styles.bubble, styles.bubbleIncoming]}>{bubbleInner}</View>
+      )}
+    </TouchableOpacity>
+  );
+});
+
 export interface GroupChatScreenProps {
   groupId: string;
 }
@@ -52,56 +186,115 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || '';
 
-  const [group, setGroup] = useState<GroupDto | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
+  const messagesCacheKey = CACHE_KEYS.messages(`group-${groupId}`);
+  const groupCacheKey = CACHE_KEYS.groupDetails(groupId);
+
+  // Render the last known group and messages on the first frame; the server refresh merges in.
+  const [group, setGroup] = useState<GroupDto | null>(
+    () => cacheStore.peek<GroupDto>(groupCacheKey) ?? null
+  );
+  const [messages, setMessages] = useState<Message[]>(() => {
+    const cached = cacheStore.peek<Message[]>(messagesCacheKey);
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [loading, setLoading] = useState(() => {
+    const cached = cacheStore.peek<Message[]>(messagesCacheKey);
+    return !(Array.isArray(cached) && cached.length > 0);
+  });
+  const hasServerDataRef = useRef(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [showGroupMenu, setShowGroupMenu] = useState(false);
   const [deleteTargetMessage, setDeleteTargetMessage] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const insets = useSafeAreaInsets();
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+
+  const flatListRef = useRef<FlatList<Message>>(null);
+
+  // Inverted list: offset 0 is the newest message (bottom of the screen).
+  const scrollToLatest = useCallback((animated: boolean) => {
+    flatListRef.current?.scrollToOffset({ offset: 0, animated });
+  }, []);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, () => {
       setIsKeyboardVisible(true);
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 50);
+      setTimeout(() => scrollToLatest(true), 50);
     });
     const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
     return () => {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [scrollToLatest]);
 
-  const flatListRef = useRef<FlatList>(null);
-
-  // 1. Fetch group details and initial messages
+  // 1. Fetch group details and messages. Details and messages load independently so one slow
+  //    request does not hold back the other, and cached content stays on screen meanwhile.
   const loadGroupData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [groupDetails, messagePage] = await Promise.all([
-        groupApi.getGroupById(groupId),
-        groupApi.getGroupMessages(groupId, 0, 50),
-      ]);
-      setGroup(groupDetails);
+    const detailsTask = groupApi
+      .getGroupById(groupId)
+      .then((groupDetails) => {
+        if (groupDetails) {
+          setGroup(groupDetails);
+          cacheStore.set(groupCacheKey, groupDetails);
+        }
+      })
+      .catch((err) => console.warn('[GroupChatScreen] Error loading group:', err));
 
-      const sortedMessages = (messagePage?.content || []).slice().reverse();
-      setMessages(sortedMessages);
+    try {
+      const messagePage = await groupApi.getGroupMessages(groupId, 0, 50);
+      const serverMessages = (messagePage?.content || []).slice().reverse();
+      hasServerDataRef.current = true;
+      setMessages((prev) => reconcileServerMessages(prev, serverMessages));
     } catch (err: any) {
-      console.error('[GroupChatScreen] Error loading data:', err);
+      console.warn('[GroupChatScreen] Error loading messages:', err);
     } finally {
       setLoading(false);
     }
-  }, [groupId]);
+    await detailsTask;
+  }, [groupId, groupCacheKey]);
 
   useEffect(() => {
+    // Disk cache (when not already in memory) shows instantly; it never overrides server data.
+    let active = true;
+    if (cacheStore.peek<Message[]>(messagesCacheKey) === undefined) {
+      cacheStore
+        .get<Message[]>(messagesCacheKey)
+        .then((cached) => {
+          if (!active || hasServerDataRef.current || !Array.isArray(cached) || cached.length === 0) return;
+          setMessages((prev) => (prev.length === 0 ? cached : prev));
+          setLoading(false);
+        })
+        .catch(() => {});
+    }
+    if (cacheStore.peek<GroupDto>(groupCacheKey) === undefined) {
+      cacheStore
+        .get<GroupDto>(groupCacheKey)
+        .then((cached) => {
+          if (active && cached) setGroup((prev) => prev ?? cached);
+        })
+        .catch(() => {});
+    }
     loadGroupData();
-  }, [loadGroupData]);
+    return () => {
+      active = false;
+    };
+  }, [loadGroupData, messagesCacheKey, groupCacheKey]);
+
+  // Persist the latest confirmed messages for instant re-open (debounced inside cacheStore).
+  useEffect(() => {
+    if (!hasServerDataRef.current) return;
+    cacheStore.set(
+      messagesCacheKey,
+      messages
+        .filter((m) => m.status !== 'sending' && m.status !== 'failed')
+        .slice(-GROUP_MESSAGE_CACHE_LIMIT)
+    );
+  }, [messages, messagesCacheKey]);
 
   useEffect(() => {
     setActiveChatId(groupId);
@@ -125,38 +318,42 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
         : incoming.text;
       const normalizedIncoming = { ...incoming, text: clearText };
 
-      const incomingSenderDigits = (normalizedIncoming.senderId || '').replace(/\D/g, '').slice(-10);
+      const incomingSenderDigits = last10(normalizedIncoming.senderId);
+      const incomingMs = toEpochMs(normalizedIncoming.timestamp);
 
       setMessages((prev) => {
         // Dedup by message id or identical sender/text within a 5-second window
         const exists = prev.some((m) => {
           if (m.id === normalizedIncoming.id) return true;
-          const mSenderDigits = (m.senderId || '').replace(/\D/g, '').slice(-10);
-          const sameSender = mSenderDigits === incomingSenderDigits && incomingSenderDigits.length > 0;
+          const sameSender = last10(m.senderId) === incomingSenderDigits && incomingSenderDigits.length > 0;
           const sameText = m.text === normalizedIncoming.text;
-          const timeDiff = Math.abs(new Date(m.timestamp).getTime() - new Date(normalizedIncoming.timestamp).getTime());
+          const timeDiff = Math.abs(toEpochMs(m.timestamp) - incomingMs);
           return sameSender && sameText && timeDiff < 5000;
         });
 
         if (exists) {
-          // If message exists by id, update it (handles edits and real-time status updates)
-          return prev.map((m) => {
+          // If message exists by id, update it (handles edits and real-time status updates).
+          // The row key (clientMessageId) is always preserved so the bubble is never remounted.
+          let changed = false;
+          const next = prev.map((m) => {
             if (m.id === normalizedIncoming.id) {
-              return { ...m, ...normalizedIncoming };
+              changed = true;
+              return {
+                ...m,
+                ...normalizedIncoming,
+                clientMessageId: m.clientMessageId ?? normalizedIncoming.clientMessageId,
+              };
             }
-            const mSenderDigits = (m.senderId || '').replace(/\D/g, '').slice(-10);
-            if (mSenderDigits === incomingSenderDigits && m.text === normalizedIncoming.text) {
-              return { ...m, id: normalizedIncoming.id, status: 'sent' };
+            if (last10(m.senderId) === incomingSenderDigits && m.text === normalizedIncoming.text && m.id !== normalizedIncoming.id && m.status === 'sending') {
+              changed = true;
+              return { ...m, id: normalizedIncoming.id, status: 'sent' as const };
             }
             return m;
           });
+          return changed ? next : prev;
         }
         return [...prev, normalizedIncoming];
       });
-
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 80);
     };
 
     // Listen to group room topic
@@ -182,6 +379,26 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     return map;
   }, [group]);
 
+  const myDigits = last10(currentUserId);
+  const invertedMessages = useMemo(() => messages.slice().reverse(), [messages]);
+
+  const handleEditFromRow = useCallback((message: Message) => setEditingMessage(message), []);
+  const handleDeleteFromRow = useCallback((message: Message) => setDeleteTargetMessage(message), []);
+
+  const renderMessage = useCallback(
+    ({ item }: { item: Message }) => (
+      <GroupMessageRow
+        item={item}
+        isOutgoing={myDigits.length > 0 && last10(item.senderId) === myDigits}
+        senderName={memberNameMap.get(item.senderId) || memberNameMap.get(last10(item.senderId)) || item.senderId}
+        styles={styles}
+        onEdit={handleEditFromRow}
+        onDelete={handleDeleteFromRow}
+      />
+    ),
+    [myDigits, memberNameMap, styles, handleEditFromRow, handleDeleteFromRow]
+  );
+
   const isAdmin = useMemo(() => {
     const myCleanId = currentUserId.replace(/\D/g, '').slice(-10);
     return group?.members?.some(
@@ -198,6 +415,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optimisticMsg: Message = {
       id: localId,
+      clientMessageId: localId,
       chatId: `group-${groupId}`,
       groupId,
       senderId: currentUserId,
@@ -208,9 +426,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
 
     // 1. Instantly render outgoing bubble
     setMessages((prev) => [...prev, optimisticMsg]);
-    setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
-    }, 50);
+    scrollToLatest(true);
 
     try {
       // 2. Post to backend REST API: persists encrypted ciphertext to PostgreSQL & dispatches WebSocket broadcasts
@@ -251,6 +467,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     const caption = (params.caption || '').trim();
     const optimisticMsg: Message = {
       id: localId,
+      clientMessageId: localId,
       chatId: `group-${groupId}`,
       groupId,
       senderId: currentUserId,
@@ -264,9 +481,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     };
 
     setMessages((prev) => [...prev, optimisticMsg]);
-    setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
-    }, 50);
+    scrollToLatest(true);
 
     try {
       const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType);
@@ -307,7 +522,6 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     }
   };
 
-  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
 
   const handleUpdateMessage = async (messageId: string, newText: string) => {
     const trimmed = newText.trim();
@@ -426,142 +640,29 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       {/* Messages View */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        // 'padding' on both platforms (Expo guidance): with Android edge-to-edge, 'height' re-laid
+        // out the whole list on every keyboard show/hide, which made the chat jump.
+        behavior="padding"
       >
         {loading ? (
-          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-            <ActivityIndicator size="large" color="#2675E8" />
-          </View>
+          <MessageListSkeleton />
         ) : (
           <FlatList
             ref={flatListRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
+            // Inverted: newest message first, drawn at the bottom. Opens at the latest message with
+            // no scroll-to-end jump, and older rows render lazily while scrolling up.
+            inverted
+            data={invertedMessages}
+            keyExtractor={getMessageKey}
+            renderItem={renderMessage}
+            extraData={memberNameMap}
             contentContainerStyle={styles.messagesContainer}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-            onContentSizeChange={() => {
-              flatListRef.current?.scrollToEnd({ animated: false });
-            }}
-            onLayout={() => {
-              flatListRef.current?.scrollToEnd({ animated: false });
-            }}
-            renderItem={({ item }) => {
-              const myDigits = currentUserId.replace(/\D/g, '').slice(-10);
-              const senderDigits = (item.senderId || '').replace(/\D/g, '').slice(-10);
-              const isOutgoing = senderDigits === myDigits && myDigits.length > 0;
-              const senderName = memberNameMap.get(item.senderId) || item.senderId;
-
-              const isDeleted = !!item.isDeleted || item.status === 'deleted';
-
-              const handleLongPress = () => {
-                if (isDeleted || item.status === 'sending' || item.status === 'failed') return;
-
-                if (isOutgoing && !!item.text) {
-                  Alert.alert(
-                    'Message Options',
-                    item.text.length > 50 ? `${item.text.slice(0, 50)}...` : item.text,
-                    [
-                      { text: 'Edit', onPress: () => setEditingMessage(item) },
-                      { text: 'Delete', style: 'destructive', onPress: () => setDeleteTargetMessage(item) },
-                      { text: 'Cancel', style: 'cancel' },
-                    ]
-                  );
-                } else {
-                  setDeleteTargetMessage(item);
-                }
-              };
-
-              const bubbleInner = (
-                <>
-                  {!isOutgoing && !isDeleted && (
-                    <Text style={styles.senderName} numberOfLines={1}>
-                      {senderName}
-                    </Text>
-                  )}
-                  {isDeleted ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
-                      <Ionicons
-                        name="ban-outline"
-                        size={15}
-                        color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
-                        style={{ marginRight: 6 }}
-                      />
-                      <Text
-                        style={[
-                          styles.messageText,
-                          { fontStyle: 'italic', opacity: 0.75 },
-                          isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
-                        ]}
-                      >
-                        This message was deleted
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text
-                      style={[
-                        styles.messageText,
-                        isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
-                      ]}
-                    >
-                      {item.text}
-                    </Text>
-                  )}
-                  <View style={styles.timestampRow}>
-                    {item.isEdited && !isDeleted && (
-                      <Text
-                        style={[
-                          styles.timestamp,
-                          { fontStyle: 'italic', marginRight: 4, opacity: 0.8 },
-                          isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
-                        ]}
-                      >
-                        edited •
-                      </Text>
-                    )}
-                    <Text
-                      style={[
-                        styles.timestamp,
-                        isOutgoing ? styles.timestampOutgoing : styles.timestampIncoming,
-                      ]}
-                    >
-                      {new Date(item.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </Text>
-                  </View>
-                </>
-              );
-
-              return (
-                <TouchableOpacity
-                  activeOpacity={0.9}
-                  onLongPress={handleLongPress}
-                  delayLongPress={300}
-                  style={[
-                    styles.messageRow,
-                    isOutgoing ? styles.messageRowOutgoing : styles.messageRowIncoming,
-                  ]}
-                >
-                  {isOutgoing ? (
-                    <LinearGradient
-                      colors={['#1D75FD', '#7A22FD']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={[styles.bubble, styles.bubbleOutgoing]}
-                    >
-                      {bubbleInner}
-                    </LinearGradient>
-                  ) : (
-                    <View style={[styles.bubble, styles.bubbleIncoming]}>
-                      {bubbleInner}
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            }}
+            initialNumToRender={15}
+            maxToRenderPerBatch={10}
+            windowSize={11}
           />
         )}
 

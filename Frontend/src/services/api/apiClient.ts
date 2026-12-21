@@ -129,7 +129,9 @@ class ApiClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    console.log(`[API Request] ${fetchOptions.method || 'GET'} ${url}`);
+    if (__DEV__) {
+      console.log(`[API Request] ${fetchOptions.method || 'GET'} ${url}`);
+    }
 
     try {
       const response = await fetch(url, {

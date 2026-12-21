@@ -1,135 +1,276 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { chatService } from '@/services/chat/chatService';
-import { storageService } from '@/services/storage/storageService';
+import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { websocketService } from '@/services/websocket/websocketService';
 import { User } from '@/types/chat';
+import { toEpochMs } from '@/utils/dateUtils';
+import { getPreviewText } from '@/utils/messageUtils';
+import { toChatRouteId } from '@/utils/chatIds';
 
-const CHATS_CACHE_KEY = 'chat_conversations_cache_v1';
+/** Recent conversations whose cached messages are pre-loaded into memory for instant open. */
+const PREFETCH_CONVERSATIONS = 15;
+const PREFETCH_DELAY_MS = 400;
 
 export type ChatFilterType = 'all' | 'unread' | 'online';
 
+const last10 = (value?: string | null) => (value || '').replace(/\D/g, '').slice(-10);
+
+const USER_COMPARED_FIELDS: (keyof User)[] = [
+  'id',
+  'name',
+  'mobileNumber',
+  'avatar',
+  'profileImage',
+  'about',
+  'isOnline',
+  'isTyping',
+  'lastMessage',
+  'lastMessageTime',
+  'unreadCount',
+  'isGroup',
+  'groupId',
+  'memberCount',
+  'isMuted',
+];
+
+function isSameUser(a: User, b: User): boolean {
+  if (a === b) return true;
+  for (const field of USER_COMPARED_FIELDS) {
+    if ((a[field] ?? null) !== (b[field] ?? null)) return false;
+  }
+  return true;
+}
+
+/** Returns `prev` when every element is identical, so React can skip the update entirely. */
+function keepIfUnchanged(prev: User[], next: User[]): User[] {
+  if (prev.length !== next.length) return next;
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] !== next[i]) return next;
+  }
+  return prev;
+}
+
+/** True when a direct (non-group) conversation row belongs to the given phone number. */
+function isConversationWith(u: User, phone?: string): boolean {
+  if (u.isGroup || !phone) return false;
+  if (u.id === phone) return true;
+  const target = last10(phone);
+  return target.length > 0 && last10(u.mobileNumber || u.id) === target;
+}
+
 export function useChat() {
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Render the cached conversation list on the very first frame when it is in memory.
+  const [users, setUsers] = useState<User[]>(() => {
+    const cached = cacheStore.peek<User[]>(CACHE_KEYS.conversations);
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    const cached = cacheStore.peek<User[]>(CACHE_KEYS.conversations);
+    return !(Array.isArray(cached) && cached.length > 0);
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<ChatFilterType>('all');
 
-  const fetchUsers = useCallback(async () => {
-    try {
-      chatMuteApi.syncActiveMutes().catch(() => {});
-      const data = await chatService.getUsers();
-      setUsers((prev) => {
-        const prevMap = new Map(prev.map((u) => [u.id, u]));
-        const next = data.map((u) => {
-          const existing = prevMap.get(u.id);
-          const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
-          return {
-            ...u,
-            isMuted: isMuted ?? existing?.isMuted,
-            lastMessage: u.lastMessage || existing?.lastMessage,
-            lastMessageTime: u.lastMessageTime || existing?.lastMessageTime,
-            isOnline: existing?.isOnline ?? u.isOnline,
-            unreadCount: existing?.unreadCount ?? u.unreadCount,
-          };
+  const isMountedRef = useRef(true);
+  /** Set once server data arrived, so a late cache read can never replace fresher data. */
+  const hasServerDataRef = useRef(false);
+  /** True once state reflects cache or server data; we never persist the initial empty list. */
+  const hydratedRef = useRef(users.length > 0);
+  /** Shared promise of the in-flight fetch: concurrent triggers reuse one set of requests. */
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const usersRef = useRef(users);
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
+  const fetchUsers = useCallback((): Promise<void> => {
+    if (inFlightRef.current) return inFlightRef.current;
+
+    const run = (async () => {
+      try {
+        chatMuteApi.syncActiveMutes().catch(() => {});
+        const data = await chatService.getUsers();
+        if (!isMountedRef.current) return;
+        hasServerDataRef.current = true;
+        hydratedRef.current = true;
+        setUsers((prev) => {
+          const prevMap = new Map(prev.map((u) => [u.id, u]));
+          const next = data.map((u) => {
+            const existing = prevMap.get(u.id);
+            const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
+            // Keep a live (WebSocket) preview that is newer than the server snapshot.
+            const keepLocalPreview =
+              !!existing?.lastMessage &&
+              toEpochMs(existing.lastMessageTime) > toEpochMs(u.lastMessageTime);
+            const merged: User = {
+              ...u,
+              isMuted: isMuted ?? existing?.isMuted,
+              lastMessage: keepLocalPreview ? existing!.lastMessage : u.lastMessage || existing?.lastMessage,
+              lastMessageTime: keepLocalPreview
+                ? existing!.lastMessageTime
+                : u.lastMessageTime || existing?.lastMessageTime,
+              isOnline: existing?.isOnline ?? u.isOnline,
+              unreadCount: existing?.unreadCount ?? u.unreadCount,
+            };
+            // Keep the previous object when nothing changed so its row does not re-render.
+            return existing && isSameUser(existing, merged) ? existing : merged;
+          });
+          return keepIfUnchanged(prev, next);
         });
-        storageService.setItem(CHATS_CACHE_KEY, JSON.stringify(next)).catch(() => {});
-        return next;
-      });
-      setError(null);
-    } catch {
-      setError('Unable to load conversations. Please try again.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+        setError(null);
+      } catch {
+        if (!isMountedRef.current) return;
+        // Keep showing the last known conversations; only show the error state when there are none.
+        if (usersRef.current.length === 0) {
+          setError('Unable to load conversations. Please try again.');
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    })().finally(() => {
+      inFlightRef.current = null;
+    });
+
+    inFlightRef.current = run;
+    return run;
   }, []);
 
+  // Persist the conversation list for instant start-up (debounced inside cacheStore).
   useEffect(() => {
-    let isMounted = true;
+    if (!hydratedRef.current) return;
+    if (cacheStore.peek<User[]>(CACHE_KEYS.conversations) === users) return; // already cached
+    cacheStore.set(CACHE_KEYS.conversations, users);
+  }, [users]);
 
-    // Hydrate cached conversations immediately (0ms) while fetching fresh data in background
-    storageService
-      .getItem(CHATS_CACHE_KEY)
-      .then((cached) => {
-        if (!isMounted || !cached) return;
-        const parsed = JSON.parse(cached) as User[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setUsers(parsed);
-          setLoading(false);
-        }
-      })
-      .catch(() => {});
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    // Disk cache hydration when it was not already in memory. Never overrides server data.
+    if (!hydratedRef.current) {
+      cacheStore
+        .get<User[]>(CACHE_KEYS.conversations)
+        .then((cached) => {
+          if (!isMountedRef.current || hasServerDataRef.current) return;
+          if (Array.isArray(cached) && cached.length > 0) {
+            hydratedRef.current = true;
+            setUsers((prev) => (prev.length === 0 ? cached : prev));
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+    }
 
     fetchUsers();
 
     // Subscribe to status changes
     const unsubStatus = chatService.subscribeToStatus(({ userId, isOnline }) => {
-      if (!isMounted) return;
+      if (!isMountedRef.current) return;
       setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, isOnline } : u))
+        keepIfUnchanged(
+          prev,
+          prev.map((u) => (u.id === userId && u.isOnline !== isOnline ? { ...u, isOnline } : u))
+        )
       );
     });
 
-    // Subscribe to new messages to update last message preview, unread counts, and sort
+    // Subscribe to new messages to update last message preview and ordering
     const unsubMessages = chatService.subscribeToMessages((msg) => {
-      if (!isMounted) return;
+      if (!isMountedRef.current) return;
+      // "Delete for me" only hides the message locally; it is not a new preview.
+      if (msg.deleteType === 'FOR_ME' || msg.status === 'deleted_for_me') return;
+      const preview = getPreviewText(msg);
+      // Frames without displayable content must never blank an existing preview.
+      if (!preview) return;
       if (msg.groupId) {
-        setUsers((prev) => {
-          const groupIdx = prev.findIndex(
-            (u) => u.groupId === msg.groupId || u.id === `group-${msg.groupId}`
-          );
-          if (groupIdx === -1) {
-            // New group not yet in list; refresh list to show it
-            fetchUsers();
-            return prev;
-          }
-          return prev.map((u, idx) =>
-            idx === groupIdx
-              ? {
-                  ...u,
-                  lastMessage: msg.text,
-                  lastMessageTime: msg.timestamp,
-                }
-              : u
-          );
-        });
-      } else {
+        const isKnownGroup = usersRef.current.some(
+          (u) => u.groupId === msg.groupId || u.id === `group-${msg.groupId}`
+        );
+        if (!isKnownGroup) {
+          // New group not yet in list; refresh list to show it
+          fetchUsers();
+          return;
+        }
         setUsers((prev) =>
-          prev.map((u) => {
-            if (u.id === msg.senderId || u.id === msg.receiverId) {
-              return {
-                ...u,
-                lastMessage: msg.text,
-                lastMessageTime: msg.timestamp,
-              };
-            }
-            return u;
-          })
+          keepIfUnchanged(
+            prev,
+            prev.map((u) =>
+              (u.groupId === msg.groupId || u.id === `group-${msg.groupId}`) &&
+              (u.lastMessage !== preview || u.lastMessageTime !== msg.timestamp)
+                ? { ...u, lastMessage: preview, lastMessageTime: msg.timestamp }
+                : u
+            )
+          )
+        );
+      } else {
+        // Message ids from the server are normalised (10 digits) while list ids keep their
+        // original format ("+91..."), so match on the phone number rather than exact strings.
+        setUsers((prev) =>
+          keepIfUnchanged(
+            prev,
+            prev.map((u) =>
+              (isConversationWith(u, msg.senderId) || isConversationWith(u, msg.receiverId)) &&
+              (u.lastMessage !== preview || u.lastMessageTime !== msg.timestamp)
+                ? { ...u, lastMessage: preview, lastMessageTime: msg.timestamp }
+                : u
+            )
+          )
         );
       }
     });
 
     // Subscribe to connection changes (e.g. friend request accepted)
     const unsubConnections = websocketService.subscribeToConnections((event) => {
-      if (!isMounted) return;
+      if (!isMountedRef.current) return;
       if (event.status === 'ACCEPTED' || event.status === 'REJECTED' || event.status === 'BLOCKED') {
         fetchUsers();
       }
     });
 
+    // Refresh after the socket reconnects (anything missed while it was down)
+    const unsubConnectionState = websocketService.onConnectionChange((connected) => {
+      if (connected && isMountedRef.current && hasServerDataRef.current) {
+        fetchUsers();
+      }
+    });
+
+    // Keep mute icons in sync when a chat is muted/unmuted from the chat screen.
+    const unsubMutes = chatMuteApi.subscribe(() => {
+      if (!isMountedRef.current) return;
+      setUsers((prev) =>
+        keepIfUnchanged(
+          prev,
+          prev.map((u) => {
+            const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
+            return Boolean(u.isMuted) === isMuted ? u : { ...u, isMuted };
+          })
+        )
+      );
+    });
+
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubStatus();
       unsubMessages();
       unsubConnections();
+      unsubConnectionState();
+      unsubMutes();
     };
   }, [fetchUsers]);
 
+  /** Pull-to-refresh: shows the refresh spinner. */
   const refreshUsers = useCallback(async () => {
     setRefreshing(true);
+    await fetchUsers();
+  }, [fetchUsers]);
+
+  /** Background refresh (e.g. returning to the tab): updates the list without a spinner. */
+  const refreshUsersSilently = useCallback(async () => {
     await fetchUsers();
   }, [fetchUsers]);
 
@@ -143,14 +284,36 @@ export function useChat() {
     [users]
   );
 
-  const filteredUsers = useMemo(() => {
-    // 1. Sort conversations by latest message timestamp descending
-    let list = [...users].sort((a, b) => {
-      const timeA = a.lastMessageTime ? new Date(a.lastMessageTime).getTime() : 0;
-      const timeB = b.lastMessageTime ? new Date(b.lastMessageTime).getTime() : 0;
-      return timeB - timeA;
-    });
+  // 1. Sort conversations by latest message timestamp descending (timestamps parsed once each)
+  const sortedUsers = useMemo(() => {
+    return users
+      .map((u) => ({ u, t: toEpochMs(u.lastMessageTime) }))
+      .sort((a, b) => b.t - a.t)
+      .map((entry) => entry.u);
+  }, [users]);
 
+  // Warm the in-memory cache of the most recent conversations while the list is on screen, so
+  // opening one renders its messages on the first frame instead of showing a loading state.
+  // Runs once per conversation, in the background, after the list has settled.
+  const prefetchedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      sortedUsers.slice(0, PREFETCH_CONVERSATIONS).forEach((u) => {
+        const keys = u.isGroup && u.groupId
+          ? [CACHE_KEYS.messages(`group-${u.groupId}`), CACHE_KEYS.groupDetails(u.groupId)]
+          : [CACHE_KEYS.messages(toChatRouteId(u.id))];
+        keys.forEach((key) => {
+          if (prefetchedRef.current.has(key) || cacheStore.peek(key) !== undefined) return;
+          prefetchedRef.current.add(key);
+          cacheStore.get(key).catch(() => {});
+        });
+      });
+    }, PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [sortedUsers]);
+
+  const filteredUsers = useMemo(() => {
+    const list = sortedUsers;
     const q = searchQuery.toLowerCase().trim();
 
     // 2. Filter by status pill (unread / online / all)
@@ -207,7 +370,7 @@ export function useChat() {
 
       return false;
     });
-  }, [users, searchQuery, activeFilter]);
+  }, [sortedUsers, searchQuery, activeFilter]);
 
   return {
     users,
@@ -222,5 +385,6 @@ export function useChat() {
     unreadCountTotal,
     onlineCountTotal,
     refreshUsers,
+    refreshUsersSilently,
   };
 }

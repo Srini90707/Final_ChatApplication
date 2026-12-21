@@ -27,6 +27,26 @@ function parseUtcDate(dateString: string): Date {
 }
 
 /**
+ * Epoch milliseconds for a message timestamp. Server timestamps are UTC without an offset suffix,
+ * so they are parsed the same way as for display (see parseUtcDate). Returns 0 when unparseable.
+ */
+export function toEpochMs(dateString?: string | null): number {
+  if (!dateString) return 0;
+  const ms = parseUtcDate(dateString).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/**
+ * Local calendar-day key ("Mon Dec 21 2026") for grouping messages under date separators,
+ * consistent with formatDateSeparator.
+ */
+export function toDayKey(dateString?: string | null): string {
+  if (!dateString) return '';
+  const date = parseUtcDate(dateString);
+  return Number.isNaN(date.getTime()) ? '' : date.toDateString();
+}
+
+/**
  * Format a timestamp into a human-friendly date separator label (e.g., "Today", "Yesterday", "Oct 12, 2026").
  */
 export function formatDateSeparator(dateString: string): string {

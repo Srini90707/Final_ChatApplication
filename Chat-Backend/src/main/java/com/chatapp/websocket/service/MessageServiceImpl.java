@@ -89,11 +89,15 @@ public class MessageServiceImpl implements MessageService {
             }
         }
 
+        // Block check runs once per send. For 1-to-1 messages a blocked pair is rejected here, so the
+        // delivery step below can skip re-running the same query (it previously ran twice per message).
+        boolean blockCheckedForReceiver = false;
         if (groupId == null && normalisedReceiverId != null) {
             if (connectionRepository.isBlockedBetween(normalisedSenderId, normalisedReceiverId)) {
                 log.warn("Blocked message attempt between {} and {}", normalisedSenderId, normalisedReceiverId);
                 throw new IllegalStateException("Cannot send message: users are blocked");
             }
+            blockCheckedForReceiver = true;
         }
 
         ChatMessage entity = ChatMessage.builder()
@@ -178,7 +182,9 @@ public class MessageServiceImpl implements MessageService {
 
         String receiver = saved.getReceiverId() != null ? saved.getReceiverId().trim() : "";
         if (!receiver.isEmpty()) {
-            boolean isBlocked = connectionRepository.isBlockedBetween(saved.getSenderId(), receiver);
+            // saved.senderId/receiverId are the same normalised values already checked above.
+            boolean isBlocked = !blockCheckedForReceiver
+                    && connectionRepository.isBlockedBetween(saved.getSenderId(), receiver);
             if (isBlocked) {
                 log.info("Message [{}] suppressed from delivery to recipient {}: users are blocked", saved.getId(), receiver);
                 return responseDto;
@@ -230,13 +236,16 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
+    @Transactional // write transaction: the class default is readOnly, which made this UPDATE fail with a 500
     public int markChatAsRead(String currentUserId, String contactNumber) {
         if (currentUserId == null || contactNumber == null) {
             return 0;
         }
         String normalisedCurrent = UserIdNormaliser.normalise(currentUserId);
         String normalisedContact = UserIdNormaliser.normalise(contactNumber);
-        int updated = messageRepository.markMessagesAsRead(normalisedContact, normalisedCurrent);
+        int updated = (isTenDigits(normalisedContact) && isTenDigits(normalisedCurrent))
+                ? messageRepository.markMessagesAsReadFast(normalisedContact, normalisedCurrent)
+                : messageRepository.markMessagesAsRead(normalisedContact, normalisedCurrent);
         log.info("Marked {} messages as READ from {} to {}", updated, normalisedContact, normalisedCurrent);
         if (updated > 0) {
             try {
@@ -299,13 +308,45 @@ public class MessageServiceImpl implements MessageService {
                 .build();
     }
 
+    /**
+     * Legacy history endpoint used by the mobile chat screen.
+     * Returns the most recent {@value #LEGACY_HISTORY_LIMIT} messages in chronological (ascending) order.
+     *
+     * Previously this sorted ASC with LIMIT 100, which returned the OLDEST 100 messages, so any
+     * conversation longer than 100 messages never showed its newest messages after a refresh.
+     * It also issued an extra COUNT(*) query on every call; the slice query avoids that.
+     */
+    private static final int LEGACY_HISTORY_LIMIT = 100;
+
     @Override
     public List<ChatMessageDto> getChatHistory(String currentUser, String otherUser) {
         String u1 = UserIdNormaliser.normalise(currentUser);
         String u2 = UserIdNormaliser.normalise(otherUser);
-        Pageable pageable = PageRequest.of(0, 100, Sort.by(Sort.Direction.ASC, "createdAt"));
-        Page<ChatMessage> pageResult = messageRepository.findChatHistory(u1, u2, pageable);
-        return chatMessageMapper.toDtoList(pageResult.getContent());
+        Pageable pageable = PageRequest.of(0, LEGACY_HISTORY_LIMIT, Sort.by(Sort.Direction.DESC, "createdAt"));
+        List<ChatMessage> newestFirst = new ArrayList<>(messageRepository.findChatHistorySlice(u1, u2, pageable));
+        Collections.reverse(newestFirst);
+        return chatMessageMapper.toDtoList(newestFirst);
+    }
+
+    @Override
+    public List<ChatMessageDto> getConversationPreviews(String currentUser) {
+        String me = UserIdNormaliser.normalise(currentUser);
+        if (me == null || me.isBlank()) {
+            return List.of();
+        }
+        return chatMessageMapper.toDtoList(messageRepository.findLatestDirectMessagesForUser(me));
+    }
+
+    private static boolean isTenDigits(String value) {
+        if (value == null || value.length() != 10) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (!Character.isDigit(value.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

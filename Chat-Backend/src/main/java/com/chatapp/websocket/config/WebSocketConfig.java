@@ -38,7 +38,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.enableSimpleBroker("/user", "/topic", "/queue");
+        // "/user" must NOT be a broker prefix (it is the user-destination prefix below). With it
+        // listed, every SUBSCRIBE to /user/queue/... was also registered verbatim by the broker
+        // under the same subscription id, shadowing the resolved per-session subscription, so
+        // nothing sent with convertAndSendToUser (messages, read receipts, connection events,
+        // typing) was ever delivered to the personal queues.
+        registry.enableSimpleBroker("/topic", "/queue");
 
         registry.setApplicationDestinationPrefixes("/app");
 

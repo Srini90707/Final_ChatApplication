@@ -7,9 +7,11 @@ export const createStyles = (theme: Theme) =>
       flex: 1,
       position: 'relative',
     },
+    // The list is inverted, so these are visually swapped:
+    // paddingTop is the space below the newest message, paddingBottom the space above the oldest.
     contentContainer: {
-      paddingTop: 16,
-      paddingBottom: 24,
+      paddingTop: 24,
+      paddingBottom: 16,
     },
     emptyContainer: {
       flex: 1,

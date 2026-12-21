@@ -13,6 +13,9 @@ public interface MessageService {
 
     List<ChatMessageDto> getChatHistory(String currentUser, String otherUser);
 
+    /** Latest visible message of each 1:1 conversation of the user, for conversation-list previews. */
+    List<ChatMessageDto> getConversationPreviews(String currentUser);
+
     
     ChatMessageDto updateMessage(String messageId, String newContent, String senderId);
 

@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Linking,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet, BottomSheetOption } from '@/components/common';
@@ -16,6 +16,7 @@ import { formatFileSize, getAttachmentUrl } from '@/services/media/mediaService'
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
 import { formatMessageTime } from '@/utils/dateUtils';
+import { haptics } from '@/utils/haptics';
 import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { AudioMessagePlayer } from '../AudioMessagePlayer';
 import { VideoMessagePlayer } from '../VideoMessagePlayer';
@@ -35,7 +36,7 @@ export interface MessageBubbleProps {
   isFocusedMatch?: boolean;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({
+const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   message,
   isCurrentUser,
   isFirstInGroup = true,
@@ -50,17 +51,21 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const styles = useThemedStyles(createStyles);
 
   const [imageError, setImageError] = useState(false);
-  const [imageLoading, setImageLoading] = useState(true);
   const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
+  // Reset only when the attachment itself changes. (Previously also on message.id, which flips
+  // from the local id to the server id after sending and re-showed the loading state.)
   React.useEffect(() => {
     setImageError(false);
-    setImageLoading(true);
-  }, [message.attachmentUrl, message.id]);
+  }, [message.attachmentUrl]);
 
   const isDeleted = !!message.isDeleted || message.status === 'deleted';
+  const imageSource = React.useMemo(
+    () => (message.attachmentUrl ? { uri: getAttachmentUrl(message.attachmentUrl) } : null),
+    [message.attachmentUrl]
+  );
 
   const isVideo =
     message.messageType === 'video' ||
@@ -98,6 +103,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const handleLongPress = () => {
     if (isDeleted || message.status === 'sending' || message.status === 'failed') return;
+    haptics.medium();
     setIsActionSheetOpen(true);
   };
 
@@ -220,16 +226,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </View>
               ) : (
                 <>
+                  {/* expo-image: cached, and with a stable recyclingKey the local preview stays on
+                      screen while the uploaded URL loads (no blank flash after sending). */}
                   <Image
-                    source={{ uri: getAttachmentUrl(message.attachmentUrl) }}
+                    source={imageSource}
                     style={styles.image}
-                    resizeMode="cover"
-                    onLoadStart={() => setImageLoading(true)}
-                    onLoadEnd={() => setImageLoading(false)}
-                    onError={() => {
-                      setImageError(true);
-                      setImageLoading(false);
-                    }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={message.clientMessageId || message.id}
+                    transition={120}
+                    onError={() => setImageError(true)}
                   />
 
                   {/* Sending Spinner */}
@@ -517,7 +523,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         />
       )}
 
-      {/* Message Options Bottom Sheet */}
+      {/* Message Options Bottom Sheet (BottomSheet renders nothing while hidden, so mount it only
+          when open instead of allocating its animation state in every bubble) */}
+      {isActionSheetOpen && (
       <BottomSheet
         visible={isActionSheetOpen}
         onClose={() => setIsActionSheetOpen(false)}
@@ -539,6 +547,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           ))}
         </View>
       </BottomSheet>
+      )}
 
       {/* WhatsApp-style Aligned Delete Message Dialog */}
       <DeleteMessageModal
@@ -551,3 +560,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     </>
   );
 };
+
+/**
+ * Memoized: a bubble re-renders only when its own props change (message object, grouping flags,
+ * search state or handlers). The message list keeps unchanged message objects and handlers
+ * referentially stable, so a new/updated message re-renders one bubble instead of every bubble.
+ */
+export const MessageBubble = React.memo(MessageBubbleComponent);
+MessageBubble.displayName = 'MessageBubble';

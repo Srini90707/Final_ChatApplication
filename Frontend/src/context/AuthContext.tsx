@@ -11,6 +11,7 @@ import { authService } from '@/services/auth/authService';
 import { serverConfigService } from '@/services/config/serverConfigService';
 import { notificationService } from '@/services/notification/notificationService';
 import { storageService } from '@/services/storage/storageService';
+import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { websocketService } from '@/services/websocket/websocketService';
 import { cryptoService } from '@/services/crypto/cryptoService';
 import { AuthState } from '@/types/auth';
@@ -78,6 +79,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     serverConfigService
       .init()
       .then(() => storageService.getAuthSession())
+      .then(async (session) => {
+        if (session && session.token && session.user) {
+          // Warm the conversation-list cache while restoring the session, so the Chats tab can
+          // paint the last known list on its first frame (no skeleton flash). Bounded, so a slow
+          // disk can never delay start-up by more than a few hundred milliseconds.
+          await Promise.race([
+            cacheStore.get(CACHE_KEYS.conversations).catch(() => undefined),
+            new Promise((resolve) => setTimeout(resolve, 300)),
+          ]);
+        }
+        return session;
+      })
       .then((session) => {
         if (!isMounted) return;
         if (session && session.token && session.user) {
@@ -117,7 +130,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
-    await notificationService.getOrFetchToken(user.mobileNumber || user.id);
+    // Push-token registration runs in the background: nothing below depends on it, and awaiting
+    // the FCM round trip kept the login button spinning for seconds before navigating.
+    notificationService.getOrFetchToken(user.mobileNumber || user.id).catch(() => {});
     cryptoService.initKeys(user.mobileNumber || user.id).catch(console.warn);
     setAuthState({
       isAuthenticated: true,
@@ -129,7 +144,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = useCallback(async (token: string, user: User) => {
     websocketService.connect(user.id);
-    await notificationService.getOrFetchToken(user.mobileNumber || user.id);
+    notificationService.getOrFetchToken(user.mobileNumber || user.id).catch(() => {});
     cryptoService.initKeys(user.mobileNumber || user.id).catch(console.warn);
     setAuthState({
       isAuthenticated: true,
@@ -160,6 +175,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     await authService.logout();
+    // Local caches hold decrypted messages and conversation previews: never leave them for the
+    // next account that signs in on this device.
+    cryptoService.clearCaches();
+    await cacheStore.clearAll().catch(() => {});
     setAuthState({
       isAuthenticated: false,
       isLoading: false,

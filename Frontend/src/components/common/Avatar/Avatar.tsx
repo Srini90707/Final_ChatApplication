@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme';
@@ -73,7 +74,7 @@ const getGradientForName = (name?: string | null): [string, string] => {
   return GRADIENT_PALETTES[index];
 };
 
-export const Avatar: React.FC<AvatarProps> = ({
+const AvatarComponent: React.FC<AvatarProps> = ({
   name,
   imageUri,
   uri,
@@ -96,6 +97,8 @@ export const Avatar: React.FC<AvatarProps> = ({
     }
     return `data:image/jpeg;base64,${raw}`;
   }, [imageUri, uri]);
+  // Stable source object: only changes when the image itself changes.
+  const imageSource = useMemo(() => (finalImageUri ? { uri: finalImageUri } : null), [finalImageUri]);
   const shouldShowOnline = (showOnlineDot ?? showStatus ?? true) && isOnline;
   const resolvedSize = typeof size === 'number' ? size : SIZE_MAP[size] || 52;
   const initials = useMemo(() => getInitials(name), [name]);
@@ -107,9 +110,15 @@ export const Avatar: React.FC<AvatarProps> = ({
   const content = (
     <View style={[styles.container, { width: resolvedSize, height: resolvedSize }]}>
       {finalImageUri ? (
+        // expo-image keeps decoded images in a memory/disk cache and does not reload when the
+        // parent re-renders with the same source, so avatars no longer flash on list updates.
         <Image
-          source={{ uri: finalImageUri }}
-          style={[styles.image, { width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }]}
+          source={imageSource}
+          style={{ width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={finalImageUri}
+          transition={0}
         />
       ) : isGroup ? (
         <LinearGradient
@@ -179,14 +188,15 @@ export const Avatar: React.FC<AvatarProps> = ({
   return content;
 };
 
+/** Memoized: rows re-render often, the avatar only when its own props change. */
+export const Avatar = React.memo(AvatarComponent);
+Avatar.displayName = 'Avatar';
+
 const styles = StyleSheet.create({
   container: {
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  image: {
-    resizeMode: 'cover',
   },
   gradientFallback: {
     justifyContent: 'center',

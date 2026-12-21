@@ -14,6 +14,24 @@ const STORAGE_MUTES_KEY = 'chat_active_mutes_map';
 class ChatMuteApi {
   private localMuteCache: Map<string, string | null> = new Map();
   private isLoaded = false;
+  private listeners: Set<() => void> = new Set();
+
+  /**
+   * Notified whenever the local mute state changes (mute, unmute, status refresh, sync), so lists
+   * that render mute icons can update without re-rendering on every unrelated change.
+   */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyListeners(): void {
+    this.listeners.forEach((fn) => {
+      try { fn(); } catch {}
+    });
+  }
 
   private normalize(id?: string): string {
     if (!id) return '';
@@ -47,6 +65,7 @@ class ChatMuteApi {
   }
 
   private async saveLocalCache(): Promise<void> {
+    this.notifyListeners();
     try {
       const obj: Record<string, string | null> = {};
       this.localMuteCache.forEach((until, key) => {

@@ -10,10 +10,12 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
+    # Logging every SQL statement (formatted) to stdout is a large overhead on the chat hot path.
+    # Turn on when debugging with: JPA_SHOW_SQL=true
+    show-sql: ${JPA_SHOW_SQL:false}
     properties:
       hibernate:
-        format_sql: true
+        format_sql: ${JPA_SHOW_SQL:false}
         dialect: org.hibernate.dialect.PostgreSQLDialect
   data:
     redis:
@@ -25,5 +27,7 @@ logging:
   level:
     root: INFO
     com.chatapp.backend: DEBUG
-    org.springframework.web.socket: DEBUG
-    org.springframework.messaging: DEBUG
+    # DEBUG here logs every STOMP frame (typing, presence, messages) and slows the broker down.
+    # Override with LOG_LEVEL_WS=DEBUG when debugging WebSocket issues.
+    org.springframework.web.socket: ${LOG_LEVEL_WS:INFO}
+    org.springframework.messaging: ${LOG_LEVEL_WS:INFO}

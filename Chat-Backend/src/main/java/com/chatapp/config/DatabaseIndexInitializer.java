@@ -1,0 +1,141 @@
+package com.chatapp.config;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.sql.Connection;
+import java.util.List;
+
+/**
+ * Ensures the performance indexes the chat queries rely on exist in PostgreSQL.
+ *
+ * Why this exists: production runs with {@code spring.jpa.hibernate.ddl-auto=validate}, so the
+ * {@code @Index} declarations on entities are never applied there. Without these indexes the hot
+ * paths (opening a chat, read receipts, phone-number lookups) scan whole tables.
+ *
+ * How it is safe to run on every boot:
+ * <ul>
+ *   <li>Runs after the application is ready, on its own thread, so startup is never delayed.</li>
+ *   <li>Uses {@code CREATE INDEX CONCURRENTLY}, which does not block reads or writes.</li>
+ *   <li>Idempotent: a valid existing index is skipped; an INVALID one (left behind by an
+ *       interrupted concurrent build) is dropped and rebuilt.</li>
+ *   <li>Every failure is logged and swallowed; it never affects request handling.</li>
+ *   <li>PostgreSQL only; disable with {@code app.db.index-bootstrap.enabled=false}.</li>
+ * </ul>
+ *
+ * The same statements are in {@code docs/performance-indexes.sql} for DBAs who prefer to apply
+ * them manually.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DatabaseIndexInitializer {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    @Value("${app.db.index-bootstrap.enabled:true}")
+    private boolean enabled;
+
+    record IndexDefinition(String name, String createSql) { }
+
+    static final List<IndexDefinition> INDEXES = List.of(
+            // 1-to-1 history: WHERE sender=? AND receiver=? ORDER BY created_at DESC LIMIT n
+            new IndexDefinition("idx_chat_messages_pair_created",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_pair_created "
+                            + "ON chat_messages (sender_id, receiver_id, created_at)"),
+            // Group history and latest-message-per-group
+            new IndexDefinition("idx_chat_messages_group_created",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_group_created "
+                            + "ON chat_messages (group_id, created_at)"),
+            // Read receipts: RIGHT(receiver_id,10)=? AND RIGHT(sender_id,10)=?
+            new IndexDefinition("idx_chat_messages_right10_pair",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_right10_pair "
+                            + "ON chat_messages ((right(receiver_id, 10)), (right(sender_id, 10)))"),
+            // Format-tolerant phone lookups: RIGHT(number,10)=RIGHT(?,10)
+            new IndexDefinition("idx_users_number_right10",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_number_right10 "
+                            + "ON users ((right(number, 10)))"),
+            // Incoming request lists / counts: WHERE receiver_id=? AND status=?
+            new IndexDefinition("idx_user_connections_receiver_status",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_receiver_status "
+                            + "ON user_connections (receiver_id, status)"),
+
+            // Conversation previews: connections of a user in either direction, by last 10 digits
+            new IndexDefinition("idx_user_connections_sender_right10",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_sender_right10 "
+                            + "ON user_connections ((right(sender_id, 10)))"),
+
+            new IndexDefinition("idx_user_connections_receiver_right10",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_receiver_right10 "
+                            + "ON user_connections ((right(receiver_id, 10)))")
+    );
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void onApplicationReady() {
+        if (!enabled) {
+            log.info("Database index bootstrap disabled (app.db.index-bootstrap.enabled=false)");
+            return;
+        }
+        Thread worker = new Thread(this::ensureIndexes, "db-index-bootstrap");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    void ensureIndexes() {
+        try {
+            if (!isPostgres()) {
+                log.info("Database index bootstrap skipped: not a PostgreSQL database");
+                return;
+            }
+        } catch (Exception e) {
+            log.warn("Database index bootstrap skipped: could not detect database type: {}", e.getMessage());
+            return;
+        }
+
+        for (IndexDefinition index : INDEXES) {
+            try {
+                ensureIndex(index);
+            } catch (Exception e) {
+                log.warn("Could not ensure index {}: {}", index.name(), e.getMessage());
+            }
+        }
+    }
+
+    private void ensureIndex(IndexDefinition index) {
+        List<Boolean> validity = jdbcTemplate.queryForList(
+                "SELECT i.indisvalid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid "
+                        + "WHERE c.relname = ? AND pg_catalog.pg_table_is_visible(c.oid)",
+                Boolean.class, index.name());
+
+        if (!validity.isEmpty() && Boolean.TRUE.equals(validity.get(0))) {
+            log.debug("Index {} already present", index.name());
+            return;
+        }
+        if (!validity.isEmpty()) {
+            log.warn("Index {} is INVALID (interrupted build); rebuilding", index.name());
+            jdbcTemplate.execute("DROP INDEX CONCURRENTLY IF EXISTS " + index.name());
+        }
+
+        long start = System.currentTimeMillis();
+        // CONCURRENTLY cannot run inside a transaction block; JdbcTemplate.execute outside a
+        // @Transactional method uses the pool's auto-commit connection.
+        jdbcTemplate.execute(index.createSql());
+        log.info("Created index {} in {} ms", index.name(), System.currentTimeMillis() - start);
+    }
+
+    private boolean isPostgres() throws Exception {
+        javax.sql.DataSource dataSource = jdbcTemplate.getDataSource();
+        if (dataSource == null) {
+            return false;
+        }
+        try (Connection connection = dataSource.getConnection()) {
+            String product = connection.getMetaData().getDatabaseProductName();
+            return product != null && product.toLowerCase().contains("postgres");
+        }
+    }
+}

@@ -14,7 +14,18 @@ const STORAGE_KEYS = {
 const memoryStorage: Record<string, string> = {};
 
 class StorageService {
+  /**
+   * Write-through, in-memory mirror of values read from / written to platform storage.
+   *
+   * SecureStore reads go through the OS keystore and are slow (several ms each). The auth session
+   * alone is 3 reads and is needed by every API request, WebSocket connect and decrypt call, so
+   * without this mirror the app paid that cost continuously. All writes go through this service,
+   * so the mirror can never be staler than the underlying store.
+   */
+  private memo = new Map<string, string | null>();
+
   async setItem(key: string, value: string): Promise<void> {
+    this.memo.set(key, value);
     try {
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.localStorage) {
@@ -31,6 +42,18 @@ class StorageService {
   }
 
   async getItem(key: string): Promise<string | null> {
+    if (this.memo.has(key)) {
+      return this.memo.get(key) ?? null;
+    }
+    const value = await this.readFromPlatform(key);
+    // A write or delete may have landed while the read was in flight; it wins.
+    if (!this.memo.has(key)) {
+      this.memo.set(key, value);
+    }
+    return this.memo.get(key) ?? null;
+  }
+
+  private async readFromPlatform(key: string): Promise<string | null> {
     try {
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.localStorage) {
@@ -45,6 +68,7 @@ class StorageService {
   }
 
   async deleteItem(key: string): Promise<void> {
+    this.memo.set(key, null);
     try {
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.localStorage) {

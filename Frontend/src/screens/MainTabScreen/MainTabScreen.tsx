@@ -9,6 +9,9 @@ import { connectionApi } from '@/services/connection/connectionApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { useTheme } from '@/theme';
 
+/** Delay before the hidden People/Profile tabs mount in the background. */
+const DEFERRED_TAB_MOUNT_MS = 2500;
+
 export const MainTabScreen: React.FC = () => {
   const router = useRouter();
   const { theme } = useTheme();
@@ -16,6 +19,24 @@ export const MainTabScreen: React.FC = () => {
   const [pendingRequestCount, setPendingRequestCount] = useState<number>(0);
   const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  // Hidden tabs are mounted lazily: on first visit, or in the background once the chat list has
+  // had a head start. Mounting them at launch made People's requests (including the expensive
+  // Discover list) compete with loading the chats. Once mounted, a tab stays mounted.
+  const [deferredTabsReady, setDeferredTabsReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setDeferredTabsReady(true), DEFERRED_TAB_MOUNT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ chats: true });
+  const handleTabChange = useCallback((tab: MainTabType) => {
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+    setActiveTab(tab);
+  }, []);
+  const mountedTabs = {
+    people: deferredTabsReady || !!visitedTabs.people || activeTab === 'people',
+    profile: deferredTabsReady || !!visitedTabs.profile || activeTab === 'profile',
+  };
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -73,7 +94,7 @@ export const MainTabScreen: React.FC = () => {
       >
         <UsersScreen
           isActive={activeTab === 'chats'}
-          onNavigateToPeople={() => setActiveTab('people')}
+          onNavigateToPeople={() => handleTabChange('people')}
           onUnreadCountChange={setUnreadChatsCount}
         />
       </View>
@@ -85,7 +106,9 @@ export const MainTabScreen: React.FC = () => {
           { display: activeTab === 'people' ? 'flex' : 'none' },
         ]}
       >
-        <PeopleScreen onOpenChat={handleOpenChat} />
+        {mountedTabs.people && (
+          <PeopleScreen onOpenChat={handleOpenChat} isActive={activeTab === 'people'} />
+        )}
       </View>
 
       {/* 3. Profile Tab (New-Gen Profile Screen) */}
@@ -95,14 +118,14 @@ export const MainTabScreen: React.FC = () => {
           { display: activeTab === 'profile' ? 'flex' : 'none' },
         ]}
       >
-        <ProfileScreen isTab={true} />
+        {mountedTabs.profile && <ProfileScreen isTab={true} />}
       </View>
 
       {/* Bottom 3-Section Navigation Bar: [Chats] [People] [Profile] (Hidden when keyboard is active) */}
       {!isKeyboardVisible && (
         <BottomNavBar
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={handleTabChange}
           pendingRequestCount={pendingRequestCount}
           unreadChatsCount={unreadChatsCount}
         />

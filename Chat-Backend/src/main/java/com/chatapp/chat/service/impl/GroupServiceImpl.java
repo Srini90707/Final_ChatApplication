@@ -1,5 +1,6 @@
 package com.chatapp.chat.service.impl;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -118,16 +119,29 @@ public class GroupServiceImpl implements GroupService {
     public List<GroupDto> getUserGroups(String currentUserId) {
         String actorId = UserIdNormaliser.normalise(currentUserId);
         List<ChatGroup> groups = groupRepository.findAllByMemberUserId(actorId);
+        if (groups.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // Batch: latest message of every group in ONE query (was one query per group).
+        List<String> groupIds = groups.stream().map(ChatGroup::getId).collect(Collectors.toList());
+        Map<String, ChatMessage> latestByGroup = new HashMap<>();
+        for (ChatMessage m : messageRepository.findLatestMessagesForGroups(groupIds)) {
+            latestByGroup.put(m.getGroupId(), m);
+        }
+
+        // Batch: member profiles of every group in ONE query (was one query per group).
+        Map<String, User> memberUsers = loadMemberUsers(groups);
 
         return groups.stream()
                 .map(g -> {
                     GroupDto dto = groupMapper.toDto(g);
-                    messageRepository.findFirstByGroupIdOrderByCreatedAtDesc(g.getId())
-                            .ifPresent(latestMsg -> {
-                                dto.setLastMessage(latestMsg.getContent());
-                                dto.setLastMessageTime(latestMsg.getCreatedAt());
-                            });
-                    return enrichGroupDto(dto, g);
+                    ChatMessage latestMsg = latestByGroup.get(g.getId());
+                    if (latestMsg != null) {
+                        dto.setLastMessage(latestMsg.getContent());
+                        dto.setLastMessageTime(latestMsg.getCreatedAt());
+                    }
+                    return enrichGroupDto(dto, memberUsers);
                 })
                 .collect(Collectors.toList());
     }
@@ -314,24 +328,39 @@ public class GroupServiceImpl implements GroupService {
         if (dto.getMembers() == null || dto.getMembers().isEmpty()) {
             return dto;
         }
+        return enrichGroupDto(dto, loadMemberUsers(Collections.singletonList(group)));
+    }
 
-        Set<String> memberPhoneNumbers = group.getMembers().stream()
-                .map(GroupMember::getUserId)
-                .collect(Collectors.toSet());
-
+    /**
+     * Loads the user records for every member of the given groups with a single query, keyed by
+     * both the stored number and its normalised (last-10-digit) form.
+     */
+    private Map<String, User> loadMemberUsers(Collection<ChatGroup> groups) {
         Set<String> searchNumbers = new HashSet<>();
-        for (String m : memberPhoneNumbers) {
-            searchNumbers.add(m);
-            searchNumbers.add("+91" + m);
-            searchNumbers.add("91" + m);
-            searchNumbers.add("+" + m);
+        for (ChatGroup group : groups) {
+            for (GroupMember member : group.getMembers()) {
+                String m = member.getUserId();
+                searchNumbers.add(m);
+                searchNumbers.add("+91" + m);
+                searchNumbers.add("91" + m);
+                searchNumbers.add("+" + m);
+            }
         }
 
-        List<User> users = userRepository.findAllById(searchNumbers);
         Map<String, User> userMap = new HashMap<>();
-        for (User u : users) {
+        if (searchNumbers.isEmpty()) {
+            return userMap;
+        }
+        for (User u : userRepository.findAllById(searchNumbers)) {
             userMap.put(UserIdNormaliser.normalise(u.getNumber()), u);
             userMap.put(u.getNumber(), u);
+        }
+        return userMap;
+    }
+
+    private GroupDto enrichGroupDto(GroupDto dto, Map<String, User> userMap) {
+        if (dto.getMembers() == null || dto.getMembers().isEmpty()) {
+            return dto;
         }
 
         for (GroupMemberDto memberDto : dto.getMembers()) {

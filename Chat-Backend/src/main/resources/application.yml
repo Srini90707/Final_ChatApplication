@@ -13,6 +13,16 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+  jpa:
+    properties:
+      hibernate:
+        # Initialise lazy collections/proxies in batches (one IN query per batch) instead of one
+        # query per parent row. Removes N+1 queries without changing any query results.
+        default_batch_fetch_size: 50
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
   servlet:
     multipart:
       max-file-size: 100MB

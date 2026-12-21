@@ -35,6 +35,7 @@ export const USER_ENDPOINTS = {
 export const CHAT_ENDPOINTS = {
   CHATS: '/chats',
   MESSAGES: '/messages',
+  CONVERSATION_PREVIEWS: '/messages/conversations/latest',
 };
 
 export const MEDIA_ENDPOINTS = {

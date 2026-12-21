@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { meetSafeApi } from '@/services/meetsafe/meetSafeApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { MeetSafeSession, StartMeetSafeRequest } from '@/types/meetsafe';
+import { toEpochMs } from '@/utils/dateUtils';
 
 export interface MeetSafeContextValue {
   activeSession: MeetSafeSession | null;
@@ -150,7 +151,9 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     const calculateDiff = () => {
-      const deadline = new Date(activeSession.checkinExpectedAt).getTime();
+      // Server timestamps are UTC without a zone suffix: parse them like message timestamps.
+      // new Date(...) read them as device-local time, so the countdown was off by the UTC offset.
+      const deadline = toEpochMs(activeSession.checkinExpectedAt);
       const now = Date.now();
       const diffSecs = Math.max(0, Math.floor((deadline - now) / 1000));
       setSecondsRemaining(diffSecs);

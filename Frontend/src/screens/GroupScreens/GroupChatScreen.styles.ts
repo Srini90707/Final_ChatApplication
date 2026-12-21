@@ -91,7 +91,7 @@ export const createStyles = (theme: Theme) =>
     },
     // Messages Area
     messagesContainer: {
-      flex: 1,
+      flexGrow: 1,
       paddingHorizontal: 14,
       paddingVertical: 12,
     },

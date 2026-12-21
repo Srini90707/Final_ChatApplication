@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
@@ -34,9 +34,15 @@ const getInitials = (name?: string | null): string => {
 
 interface PeopleScreenProps {
   onOpenChat?: (userId: string) => void;
+  /**
+   * Whether this screen is currently visible. When embedded as a hidden tab it must not refetch
+   * on every navigation focus (e.g. each time the user comes back from a chat). Defaults to true
+   * for the standalone route.
+   */
+  isActive?: boolean;
 }
 
-export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
+export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat, isActive = true }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
@@ -55,7 +61,11 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [actionInProgress, setActionInProgress] = useState<Record<string, boolean>>({});
 
-  const loadData = useCallback(async () => {
+  // Overlapping triggers (mount, focus, socket events, pull-to-refresh) share one in-flight load.
+  const loadInFlightRef = useRef<Promise<void> | null>(null);
+  const loadData = useCallback((): Promise<void> => {
+    if (loadInFlightRef.current) return loadInFlightRef.current;
+    const run = (async () => {
     try {
       const [users, incoming, outgoing, count, blockedList] = await Promise.all([
         connectionApi.getDiscoverUsers().catch(() => []),
@@ -91,11 +101,25 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ onOpenChat }) => {
       setLoading(false);
       setRefreshing(false);
     }
+    })().finally(() => {
+      loadInFlightRef.current = null;
+    });
+    loadInFlightRef.current = run;
+    return run;
   }, []);
+
+  // Refresh on navigation focus only while visible (a hidden tab must not refetch each time the
+  // user returns from a chat), and whenever the tab becomes visible.
+  const isActiveRef = useRef(isActive);
+  useEffect(() => {
+    const becameActive = isActive && !isActiveRef.current;
+    isActiveRef.current = isActive;
+    if (becameActive) loadData();
+  }, [isActive, loadData]);
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
+      if (isActiveRef.current) loadData();
     }, [loadData])
   );
 

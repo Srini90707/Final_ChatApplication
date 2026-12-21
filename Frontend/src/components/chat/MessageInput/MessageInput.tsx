@@ -18,6 +18,7 @@ import { useTheme, useThemedStyles } from '@/theme';
 import { Message, MessageType } from '@/types/chat';
 import { isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { createStyles } from './MessageInput.styles';
+import { haptics } from '@/utils/haptics';
 
 export interface SendMediaParams {
   uri: string;
@@ -85,6 +86,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     if (!canSend) return;
     const cleanText = sanitizeMessageText(text);
 
+    haptics.light();
     if (editingMessage && onUpdateMessage) {
       onUpdateMessage(editingMessage.id, cleanText);
     } else {

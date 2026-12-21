@@ -21,7 +21,7 @@ export interface ConversationItemProps {
   filterMode?: 'all' | 'unread' | 'online';
 }
 
-export const ConversationItem: React.FC<ConversationItemProps> = ({
+const ConversationItemComponent: React.FC<ConversationItemProps> = ({
   user,
   onPress,
   filterMode = 'all',
@@ -181,6 +181,13 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({
     </AnimatedPressable>
   );
 };
+
+/**
+ * Memoized: a row re-renders only when its conversation object (or handler/filter) changes.
+ * useChat keeps unchanged conversation objects referentially stable, including mute state.
+ */
+export const ConversationItem = React.memo(ConversationItemComponent);
+ConversationItem.displayName = 'ConversationItem';
 
 const styles = StyleSheet.create({
   container: {

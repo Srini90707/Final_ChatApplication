@@ -81,16 +81,29 @@ public class MessageController {
             @RequestParam(value = "currentUser", required = false) String currentUser,
             Principal principal
     ) {
-        String activeUser = currentUser;
-        if ((activeUser == null || activeUser.trim().isEmpty()) && principal != null) {
-            activeUser = principal.getName();
-        }
+        // The authenticated identity always wins: honouring an arbitrary ?currentUser= would let any
+        // signed-in user read someone else's conversation. The parameter is only a fallback.
+        String activeUser = (principal != null && principal.getName() != null && !principal.getName().isBlank())
+                ? principal.getName()
+                : currentUser;
 
         String c1 = activeUser != null ? activeUser.trim() : null;
         String c2 = contactNumber != null ? contactNumber.trim() : null;
 
         List<ChatMessageDto> messages = messageService.getChatHistory(c1, c2);
         return ResponseEntity.ok(messages);
+    }
+
+    /**
+     * REST API: latest message of each 1:1 conversation, for the conversation list (one request
+     * instead of opening every chat). GET /messages/conversations/latest
+     */
+    @GetMapping("/messages/conversations/latest")
+    public ResponseEntity<List<ChatMessageDto>> getConversationPreviews(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(messageService.getConversationPreviews(principal.getName()));
     }
 
     /**

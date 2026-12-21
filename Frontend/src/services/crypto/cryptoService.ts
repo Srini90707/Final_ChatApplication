@@ -32,11 +32,62 @@ if (typeof (nacl as any).setPRNG === 'function') {
   });
 }
 
+const MAX_DECRYPT_CACHE_ENTRIES = 3000;
+
 class CryptoService {
   private keyCache: Map<string, string> = new Map();
   private myPublicKey: string | null = null;
   private myPrivateKey: string | null = null;
   private initPromise: Promise<string> | null = null;
+
+  /**
+   * Performance caches. Every entry is a pure function of its key, so caching never changes a
+   * result; it only skips repeated work:
+   * - boxKeyCache: nacl.box.before(theirPub, myPriv). This X25519 scalar multiplication is the
+   *   expensive part of nacl.box / nacl.box.open (milliseconds each in JS). It was recomputed for
+   *   every message on every refresh, blocking the JS thread.
+   * - symmetricKeyCache: SHA-512 derived shared/group secrets.
+   * - decryptCache: plaintext of ciphertexts already decrypted successfully (each ciphertext has
+   *   a unique random nonce). Bounded LRU. Failures are never cached so they retry later.
+   */
+  private boxKeyCache: Map<string, Uint8Array> = new Map();
+  private symmetricKeyCache: Map<string, Uint8Array> = new Map();
+  private decryptCache: Map<string, string> = new Map();
+
+  private getBoxSharedKey(theirPublicKeyBase64: string, myPrivateKeyBase64: string): Uint8Array {
+    const cacheKey = `${theirPublicKeyBase64}|${myPrivateKeyBase64}`;
+    let shared = this.boxKeyCache.get(cacheKey);
+    if (!shared) {
+      shared = nacl.box.before(decodeBase64(theirPublicKeyBase64), decodeBase64(myPrivateKeyBase64));
+      this.boxKeyCache.set(cacheKey, shared);
+    }
+    return shared;
+  }
+
+  private readDecryptCache(cacheKey: string): string | undefined {
+    const hit = this.decryptCache.get(cacheKey);
+    if (hit !== undefined) {
+      // Refresh LRU position
+      this.decryptCache.delete(cacheKey);
+      this.decryptCache.set(cacheKey, hit);
+    }
+    return hit;
+  }
+
+  private writeDecryptCache(cacheKey: string, plaintext: string): void {
+    this.decryptCache.set(cacheKey, plaintext);
+    if (this.decryptCache.size > MAX_DECRYPT_CACHE_ENTRIES) {
+      const oldest = this.decryptCache.keys().next().value;
+      if (oldest !== undefined) this.decryptCache.delete(oldest);
+    }
+  }
+
+  /** Drops all derived-key and plaintext caches (call on logout). */
+  clearCaches(): void {
+    this.boxKeyCache.clear();
+    this.symmetricKeyCache.clear();
+    this.decryptCache.clear();
+  }
 
   /**
    * Initializes or loads the user's asymmetric keypair.
@@ -160,14 +211,30 @@ class CryptoService {
       return this.keyCache.get(cleanNumber)!;
     }
 
-    const fetchedKey = await userApi.getPublicKey(cleanNumber);
-    if (fetchedKey && fetchedKey.trim().length > 0) {
-      this.keyCache.set(cleanNumber, fetchedKey.trim());
-      return fetchedKey.trim();
+    // Coalesce concurrent lookups: decrypting a history page calls this once per message, and
+    // without sharing the in-flight request every message triggered its own network call.
+    const inFlight = this.publicKeyRequests.get(cleanNumber);
+    if (inFlight) {
+      return inFlight;
     }
 
-    return null;
+    const request = (async () => {
+      try {
+        const fetchedKey = await userApi.getPublicKey(cleanNumber);
+        if (fetchedKey && fetchedKey.trim().length > 0) {
+          this.keyCache.set(cleanNumber, fetchedKey.trim());
+          return fetchedKey.trim();
+        }
+        return null;
+      } finally {
+        this.publicKeyRequests.delete(cleanNumber);
+      }
+    })();
+    this.publicKeyRequests.set(cleanNumber, request);
+    return request;
   }
+
+  private publicKeyRequests: Map<string, Promise<string | null>> = new Map();
 
   /**
    * Derives a deterministic 32-byte symmetric key for direct conversations
@@ -177,9 +244,14 @@ class CryptoService {
     const normA = userA ? userA.replace(/\D/g, '').slice(-10) || userA.trim() : 'u1';
     const normB = userB ? userB.replace(/\D/g, '').slice(-10) || userB.trim() : 'u2';
     const pair = [normA, normB].sort().join(':');
+    const cacheKey = `dm:${pair}`;
+    const cached = this.symmetricKeyCache.get(cacheKey);
+    if (cached) return cached;
     const input = decodeUTF8(`${pair}:${APP_SALT}`);
     const hash = nacl.hash(input); // 64 bytes SHA-512
-    return hash.slice(0, nacl.secretbox.keyLength); // 32 bytes
+    const key = hash.slice(0, nacl.secretbox.keyLength); // 32 bytes
+    this.symmetricKeyCache.set(cacheKey, key);
+    return key;
   }
 
   /**
@@ -187,9 +259,14 @@ class CryptoService {
    */
   deriveGroupKey(groupId: string): Uint8Array {
     const cleanId = (groupId || 'default').trim();
+    const cacheKey = `grp:${cleanId}`;
+    const cached = this.symmetricKeyCache.get(cacheKey);
+    if (cached) return cached;
     const input = decodeUTF8(`group:${cleanId}:${GROUP_SALT}`);
     const hash = nacl.hash(input);
-    return hash.slice(0, nacl.secretbox.keyLength);
+    const key = hash.slice(0, nacl.secretbox.keyLength);
+    this.symmetricKeyCache.set(cacheKey, key);
+    return key;
   }
 
   /**
@@ -210,10 +287,10 @@ class CryptoService {
       if (recipientPubKeyBase64 && myPrivKeyBase64) {
         const nonce = nacl.randomBytes(nacl.box.nonceLength);
         const messageBytes = decodeUTF8(text);
-        const recipientPubKey = decodeBase64(recipientPubKeyBase64);
-        const myPrivKey = decodeBase64(myPrivKeyBase64);
+        // Identical to nacl.box(msg, nonce, recipientPub, myPriv), with the key agreement cached.
+        const sharedKey = this.getBoxSharedKey(recipientPubKeyBase64, myPrivKeyBase64);
 
-        const cipher = nacl.box(messageBytes, nonce, recipientPubKey, myPrivKey);
+        const cipher = nacl.box.after(messageBytes, nonce, sharedKey);
         const payload = {
           n: encodeBase64(nonce),
           c: encodeBase64(cipher),
@@ -279,6 +356,10 @@ class CryptoService {
       return rawContent;
     }
 
+    const cacheKey = `grp|${(groupId || 'default').trim()}|${rawContent}`;
+    const cached = this.readDecryptCache(cacheKey);
+    if (cached !== undefined) return cached;
+
     try {
       const jsonStr = rawContent.slice(E2EE_GRP_PREFIX.length);
       const { n, c } = JSON.parse(jsonStr);
@@ -289,7 +370,9 @@ class CryptoService {
         return '[Encrypted Group Message]';
       }
 
-      return encodeUTF8(decrypted);
+      const plaintext = encodeUTF8(decrypted);
+      this.writeDecryptCache(cacheKey, plaintext);
+      return plaintext;
     } catch {
       return rawContent;
     }
@@ -309,17 +392,31 @@ class CryptoService {
       return this.decryptGroupMessage(rawContent, partnerNumber);
     }
 
+    const isSym = rawContent.startsWith(E2EE_SYM_PREFIX);
+    const isAsym = rawContent.startsWith(E2EE_ASYM_PREFIX);
+    if (!isSym && !isAsym) {
+      return rawContent;
+    }
+
+    const currentNum = myNumber || (await this.getMyNumber());
+    const normPartner = (partnerNumber || '').replace(/\D/g, '').slice(-10) || (partnerNumber || '').trim();
+    const normMe = (currentNum || '').replace(/\D/g, '').slice(-10) || (currentNum || '').trim();
+    const cacheKey = `dm|${normPartner}|${normMe}|${rawContent}`;
+    const cached = this.readDecryptCache(cacheKey);
+    if (cached !== undefined) return cached;
+
     // 2. Symmetric shared payload (ENC:sym:)
-    if (rawContent.startsWith(E2EE_SYM_PREFIX)) {
+    if (isSym) {
       try {
         const jsonStr = rawContent.slice(E2EE_SYM_PREFIX.length);
         const { n, c } = JSON.parse(jsonStr);
-        const currentNum = myNumber || (await this.getMyNumber());
         const sharedKey = this.deriveSharedSecret(currentNum, partnerNumber);
         const decrypted = nacl.secretbox.open(decodeBase64(c), decodeBase64(n), sharedKey);
 
         if (decrypted) {
-          return encodeUTF8(decrypted);
+          const plaintext = encodeUTF8(decrypted);
+          this.writeDecryptCache(cacheKey, plaintext);
+          return plaintext;
         }
         return '[Encrypted Message]';
       } catch {
@@ -328,41 +425,40 @@ class CryptoService {
     }
 
     // 3. Asymmetric payload (ENC:v1:)
-    if (rawContent.startsWith(E2EE_ASYM_PREFIX)) {
-      try {
-        const jsonStr = rawContent.slice(E2EE_ASYM_PREFIX.length);
-        const { n, c } = JSON.parse(jsonStr);
+    try {
+      const jsonStr = rawContent.slice(E2EE_ASYM_PREFIX.length);
+      const { n, c } = JSON.parse(jsonStr);
 
-        const senderPubKeyBase64 = await this.getRecipientPublicKey(partnerNumber);
-        const myPrivKeyBase64 = await this.getMyPrivateKey();
+      const senderPubKeyBase64 = await this.getRecipientPublicKey(partnerNumber);
+      const myPrivKeyBase64 = await this.getMyPrivateKey();
 
-        if (senderPubKeyBase64 && myPrivKeyBase64) {
-          const nonce = decodeBase64(n);
-          const cipher = decodeBase64(c);
-          const senderPubKey = decodeBase64(senderPubKeyBase64);
-          const myPrivKey = decodeBase64(myPrivKeyBase64);
+      const nonce = decodeBase64(n);
+      const cipher = decodeBase64(c);
 
-          const decrypted = nacl.box.open(cipher, nonce, senderPubKey, myPrivKey);
-          if (decrypted) {
-            return encodeUTF8(decrypted);
-          }
+      if (senderPubKeyBase64 && myPrivKeyBase64) {
+        // Identical to nacl.box.open(cipher, nonce, senderPub, myPriv), with the key agreement cached.
+        const sharedKey = this.getBoxSharedKey(senderPubKeyBase64, myPrivKeyBase64);
+        const decrypted = nacl.box.open.after(cipher, nonce, sharedKey);
+        if (decrypted) {
+          const plaintext = encodeUTF8(decrypted);
+          this.writeDecryptCache(cacheKey, plaintext);
+          return plaintext;
         }
-
-        // Asymmetric key mismatch fallback: try symmetric decryption
-        const currentNum = myNumber || (await this.getMyNumber());
-        const sharedKey = this.deriveSharedSecret(currentNum, partnerNumber);
-        const decryptedSym = nacl.secretbox.open(decodeBase64(c), decodeBase64(n), sharedKey);
-        if (decryptedSym) {
-          return encodeUTF8(decryptedSym);
-        }
-
-        return '[Encrypted Message]';
-      } catch {
-        return rawContent;
       }
-    }
 
-    return rawContent;
+      // Asymmetric key mismatch fallback: try symmetric decryption
+      const symKey = this.deriveSharedSecret(currentNum, partnerNumber);
+      const decryptedSym = nacl.secretbox.open(cipher, nonce, symKey);
+      if (decryptedSym) {
+        const plaintext = encodeUTF8(decryptedSym);
+        this.writeDecryptCache(cacheKey, plaintext);
+        return plaintext;
+      }
+
+      return '[Encrypted Message]';
+    } catch {
+      return rawContent;
+    }
   }
 
   /**

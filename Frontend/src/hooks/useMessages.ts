@@ -1,12 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { chatService } from '@/services/chat/chatService';
-import { storageService } from '@/services/storage/storageService';
+import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { mediaService } from '@/services/media/mediaService';
 import { getChatRoomId, getFullChatRoomId, websocketService } from '@/services/websocket/websocketService';
 import { Message, MessageType, User } from '@/types/chat';
+import {
+  applyIncomingMessage,
+  dedupeMessages,
+  normalizePhone,
+  reconcileServerMessages,
+} from '@/utils/messageReconcile';
 
-// Helper to normalize phone numbers (matches last 10 digits regardless of +91, 91, or spaces)
-const normalizePhone = (val?: string) => (val || '').replace(/\D/g, '').slice(-10);
+/** Number of most recent messages persisted for instant chat open. */
+const MESSAGE_CACHE_LIMIT = 50;
+/**
+ * Safety-net refresh intervals. Real-time delivery is via WebSocket; these only cover frames lost
+ * while the socket was down. The previous implementation re-downloaded and re-decrypted the full
+ * history every 2 s regardless, which was the main source of lag and list flicker.
+ */
+const SAFETY_SYNC_CONNECTED_MS = 30_000;
+const SAFETY_SYNC_DISCONNECTED_MS = 5_000;
+/** Coalesces bursts of incoming messages into a single read-receipt request. */
+const READ_RECEIPT_DEBOUNCE_MS = 600;
 
 const isChatMatch = (
   sender: string,
@@ -30,89 +46,185 @@ const isChatMatch = (
   );
 };
 
-const dedupeMessages = (list: Message[]): Message[] => {
-  const result: Message[] = [];
-  const seenIds = new Set<string>();
-  const seenClientIds = new Set<string>();
-
-  for (const m of list) {
-    if (m.clientMessageId && seenClientIds.has(m.clientMessageId)) {
-      continue;
-    }
-    if (m.id && seenIds.has(m.id)) {
-      continue;
-    }
-    if (m.clientMessageId) seenClientIds.add(m.clientMessageId);
-    if (m.id) seenIds.add(m.id);
-    result.push(m);
-  }
-  return result;
+/** Partner details from the cached conversation list, so the header renders on the first frame. */
+const findCachedPartner = (userId: string): User | null => {
+  const conversations = cacheStore.peek<User[]>(CACHE_KEYS.conversations);
+  if (!Array.isArray(conversations)) return null;
+  const target = normalizePhone(userId);
+  return (
+    conversations.find(
+      (u) => !u.isGroup && (u.id === userId || (target.length > 0 && normalizePhone(u.mobileNumber || u.id) === target))
+    ) ?? null
+  );
 };
 
+/**
+ * Applies a freshly fetched profile without replacing the header's object when nothing visible
+ * changed. Live presence (from the socket) is kept: the profile endpoint has no presence data.
+ */
+const mergePartner = (prev: User | null, fetched: User): User => {
+  if (!prev) return fetched;
+  const next: User = {
+    ...prev,
+    id: prev.id || fetched.id,
+    name: fetched.name || prev.name,
+    mobileNumber: fetched.mobileNumber || prev.mobileNumber,
+    profileImage: fetched.profileImage ?? prev.profileImage,
+    avatar: fetched.avatar ?? prev.avatar,
+  };
+  return next.name === prev.name &&
+    next.mobileNumber === prev.mobileNumber &&
+    next.profileImage === prev.profileImage &&
+    next.avatar === prev.avatar &&
+    next.id === prev.id
+    ? prev
+    : next;
+};
+
+/** Marks every message I sent in this chat as read (after the partner's read receipt). */
+const markOwnMessagesRead = (list: Message[], currentUserId: string): Message[] => {
+  const me = normalizePhone(currentUserId);
+  let changed = false;
+  const next = list.map((m) => {
+    if (
+      (m.status === 'sent' || m.status === 'delivered') &&
+      (m.senderId === currentUserId || (me.length > 0 && normalizePhone(m.senderId) === me))
+    ) {
+      changed = true;
+      return { ...m, status: 'read' as const };
+    }
+    return m;
+  });
+  return changed ? next : list;
+};
+
+const cacheableMessages = (list: Message[]) =>
+  list.filter((m) => m.status !== 'sending' && m.status !== 'failed').slice(-MESSAGE_CACHE_LIMIT);
+
 export function useMessages(userId: string, currentUserId: string = 'user-me') {
-  const [partner, setPartner] = useState<User | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = CACHE_KEYS.messages(userId);
+
+  // Render cached data synchronously on the first frame when it is already in memory.
+  const [partner, setPartner] = useState<User | null>(() => (userId ? findCachedPartner(userId) : null));
+  const [messages, setMessages] = useState<Message[]>(() => {
+    const cached = userId ? cacheStore.peek<Message[]>(cacheKey) : undefined;
+    return Array.isArray(cached) ? dedupeMessages(cached) : [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    const cached = userId ? cacheStore.peek<Message[]>(cacheKey) : undefined;
+    return !(Array.isArray(cached) && cached.length > 0);
+  });
   const [error, setError] = useState<string | null>(null);
   const [isPartnerTyping, setIsPartnerTyping] = useState(false);
 
-  const loadData = useCallback(async () => {
+  /** Set once server data has been applied, so a slow cache read can never overwrite it. */
+  const hasServerDataRef = useRef(false);
+  /** True once state reflects cache or server data, so we never persist the initial empty list. */
+  const hydratedRef = useRef(loading === false);
+  /** Latest messages, for rollback in edit/delete without making those callbacks unstable. */
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const readReceiptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+
+  const scheduleMarkAsRead = useCallback(() => {
     if (!userId) return;
-
-    try {
-      const [fetchedUser, fetchedMessages] = await Promise.all([
-        chatService.getUserById(userId),
-        chatService.getMessages(userId),
-      ]);
-
-      setPartner(fetchedUser);
-      setMessages(dedupeMessages(fetchedMessages || []));
-      setError(null);
-
-      await chatService.markMessagesAsRead(userId);
-    } catch {
-      setError('Unable to load chat conversation.');
-    } finally {
-      setLoading(false);
-    }
+    if (readReceiptTimerRef.current) clearTimeout(readReceiptTimerRef.current);
+    readReceiptTimerRef.current = setTimeout(() => {
+      readReceiptTimerRef.current = null;
+      chatService.markMessagesAsRead(userId).catch(() => {});
+    }, READ_RECEIPT_DEBOUNCE_MS);
   }, [userId]);
+
+  /**
+   * Fetches the latest history and merges it in. Concurrent calls share one request.
+   * `withPartner` also refreshes the partner profile (initial load / manual refresh).
+   */
+  const syncFromServer = useCallback(
+    (options: { withPartner?: boolean; surfaceErrors?: boolean } = {}): Promise<void> => {
+      if (!userId) return Promise.resolve();
+      if (syncInFlightRef.current) return syncInFlightRef.current;
+
+      // The partner profile loads independently: messages must not wait for it.
+      if (options.withPartner) {
+        chatService
+          .getUserById(userId)
+          .then((fetchedUser) => {
+            if (isMountedRef.current && fetchedUser) {
+              setPartner((prev) => mergePartner(prev, fetchedUser));
+            }
+          })
+          .catch(() => {});
+      }
+
+      const run = (async () => {
+        try {
+          const fetchedMessages = await chatService.getMessages(userId);
+          if (!isMountedRef.current) return;
+
+          if (Array.isArray(fetchedMessages)) {
+            hasServerDataRef.current = true;
+            hydratedRef.current = true;
+            setMessages((prev) => reconcileServerMessages(prev, fetchedMessages));
+          }
+          setError(null);
+          setLoading(false);
+        } catch {
+          if (!isMountedRef.current) return;
+          // Keep showing cached/previous messages; only surface an error if there is nothing to show.
+          if (options.surfaceErrors && messagesRef.current.length === 0) {
+            setError('Unable to load chat conversation.');
+          }
+          setLoading(false);
+        }
+      })().finally(() => {
+        syncInFlightRef.current = null;
+      });
+
+      syncInFlightRef.current = run;
+      return run;
+    },
+    [userId]
+  );
+
+  const loadData = useCallback(async () => {
+    setError(null);
+    await syncFromServer({ withPartner: true, surfaceErrors: true });
+    chatService.markMessagesAsRead(userId).catch(() => {});
+  }, [syncFromServer, userId]);
+
+  // Persist the most recent messages (debounced inside cacheStore).
+  useEffect(() => {
+    if (!userId || !hydratedRef.current) return;
+    cacheStore.set(cacheKey, cacheableMessages(messages));
+  }, [messages, cacheKey, userId]);
 
   useEffect(() => {
     if (!userId) return;
-    let isMounted = true;
+    isMountedRef.current = true;
+    let active = true;
 
-    // Hydrate cached messages immediately (0ms) while fetching fresh messages in background
-    const msgCacheKey = `chat_messages_cache_${userId}`;
-    storageService
-      .getItem(msgCacheKey)
-      .then((cached) => {
-        if (!isMounted || !cached) return;
-        const parsed = JSON.parse(cached) as Message[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(dedupeMessages(parsed));
+    // 1. Cache (disk) hydration when it was not already in memory. Never overrides server data.
+    if (!hydratedRef.current) {
+      cacheStore
+        .get<Message[]>(cacheKey)
+        .then((cached) => {
+          if (!active || hasServerDataRef.current || !Array.isArray(cached) || cached.length === 0) return;
+          hydratedRef.current = true;
+          setMessages((prev) => (prev.length === 0 ? dedupeMessages(cached) : prev));
           setLoading(false);
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    }
 
-    Promise.all([chatService.getUserById(userId), chatService.getMessages(userId)])
-      .then(([fetchedUser, fetchedMessages]) => {
-        if (isMounted) {
-          const deduped = dedupeMessages(fetchedMessages || []);
-          setPartner(fetchedUser);
-          setMessages(deduped);
-          setError(null);
-          setLoading(false);
-          storageService.setItem(msgCacheKey, JSON.stringify(deduped.slice(-50))).catch(() => {});
-        }
-        return chatService.markMessagesAsRead(userId);
-      })
-      .catch(() => {
-        if (isMounted) {
-          setError('Unable to load chat conversation.');
-          setLoading(false);
-        }
-      });
+    // 2. Initial server load
+    syncFromServer({ withPartner: true, surfaceErrors: true }).then(() => {
+      if (active) chatService.markMessagesAsRead(userId).catch(() => {});
+    });
 
     // Ensure WebSocket connection is actively maintained for current user
     if (currentUserId && currentUserId !== 'user-me') {
@@ -122,114 +234,106 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     const roomId = getChatRoomId(userId, currentUserId);
     const altRoomId = getFullChatRoomId(userId, currentUserId);
 
-    // 1a. Listen to Room topic (/topic/chat.{roomId} and /topic/chat.{altRoomId})
     const handleIncoming = (msg: Message) => {
-      if (!isMounted) return;
-      if (msg.deleteType === 'FOR_ME' || msg.status === 'deleted_for_me') {
-        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
-        return;
-      }
-      setMessages((prev) => {
-        const isOwnEcho = normalizePhone(msg.senderId) === normalizePhone(currentUserId);
-        const idx = prev.findIndex(
-          (m) =>
-            m.id === msg.id ||
-            (Boolean(m.clientMessageId) && Boolean(msg.clientMessageId) && m.clientMessageId === msg.clientMessageId) ||
-            (isOwnEcho &&
-              (m.status === 'sending' || m.id.startsWith('temp-') || m.id.startsWith('local-')) &&
-              m.messageType === msg.messageType &&
-              (m.text === msg.text || m.messageType !== 'text'))
-        );
-        if (idx !== -1) {
-          const copy = [...prev];
-          copy[idx] = msg;
-          return copy;
-        }
-        return [...prev, msg];
-      });
-
+      if (!active) return;
+      setMessages((prev) => applyIncomingMessage(prev, msg, currentUserId));
       if (normalizePhone(msg.senderId) === normalizePhone(userId)) {
-        chatService.markMessagesAsRead(userId);
+        scheduleMarkAsRead();
       }
     };
 
-    // 1a. Listen to Room topic (/topic/chat.{roomId})
-    const unsubRoom = chatService.subscribeToRoom(roomId, (msg) => {
-      handleIncoming(msg);
-    }, altRoomId);
+    // 3a. Room topic (/topic/chat.{roomId} and /topic/chat.{altRoomId})
+    const unsubRoom = chatService.subscribeToRoom(roomId, handleIncoming, altRoomId);
 
-    // 1b. Listen to User queue (/user/queue/messages)
+    // 3b. User queue (/user/queue/messages)
     const unsubMsg = chatService.subscribeToMessages((msg) => {
       if (isChatMatch(msg.senderId, msg.receiverId, userId, currentUserId)) {
         handleIncoming(msg);
       }
     });
 
-    // 2. Real-time background sync interval (keeps open chat updated every 2 seconds)
-    const pollInterval = setInterval(async () => {
-      if (!isMounted) return;
-      try {
-        const fresh = await chatService.getMessages(userId);
-        if (!isMounted || !Array.isArray(fresh)) return;
-
-        setMessages((prev) => {
-          const prevIds = new Set(prev.map((m) => m.id));
-          const freshIds = new Set(fresh.map((m) => m.id));
-
-          // If no change and same length, avoid re-render
-          if (prev.length === fresh.length && fresh.every((m) => prevIds.has(m.id))) {
-            return prev;
-          }
-
-          // Keep all fresh server messages + any optimistic in-flight sending/failed messages
-          const inFlight = prev.filter(
-            (m) => (m.status === 'sending' || m.status === 'failed') && !freshIds.has(m.id)
-          );
-
-          return [...fresh, ...inFlight].sort(
-            (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-          );
-        });
-      } catch {
-        // Silently ignore background polling errors
+    // 4. Catch up immediately whenever the socket (re)connects or the app returns to foreground.
+    const unsubConnection = websocketService.onConnectionChange((connected) => {
+      if (connected && active) {
+        syncFromServer();
+        scheduleSafetySync();
       }
-    }, 2000);
+    });
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && active) {
+        syncFromServer();
+        scheduleSafetySync();
+      }
+    });
 
-    // 3. Typing indicator listener
+    // 5. Adaptive safety-net sync (slow while the socket is healthy, faster while it is down).
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    function scheduleSafetySync() {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      const delay = websocketService.getConnectionStatus() ? SAFETY_SYNC_CONNECTED_MS : SAFETY_SYNC_DISCONNECTED_MS;
+      safetyTimer = setTimeout(() => {
+        if (!active) return;
+        if (AppState.currentState === 'active') {
+          syncFromServer();
+        }
+        scheduleSafetySync();
+      }, delay);
+    }
+    scheduleSafetySync();
+
+    // 6. Typing indicator listener
     const unsubTyping = chatService.subscribeToTyping(({ userId: typingUserId, isTyping }) => {
-      if (!isMounted) return;
+      if (!active) return;
       if (normalizePhone(typingUserId) === normalizePhone(userId)) {
         setIsPartnerTyping(isTyping);
       }
     });
 
-    // 4. Message status receipt listener
+    // 7. Message status receipt listener
     const unsubStatus = chatService.subscribeToMessageStatus(({ messageId, status }) => {
-      if (!isMounted) return;
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, status } : m))
-      );
+      if (!active) return;
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === messageId);
+        if (idx === -1 || prev[idx].status === status) return prev;
+        const copy = prev.slice();
+        copy[idx] = { ...prev[idx], status };
+        return copy;
+      });
     });
 
-    // 5. Partner presence status listener
+    // 7b. Read receipts: the partner read my messages, so show blue ticks immediately.
+    const unsubReadReceipt = websocketService.onReadReceipt(({ readerId }) => {
+      if (!active || normalizePhone(readerId) !== normalizePhone(userId)) return;
+      setMessages((prev) => markOwnMessagesRead(prev, currentUserId));
+    });
+
+    // 8. Partner presence status listener
     const unsubPresence = chatService.subscribeToStatus(({ userId: presenceUserId, isOnline }) => {
-      if (!isMounted) return;
+      if (!active) return;
       if (normalizePhone(presenceUserId) === normalizePhone(userId)) {
-        setPartner((prev) => (prev ? { ...prev, isOnline } : null));
+        setPartner((prev) => (prev && prev.isOnline !== isOnline ? { ...prev, isOnline } : prev));
       }
     });
 
     return () => {
-      isMounted = false;
-      clearInterval(pollInterval);
+      active = false;
+      isMountedRef.current = false;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      if (readReceiptTimerRef.current) {
+        clearTimeout(readReceiptTimerRef.current);
+        readReceiptTimerRef.current = null;
+      }
       unsubRoom();
       unsubMsg();
+      unsubConnection();
+      appStateSub.remove();
       unsubTyping();
       unsubStatus();
+      unsubReadReceipt();
       unsubPresence();
       chatService.clearPendingSimulations();
     };
-  }, [userId, currentUserId]);
+  }, [userId, currentUserId, cacheKey, syncFromServer, scheduleMarkAsRead]);
 
   const sendMessage = useCallback(
     async (text: string) => {
@@ -239,6 +343,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const optimisticMsg: Message = {
         id: localId,
+        clientMessageId: localId,
         chatId: `chat-${userId}`,
         senderId: currentUserId,
         receiverId: userId,
@@ -248,6 +353,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       };
 
       // Optimistic update: instantly render message bubble on screen
+      hydratedRef.current = true;
       setMessages((prev) => [...prev, optimisticMsg]);
 
       try {
@@ -287,6 +393,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const optimisticMsg: Message = {
         id: localId,
+        clientMessageId: localId,
         chatId: `chat-${userId}`,
         senderId: currentUserId,
         receiverId: userId,
@@ -300,6 +407,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       };
 
       // Optimistic update: render message with local media preview immediately
+      hydratedRef.current = true;
       setMessages((prev) => [...prev, optimisticMsg]);
 
       try {
@@ -409,7 +517,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       const trimmed = newText.trim();
       if (!messageId || !trimmed) return;
 
-      const previousMessages = [...messages];
+      const previousMessages = messagesRef.current;
       setMessages((prev) =>
         prev.map((m) =>
           m.id === messageId
@@ -422,7 +530,9 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         const updated = await chatService.editMessage(messageId, trimmed, userId, false);
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === messageId ? { ...m, ...updated, text: trimmed, isEdited: true } : m
+            m.id === messageId
+              ? { ...m, ...updated, text: trimmed, isEdited: true, clientMessageId: m.clientMessageId ?? updated.clientMessageId }
+              : m
           )
         );
       } catch (err) {
@@ -430,14 +540,14 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         throw err;
       }
     },
-    [messages]
+    [userId]
   );
 
   const deleteMessage = useCallback(
     async (messageId: string, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
       if (!messageId) return;
 
-      const previousMessages = [...messages];
+      const previousMessages = messagesRef.current;
       if (deleteType === 'FOR_ME') {
         // "Delete for Me": optimistic removal
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
@@ -466,7 +576,11 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           setMessages((prev) => prev.filter((m) => m.id !== messageId));
         } else {
           setMessages((prev) =>
-            prev.map((m) => (m.id === messageId ? { ...m, ...deleted, isDeleted: true } : m))
+            prev.map((m) =>
+              m.id === messageId
+                ? { ...m, ...deleted, isDeleted: true, clientMessageId: m.clientMessageId ?? deleted.clientMessageId }
+                : m
+            )
           );
         }
       } catch (err) {
@@ -474,7 +588,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         throw err;
       }
     },
-    [messages]
+    []
   );
 
   const clearConversation = useCallback(async () => {

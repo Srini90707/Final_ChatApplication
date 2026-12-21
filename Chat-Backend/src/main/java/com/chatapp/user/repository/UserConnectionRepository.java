@@ -10,6 +10,13 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Phone numbers are stored in mixed formats ("+91XXXXXXXXXX" / "XXXXXXXXXX"), so lookups also
+ * compare the last 10 digits. That comparison is written as {@code RIGHT(col, 10) = :last10}
+ * (served by the idx_user_connections_*_right10 expression indexes) instead of the former
+ * {@code LIKE %:last10%}, whose leading wildcard forced a full table scan on every friends list,
+ * Discover load, block check and message send.
+ */
 @Repository
 public interface UserConnectionRepository extends JpaRepository<UserConnection, String> {
 
@@ -23,8 +30,8 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
     @Query("SELECT c FROM UserConnection c WHERE " +
            "(c.senderId = :userA AND c.receiverId = :userB) OR " +
            "(c.senderId = :userB AND c.receiverId = :userA) OR " +
-           "(c.senderId LIKE %:uA10% AND c.receiverId LIKE %:uB10%) OR " +
-           "(c.senderId LIKE %:uB10% AND c.receiverId LIKE %:uA10%)")
+           "(RIGHT(c.senderId, 10) = :uA10 AND RIGHT(c.receiverId, 10) = :uB10) OR " +
+           "(RIGHT(c.senderId, 10) = :uB10 AND RIGHT(c.receiverId, 10) = :uA10)")
     Optional<UserConnection> findBetweenUsersFlexible(
             @Param("userA") String userA,
             @Param("userB") String userB,
@@ -48,7 +55,7 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
 
     @Query("SELECT c FROM UserConnection c WHERE " +
            "(c.status = com.chatapp.user.enums.ConnectionStatus.ACCEPTED OR c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED) AND " +
-           "(c.senderId = :userId OR c.receiverId = :userId OR c.senderId LIKE %:last10% OR c.receiverId LIKE %:last10%) " +
+           "(c.senderId = :userId OR c.receiverId = :userId OR RIGHT(c.senderId, 10) = :last10 OR RIGHT(c.receiverId, 10) = :last10) " +
            "ORDER BY c.updatedAt DESC")
     List<UserConnection> findAllActiveForUser(@Param("userId") String userId, @Param("last10") String last10);
 
@@ -73,7 +80,7 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
     @Query("SELECT c FROM UserConnection c WHERE " +
            "c.senderId = :userId OR c.receiverId = :userId OR " +
            "c.senderId = :digits OR c.receiverId = :digits OR " +
-           "c.senderId LIKE %:last10% OR c.receiverId LIKE %:last10%")
+           "RIGHT(c.senderId, 10) = :last10 OR RIGHT(c.receiverId, 10) = :last10")
     List<UserConnection> findAllForUser(
             @Param("userId") String userId,
             @Param("digits") String digits,
@@ -88,7 +95,7 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
 
     @Query("SELECT c FROM UserConnection c WHERE " +
            "c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED AND " +
-           "(c.senderId = :userId OR c.senderId LIKE %:last10%) " +
+           "(c.senderId = :userId OR RIGHT(c.senderId, 10) = :last10) " +
            "ORDER BY c.updatedAt DESC")
     List<UserConnection> findBlockedBySenderId(
             @Param("userId") String userId,
@@ -105,8 +112,8 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
            "c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED AND (" +
            "(c.senderId = :userA AND c.receiverId = :userB) OR " +
            "(c.senderId = :userB AND c.receiverId = :userA) OR " +
-           "(c.senderId LIKE %:uA10% AND c.receiverId LIKE %:uB10%) OR " +
-           "(c.senderId LIKE %:uB10% AND c.receiverId LIKE %:uA10%))")
+           "(RIGHT(c.senderId, 10) = :uA10 AND RIGHT(c.receiverId, 10) = :uB10) OR " +
+           "(RIGHT(c.senderId, 10) = :uB10 AND RIGHT(c.receiverId, 10) = :uA10))")
     boolean isBlockedBetween(
             @Param("userA") String userA,
             @Param("userB") String userB,

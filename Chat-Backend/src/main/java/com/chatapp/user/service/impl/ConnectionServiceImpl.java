@@ -217,23 +217,36 @@ public class ConnectionServiceImpl implements ConnectionService {
             }
         }
 
-        List<User> friends = new ArrayList<>();
-        Set<String> seenIds = new HashSet<>();
-        for (String num : friendNumbers) {
-            Optional<User> uOpt = userRepository.findByPhoneNormalized(num);
-            if (uOpt.isEmpty()) {
-                uOpt = userRepository.findById(num);
-            }
-            uOpt.ifPresent(u -> {
-                if (seenIds.add(u.getNumber())) {
-                    friends.add(u);
-                }
-            });
-        }
-
-        return friends.stream()
+        return resolveUsersInOrder(friendNumbers).stream()
                 .map(userMapper::toDto)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Resolves phone numbers to users, preserving input order and de-duplicating by user.
+     *
+     * Loads every exact match in ONE query, and only falls back to the format-tolerant per-number
+     * lookup for numbers stored in a different format. Previously this issued one (non-indexed)
+     * query per number.
+     */
+    private List<User> resolveUsersInOrder(Collection<String> numbers) {
+        Map<String, User> exactMatches = new HashMap<>();
+        for (User u : userRepository.findAllById(numbers)) {
+            exactMatches.put(u.getNumber(), u);
+        }
+
+        List<User> result = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        for (String num : numbers) {
+            User user = exactMatches.get(num);
+            if (user == null) {
+                user = userRepository.findByPhoneNormalized(num).orElse(null);
+            }
+            if (user != null && seenIds.add(user.getNumber())) {
+                result.add(user);
+            }
+        }
+        return result;
     }
 
     @Override
@@ -295,29 +308,44 @@ public class ConnectionServiceImpl implements ConnectionService {
 
         List<UserConnection> allConnections = connectionRepository.findAllForUser(currentUser.getNumber());
         Map<String, UserConnection> connectionMap = new HashMap<>();
+        // Every key (raw / digits / last-10) of a counterpart with a BLOCKED or ACCEPTED connection.
+        // Replaces two database queries per listed user (isBlockedBetween + areConnected), which made
+        // this endpoint O(users) round trips. allConnections already holds every connection of the
+        // current user, in any number format, so the answer is the same.
+        Set<String> excludedCounterpartKeys = new HashSet<>();
         for (UserConnection c : allConnections) {
             String otherNumber = connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())
                     ? c.getReceiverId()
                     : c.getSenderId();
             connectionMap.put(otherNumber, c);
+            boolean excluded = c.getStatus() == ConnectionStatus.BLOCKED || c.getStatus() == ConnectionStatus.ACCEPTED;
+            if (excluded) {
+                excludedCounterpartKeys.add(otherNumber);
+            }
             String digits = otherNumber.replaceAll("\\D", "");
             if (!digits.isEmpty()) {
                 connectionMap.put(digits, c);
+                if (excluded) {
+                    excludedCounterpartKeys.add(digits);
+                }
                 if (digits.length() >= 10) {
-                    connectionMap.put(digits.substring(digits.length() - 10), c);
+                    String last10 = digits.substring(digits.length() - 10);
+                    connectionMap.put(last10, c);
+                    if (excluded) {
+                        excludedCounterpartKeys.add(last10);
+                    }
                 }
             }
         }
 
         return allOtherUsers.stream()
                 .filter(u -> {
-                    // 1. Blocked check: neither blocker nor blocked user should ever see each other in discover
-                    if (connectionRepository.isBlockedBetween(currentUser.getNumber(), u.getNumber())) {
-                        return false;
-                    }
-
-                    // 2. Already connected/accepted friends belong in Chats tab, not Discover People
-                    if (connectionRepository.areConnected(currentUser.getNumber(), u.getNumber())) {
+                    // 1 + 2. Blocked users and already-accepted friends never appear in Discover People
+                    String uDigits = u.getNumber().replaceAll("\\D", "");
+                    if (excludedCounterpartKeys.contains(u.getNumber())
+                            || (!uDigits.isEmpty() && excludedCounterpartKeys.contains(uDigits))
+                            || (uDigits.length() >= 10
+                                && excludedCounterpartKeys.contains(uDigits.substring(uDigits.length() - 10)))) {
                         return false;
                     }
 
@@ -480,20 +508,7 @@ public class ConnectionServiceImpl implements ConnectionService {
                 .map(UserConnection::getReceiverId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        List<User> blockedUsers = new ArrayList<>();
-        Set<String> seenIds = new HashSet<>();
-        for (String num : blockedNumbers) {
-            Optional<User> uOpt = userRepository.findByPhoneNormalized(num);
-            if (uOpt.isEmpty()) {
-                uOpt = userRepository.findById(num);
-            }
-            uOpt.ifPresent(u -> {
-                if (seenIds.add(u.getNumber())) {
-                    blockedUsers.add(u);
-                }
-            });
-        }
-        return blockedUsers.stream()
+        return resolveUsersInOrder(blockedNumbers).stream()
                 .map(userMapper::toDto)
                 .collect(Collectors.toList());
     }

@@ -10,8 +10,8 @@ import {
 } from 'react-native';
 import { Edge, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ChatHeader, ChatSearchBar, MessageInput, MessageList } from '@/components/chat';
-import { AtmosphericBackground, Loading } from '@/components/common';
+import { ChatHeader, ChatSearchBar, MessageInput, MessageList, MessageListSkeleton } from '@/components/chat';
+import { AtmosphericBackground } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
@@ -29,7 +29,9 @@ interface ChatScreenProps {
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   const { theme } = useTheme();
-  const [isChatMuted, setIsChatMuted] = useState(false);
+  // Start from the locally known mute state so the "muted" banner is laid out on the first frame
+  // instead of popping in after an effect and pushing the conversation down.
+  const [isChatMuted, setIsChatMuted] = useState(() => chatMuteApi.isChatMutedLocally(userId));
   const styles = useThemedStyles(createStyles);
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || 'user-me';
@@ -177,16 +179,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     }
   };
 
-  const handleDeleteMessage = async (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
-    try {
-      if (editingMessage?.id === message.id) {
-        setEditingMessage(null);
+  // Stable handlers: passed to every message bubble, so they must not change identity per render.
+  const handleStartEdit = React.useCallback((msg: Message) => setEditingMessage(msg), []);
+
+  const handleDeleteMessage = React.useCallback(
+    async (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
+      try {
+        setEditingMessage((current) => (current?.id === message.id ? null : current));
+        await deleteMessage(message.id, deleteType);
+      } catch {
+        Alert.alert('Error', 'Failed to delete message. Please try again.');
       }
-      await deleteMessage(message.id, deleteType);
-    } catch {
-      Alert.alert('Error', 'Failed to delete message. Please try again.');
-    }
-  };
+    },
+    [deleteMessage]
+  );
 
   const handleUnblock = () => {
     const target = partner?.mobileNumber || partner?.id || userId;
@@ -308,11 +314,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        // 'padding' on both platforms (Expo guidance). With Android edge-to-edge the window no longer
+        // resizes, and 'height' shrank and re-laid out the whole message list on every keyboard
+        // show/hide, which made the chat jump and flash.
+        behavior="padding"
       >
         {loading ? (
-          <Loading message="Loading conversation..." />
+          <MessageListSkeleton />
         ) : error ? (
           <View style={styles.errorContainer}>
             <Ionicons name="alert-circle-outline" size={48} color={theme.colors.danger} />
@@ -329,7 +337,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             isTyping={isPartnerTyping}
             onQuickMessage={sendMessage}
             onRetryMessage={retryMessage}
-            onEditMessage={(msg) => setEditingMessage(msg)}
+            onEditMessage={handleStartEdit}
             onDeleteMessage={handleDeleteMessage}
             searchQuery={isSearchActive ? searchQuery : undefined}
             activeHighlightId={isSearchActive ? activeHighlightId : undefined}

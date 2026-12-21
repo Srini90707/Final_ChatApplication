@@ -4,10 +4,10 @@ import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
 import { BackendUserDto } from '@/types/auth';
 import { CreateChatResponse, Message, User } from '@/types/chat';
+import { getPreviewText } from '@/utils/messageUtils';
 
 import { connectionApi } from '@/services/connection/connectionApi';
 import { groupApi } from '@/services/group/groupApi';
-import { DiscoverUserDto } from '@/types/connection';
 import { cryptoService } from '@/services/crypto/cryptoService';
 
 /**
@@ -62,24 +62,82 @@ class ChatApi {
       return digits.length >= 10 ? digits.slice(-10) : digits;
     };
 
-    try {
-      // Fetch accepted friends, discover list, and custom groups concurrently
-      const [friendsRes, discoverRes, groupsRes, blockedRes] = await Promise.allSettled([
-        apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.FRIENDS, {
-          params: currentUserNumber ? { userId: currentUserNumber } : undefined,
-        }),
-        connectionApi.getDiscoverUsers().catch(() => []),
-        groupApi.getUserGroups().catch(() => []),
-        connectionApi.getBlockedUsers().catch(() => []),
-      ]);
+    // Fetch accepted friends, custom groups and blocked users concurrently.
+    // Note: the Discover endpoint is intentionally NOT requested here. The backend excludes every
+    // ACCEPTED (and BLOCKED) connection from Discover, so it can never contribute a conversation,
+    // yet it is the most expensive endpoint (loads every user). Friends come from FRIENDS above.
+    const [friendsRes, groupsRes, blockedRes, previewsRes] = await Promise.allSettled([
+      apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.FRIENDS, {
+        params: currentUserNumber ? { userId: currentUserNumber } : undefined,
+      }),
+      groupApi.getUserGroups().catch(() => []),
+      connectionApi.getBlockedUsers().catch(() => []),
+      // Latest message of every 1:1 conversation in one request, so previews and recency order are
+      // correct straight after login / reinstall. Optional: older servers without it return [].
+      apiClient.get<Message[]>(CHAT_ENDPOINTS.CONVERSATION_PREVIEWS).catch(() => [] as Message[]),
+    ]);
 
-      const userMap = new Map<string, User>();
+    // Friends are the core of the conversation list. If that request failed (offline, timeout,
+    // server error), report failure instead of returning a list without friends: the caller then
+    // keeps showing the last known conversations rather than replacing them with a partial list.
+    if (friendsRes.status === 'rejected') {
+      throw friendsRes.reason;
+    }
 
-      // 1. Process accepted friends from /connection/friends
-      if (friendsRes.status === 'fulfilled' && Array.isArray(friendsRes.value)) {
-        friendsRes.value.forEach((u) => {
-          if (!u || !u.number || isCurrentUser(u.number)) return;
-          const key = getPhoneKey(u.number) || u.number;
+    const userMap = new Map<string, User>();
+
+    // 1. Process accepted friends from /connection/friends
+    if (friendsRes.status === 'fulfilled' && Array.isArray(friendsRes.value)) {
+      friendsRes.value.forEach((u) => {
+        if (!u || !u.number || isCurrentUser(u.number)) return;
+        const key = getPhoneKey(u.number) || u.number;
+        userMap.set(key, {
+          id: u.number,
+          name: u.name,
+          mobileNumber: u.number,
+          profileImage: u.profileImage,
+          avatar: u.profileImage
+            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+            : undefined,
+          isOnline: true,
+          unreadCount: 0,
+        });
+      });
+    }
+
+    // 2. Process Custom Multi-User Groups
+    if (groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value)) {
+      groupsRes.value.forEach((g) => {
+        if (!g || !g.id) return;
+        userMap.set(`group-${g.id}`, {
+          id: `group-${g.id}`,
+          groupId: g.id,
+          isGroup: true,
+          name: g.name,
+          about: g.description || undefined,
+          profileImage: g.groupImage || undefined,
+          avatar: g.groupImage
+            ? (g.groupImage.startsWith('data:') ? g.groupImage : `data:image/jpeg;base64,${g.groupImage}`)
+            : undefined,
+          isOnline: true,
+          unreadCount: 0,
+          memberCount: g.memberCount,
+          lastMessage: g.lastMessage
+            ? (cryptoService.isEncrypted(g.lastMessage)
+                ? cryptoService.decryptGroupMessage(g.lastMessage, g.id)
+                : g.lastMessage)
+            : undefined,
+          lastMessageTime: g.lastMessageTime || g.updatedAt || g.createdAt,
+        });
+      });
+    }
+
+    // 3. Process blocked users to ensure conversations remain visible in the Chats list
+    if (blockedRes.status === 'fulfilled' && Array.isArray(blockedRes.value)) {
+      blockedRes.value.forEach((u: BackendUserDto) => {
+        if (!u || !u.number || isCurrentUser(u.number)) return;
+        const key = getPhoneKey(u.number) || u.number;
+        if (!userMap.has(key)) {
           userMap.set(key, {
             id: u.number,
             name: u.name,
@@ -88,89 +146,39 @@ class ChatApi {
             avatar: u.profileImage
               ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
               : undefined,
-            isOnline: true,
+            isOnline: false,
             unreadCount: 0,
           });
-        });
-      }
+        }
+      });
+    }
 
-      // 2. Process all users marked as ACCEPTED from discover list
-      if (discoverRes.status === 'fulfilled' && Array.isArray(discoverRes.value)) {
-        discoverRes.value.forEach((u: DiscoverUserDto) => {
-          if (!u || !u.number || isCurrentUser(u.number)) return;
-          if (u.connectionStatus === 'ACCEPTED') {
-            const key = getPhoneKey(u.number) || u.number;
-            const existing = userMap.get(key);
-            if (!existing) {
-              userMap.set(key, {
-                id: u.number,
-                name: u.name,
-                mobileNumber: u.number,
-                profileImage: u.profileImage ?? undefined,
-                avatar: u.profileImage
-                  ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
-                  : undefined,
-                isOnline: true,
-                unreadCount: 0,
-              });
-            } else if (!existing.profileImage && u.profileImage) {
-              existing.profileImage = u.profileImage;
-              existing.avatar = u.profileImage.startsWith('data:')
-                ? u.profileImage
-                : `data:image/jpeg;base64,${u.profileImage}`;
+    // 4. Direct-conversation previews (decrypted; shared keys are cached, so this is cheap)
+    if (previewsRes.status === 'fulfilled' && Array.isArray(previewsRes.value) && previewsRes.value.length > 0) {
+      await Promise.all(
+        previewsRes.value.map(async (msg) => {
+          if (!msg || msg.groupId) return;
+          const partner = isCurrentUser(msg.senderId) ? msg.receiverId : msg.senderId;
+          const entry = userMap.get(getPhoneKey(partner));
+          if (!entry || entry.isGroup) return;
+          let text = msg.text;
+          if (text && cryptoService.isEncrypted(text)) {
+            try {
+              text = await cryptoService.decryptTextMessage(text, partner || entry.id, currentUserNumber);
+            } catch {
+              return; // Never show ciphertext as a preview
             }
           }
-        });
-      }
-
-      // 3. Process Custom Multi-User Groups
-      if (groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value)) {
-        groupsRes.value.forEach((g) => {
-          if (!g || !g.id) return;
-          userMap.set(`group-${g.id}`, {
-            id: `group-${g.id}`,
-            groupId: g.id,
-            isGroup: true,
-            name: g.name,
-            about: g.description || undefined,
-            profileImage: g.groupImage || undefined,
-            avatar: g.groupImage
-              ? (g.groupImage.startsWith('data:') ? g.groupImage : `data:image/jpeg;base64,${g.groupImage}`)
-              : undefined,
-            isOnline: true,
-            unreadCount: 0,
-            memberCount: g.memberCount,
-            lastMessage: g.lastMessage || undefined,
-            lastMessageTime: g.lastMessageTime || g.updatedAt || g.createdAt,
-          });
-        });
-      }
-
-            // 4. Process blocked users to ensure conversations remain visible in the Chats list
-      if (blockedRes.status === 'fulfilled' && Array.isArray(blockedRes.value)) {
-        blockedRes.value.forEach((u: BackendUserDto) => {
-          if (!u || !u.number || isCurrentUser(u.number)) return;
-          const key = getPhoneKey(u.number) || u.number;
-          if (!userMap.has(key)) {
-            userMap.set(key, {
-              id: u.number,
-              name: u.name,
-              mobileNumber: u.number,
-              profileImage: u.profileImage,
-              avatar: u.profileImage
-                ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
-                : undefined,
-              isOnline: false,
-              unreadCount: 0,
-            });
+          const preview = getPreviewText({ ...msg, text });
+          if (preview && !cryptoService.isEncrypted(preview)) {
+            entry.lastMessage = preview;
+            entry.lastMessageTime = msg.timestamp;
           }
-        });
-      }
-
-      return Array.from(userMap.values());
-    } catch {
-      return [];
+        })
+      );
     }
+
+    return Array.from(userMap.values());
   }
 
   async fetchUserById(userId: string): Promise<User | null> {
@@ -334,9 +342,13 @@ class ChatApi {
       return (c1 && c2 && c1 === c2) || (c1.length >= 10 && c2.length >= 10 && c1.slice(-10) === c2.slice(-10));
     };
 
-    // Decrypt E2EE messages
+    // Decrypt E2EE messages. Status is normalised to lowercase: the server stores "sent" on save but
+    // "READ" after a read receipt, and the UI only recognises the lowercase values.
     return await Promise.all(
-      rawMessages.map(async (msg) => {
+      rawMessages.map(async (raw) => {
+        const msg = typeof raw.status === 'string' && raw.status !== raw.status.toLowerCase()
+          ? { ...raw, status: raw.status.toLowerCase() as Message['status'] }
+          : raw;
         if (msg.text && cryptoService.isEncrypted(msg.text)) {
           if (msg.groupId) {
             const decrypted = cryptoService.decryptGroupMessage(msg.text, msg.groupId);
