@@ -84,6 +84,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     );
   };
 
+  // Contacts' photos arrive as base64 `profileImage` (the chat list uses the same field).
+  const headerImageUri = user?.profileImage
+    ? user.profileImage.startsWith('data:')
+      ? user.profileImage
+      : `data:image/jpeg;base64,${user.profileImage}`
+    : user?.avatar || null;
+
   return (
     <View style={styles.container}>
       <TouchableOpacity
@@ -92,9 +99,9 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         activeOpacity={0.75}
       >
         <Avatar
-          uri={user?.avatar}
+          imageUri={headerImageUri}
           name={user?.name}
-          size={42}
+          size={40}
           isOnline={user?.isOnline}
         />
 
@@ -113,14 +120,14 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             )}
           </View>
           <View style={styles.statusRow}>
+            {user?.isOnline && <View style={styles.onlineDot} />}
             <Text
-              style={{
-                fontSize: 12,
-                fontWeight: '500',
-                color: user?.isOnline ? '#22C55E' : theme.colors.textSecondary,
-              }}
+              style={[
+                styles.statusText,
+                { color: user?.isOnline ? '#14B8A6' : theme.colors.textSecondary },
+              ]}
             >
-              {user?.isOnline ? 'Online' : 'Offline'}
+              {user?.isOnline ? 'Online' : 'Tap for contact info'}
             </Text>
             {isMeetSafeActiveWithUser && !isBlocked && (
               <TouchableOpacity
@@ -159,7 +166,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Video Call"
           accessibilityRole="button"
         >
-          <Ionicons name="videocam" size={21} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
+          <Ionicons name="videocam" size={19} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -184,7 +191,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Voice Call"
           accessibilityRole="button"
         >
-          <Ionicons name="call" size={19} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
+          <Ionicons name="call" size={17} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
         </TouchableOpacity>
 
         <TouchableOpacity

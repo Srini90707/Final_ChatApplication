@@ -550,7 +550,7 @@ const QUICK_STICKERS = [
                 />
               </LinearGradient>
             ) : (
-              <Ionicons name="mic-outline" size={21} color={theme.colors.textSecondary} />
+              <Ionicons name="mic-outline" size={21} color={theme.colors.primary} />
             )}
           </TouchableOpacity>
         </View>

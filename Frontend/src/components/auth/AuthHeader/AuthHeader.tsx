@@ -56,7 +56,7 @@ export const AuthHeader: React.FC<AuthHeaderProps> = ({
 
       {iconName && !showLogo && (
         <View style={styles.iconWrapper}>
-          <Ionicons name={iconName} size={28} color={theme.colors.primary} />
+          <Ionicons name={iconName} size={28} color="#5465F0" />
         </View>
       )}
 

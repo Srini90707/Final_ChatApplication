@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AuthButton,
@@ -176,9 +177,24 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
             <>
               <AuthHeader
                 title="Verify your number"
-                subtitle={`Enter the 6-digit code we sent by SMS to\n${maskPhoneNumber(mobileNumber)}`}
+                subtitle="Enter the 6-digit code we sent by SMS to"
+                iconName="chatbubble-ellipses"
                 onBack={() => router.back()}
               />
+
+              {/* Number the code was sent to, with a quick way to fix a typo */}
+              <TouchableOpacity
+                style={styles.phoneChip}
+                onPress={() => router.back()}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Change phone number"
+              >
+                <Text style={styles.phoneChipNumber}>{maskPhoneNumber(mobileNumber)}</Text>
+                <View style={styles.phoneChipDivider} />
+                <Ionicons name="create-outline" size={14} color={theme.colors.primary} />
+                <Text style={styles.phoneChipEdit}>Change</Text>
+              </TouchableOpacity>
 
               <AuthError message={error} />
 
@@ -205,7 +221,8 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
 
                 {countdown > 0 ? (
                   <View style={styles.timerBlock}>
-                    <Text style={styles.resendDisabledText}>Resend OTP</Text>
+                    <Ionicons name="time-outline" size={15} color={theme.colors.textMuted} />
+                    <Text style={styles.resendDisabledText}>Resend in</Text>
                     <Text style={styles.countdownTimer}>{formattedCountdown}</Text>
                   </View>
                 ) : (
@@ -216,10 +233,19 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Text style={styles.resendText}>
-                      {resending ? 'Sending...' : 'Resend OTP'}
+                      {resending ? 'Sending...' : 'Resend code'}
                     </Text>
                   </TouchableOpacity>
                 )}
+              </View>
+
+              {/* Fills the rest of the screen and anchors a reassurance note at the bottom */}
+              <View style={styles.bottomSpacer} />
+              <View style={styles.secureNote}>
+                <Ionicons name="lock-closed" size={13} color={theme.colors.textMuted} />
+                <Text style={styles.secureNoteText}>
+                  Your number is only used to sign you in securely
+                </Text>
               </View>
             </>
           ) : (

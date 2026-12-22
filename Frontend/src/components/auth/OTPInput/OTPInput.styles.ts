@@ -30,9 +30,9 @@ export const createStyles = (theme: Theme) =>
     },
     box: {
       flex: 1,
-      maxWidth: 52,
-      height: 60,
-      borderRadius: theme.dimensions.borderRadius.md,
+      maxWidth: 54,
+      height: 62,
+      borderRadius: 16,
       backgroundColor: theme.isDark ? theme.colors.inputBackground : theme.colors.surface,
       borderWidth: 1.5,
       borderColor: theme.colors.border,

@@ -4,7 +4,7 @@ import { theme as defaultTheme, Theme } from '@/theme';
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     row: {
-      paddingHorizontal: 16,
+      paddingHorizontal: 12,
       marginVertical: 4,
       flexDirection: 'row',
       width: '100%',
@@ -23,7 +23,7 @@ export const createStyles = (theme: Theme) =>
       minWidth: 76,
     },
     gradientBubble: {
-      borderRadius: 18,
+      borderRadius: 20,
       overflow: 'hidden',
       shadowColor: '#4F5FE6',
       shadowOffset: { width: 0, height: 2 },
@@ -32,35 +32,35 @@ export const createStyles = (theme: Theme) =>
       elevation: 2,
     },
     incomingBubble: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 18,
+      backgroundColor: theme.isDark ? '#1A2440' : '#FFFFFF',
+      borderRadius: 20,
       overflow: 'hidden',
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : '#E6E8F5',
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: theme.isDark ? 0.24 : 0.04,
-      shadowRadius: 5,
+      shadowOpacity: theme.isDark ? 0.24 : 0.06,
+      shadowRadius: 6,
       elevation: 1,
     },
     // Tail corners
     tailOutgoing: {
-      borderBottomRightRadius: 4,
+      borderBottomRightRadius: 6,
     },
     tailIncoming: {
-      borderBottomLeftRadius: 4,
+      borderBottomLeftRadius: 6,
     },
     bubbleContent: {
-      paddingHorizontal: 14,
-      paddingTop: 10,
-      paddingBottom: 8,
+      paddingHorizontal: 13,
+      paddingTop: 8,
+      paddingBottom: 6,
     },
     bubbleContentNoText: {
       padding: 0,
     },
     messageText: {
       fontSize: 15,
-      lineHeight: 22,
+      lineHeight: 21,
       letterSpacing: 0,
     },
     messageTextOutgoing: {
@@ -80,11 +80,11 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'flex-end',
-      marginTop: 3,
+      marginTop: 2,
       gap: 4,
     },
     timestampText: {
-      fontSize: 11,
+      fontSize: 10.5,
       letterSpacing: -0.1,
     },
     timestampOutgoing: {

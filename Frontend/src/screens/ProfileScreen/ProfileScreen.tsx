@@ -28,6 +28,7 @@ import { useAuth } from '@/context/AuthContext';
 import {
   AppButton,
   AtmosphericBackground,
+  BottomSheet,
   LoadingView,
   ErrorView,
 } from '@/components/common';
@@ -65,15 +66,6 @@ const getInitials = (name?: string | null): string => {
   }
   return parts[0].substring(0, 2).toUpperCase();
 };
-
-const STATUS_PRESETS = [
-  { label: 'Available', color: '#14B8A6' },
-  { label: 'Busy', color: '#EF4444' },
-  { label: 'At Work', color: '#6B7AF5' },
-  { label: 'In a Meeting', color: '#F59E0B' },
-  { label: 'Sleeping', color: '#9B7CF3' },
-  { label: 'Urgent calls only', color: '#EC4899' },
-];
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const PRESS_SPRING = { damping: 15, stiffness: 400 };
@@ -129,7 +121,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
-  const [showStatusModal, setShowStatusModal] = useState(false);
 
   // Edit Name Popup Modal State
   const [showEditNameModal, setShowEditNameModal] = useState(false);
@@ -255,26 +246,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       setIsSavingName(false);
     }
   }, [editName, user, updateUser]);
-
-  const handleSelectStatus = useCallback(
-    async (statusText: string) => {
-      setShowStatusModal(false);
-      try {
-        const userPhone = user?.mobileNumber || user?.id;
-        if (userPhone) {
-          await apiClient.put(
-            `${USER_ENDPOINTS.UPDATE_USER}/${encodeURIComponent(userPhone)}`,
-            { number: userPhone, about: statusText },
-            { requiresAuth: true }
-          );
-        }
-        await updateUser({ about: statusText });
-      } catch (err) {
-        console.warn('Failed to update status:', err);
-      }
-    },
-    [user, updateUser]
-  );
 
   const handleSaveProfileImage = useCallback(
     async (base64Data: string) => {
@@ -498,10 +469,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   }
 
   const initials = getInitials(user.name);
-  const currentStatus = user.about || 'Available';
-
-  const statusColor =
-    STATUS_PRESETS.find((p) => p.label === currentStatus)?.color || '#14B8A6';
 
   /** Soft tinted background for a coloured icon, in light and dark mode. */
   const tint = (hex: string, lightBg: string) => (isDark ? `${hex}2E` : lightBg);
@@ -688,28 +655,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                   {formatDisplayPhone(user.mobileNumber)}
                 </Text>
               )}
-              <PressableScale
-                style={styles.statusPill}
-                onPress={() => setShowStatusModal(true)}
-                accessibilityRole="button"
-                accessibilityLabel={`Status: ${currentStatus}. Change status`}
-              >
-                <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-                <Text style={styles.statusText} numberOfLines={1}>
-                  {currentStatus}
-                </Text>
-                <Ionicons name="chevron-down" size={13} color="#FFFFFF" />
-              </PressableScale>
+              <View style={styles.heroChip}>
+                <Ionicons name="shield-checkmark" size={12} color="#FFFFFF" />
+                <Text style={styles.heroChipText}>End-to-end encrypted</Text>
+              </View>
             </View>
 
-            <PressableScale
-              style={styles.heroEditButton}
-              onPress={handleOpenEditName}
-              accessibilityRole="button"
-              accessibilityLabel="Edit name"
-            >
-              <Ionicons name="pencil" size={16} color="#FFFFFF" />
-            </PressableScale>
           </View>
         </LinearGradient>
 
@@ -756,75 +707,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="shield-checkmark" size={12} color={isDark ? '#646B8C' : '#9AA0BD'} />
-          <Text style={styles.footerText}>End-to-end encrypted · v1.0.0</Text>
+          <Ionicons name="chatbubbles-outline" size={12} color={isDark ? '#646B8C' : '#9AA0BD'} />
+          <Text style={styles.footerText}>ChatApp v1.0.0</Text>
         </View>
       </ScrollView>
-
-      {/* Status Picker Modal */}
-      <Modal
-        visible={showStatusModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowStatusModal(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setShowStatusModal(false)}
-        >
-          <Pressable
-            style={styles.modalContainer}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Status</Text>
-              <Text style={styles.modalSubtitle}>
-                Choose how your availability appears to contacts
-              </Text>
-            </View>
-
-            <View style={styles.themeOptionList}>
-              {STATUS_PRESETS.map((preset) => (
-                <TouchableOpacity
-                  key={preset.label}
-                  style={[
-                    styles.themeOption,
-                    currentStatus === preset.label && styles.themeOptionSelected,
-                  ]}
-                  onPress={() => handleSelectStatus(preset.label)}
-                  activeOpacity={0.7}
-                >
-                  <View
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 5,
-                      backgroundColor: preset.color,
-                      marginRight: 14,
-                    }}
-                  />
-                  <Text style={styles.themeOptionLabel}>{preset.label}</Text>
-                  {currentStatus === preset.label && (
-                    <Ionicons
-                      name="checkmark"
-                      size={18}
-                      color="#5465F0"
-                      style={{ marginLeft: 'auto' }}
-                    />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <AppButton
-              title="Close"
-              variant="secondary"
-              size="medium"
-              onPress={() => setShowStatusModal(false)}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
 
       {/* Theme Selector Modal */}
       <Modal
@@ -1004,86 +890,71 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Image Options Modal */}
-      <Modal
+      {/* Profile photo bottom sheet: large tappable action tiles */}
+      <BottomSheet
         visible={showImageOptionsModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowImageOptionsModal(false)}
+        onClose={() => setShowImageOptionsModal(false)}
+        title="Profile Photo"
+        subtitle="Choose how to update your picture"
       >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setShowImageOptionsModal(false)}
-        >
-          <Pressable
-            style={styles.modalContainer}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Profile Photo</Text>
-              <Text style={styles.modalSubtitle}>Update your profile picture</Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.photoOptionItem}
-              onPress={handleTakePhoto}
-              activeOpacity={0.7}
+        <View style={styles.photoActionsRow}>
+          {[
+            {
+              key: 'camera',
+              label: 'Camera',
+              icon: 'camera' as const,
+              color: '#5465F0',
+              lightBg: '#EEF0FE',
+              onPress: handleTakePhoto,
+            },
+            {
+              key: 'gallery',
+              label: 'Gallery',
+              icon: 'images' as const,
+              color: '#8B5CF6',
+              lightBg: '#F3EEFE',
+              onPress: handlePickFromGallery,
+            },
+            ...(profileImageUri
+              ? [
+                  {
+                    key: 'remove',
+                    label: 'Remove',
+                    icon: 'trash' as const,
+                    color: '#EF4444',
+                    lightBg: '#FDECEC',
+                    onPress: handleRemovePhoto,
+                  },
+                ]
+              : []),
+          ].map((action) => (
+            <PressableScale
+              key={action.key}
+              style={styles.photoAction}
+              onPress={action.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
             >
-              <Ionicons
-                name="camera-outline"
-                size={22}
-                color={iconColor}
-                style={styles.photoOptionIcon}
-              />
-              <Text style={styles.photoOptionText}>Take Photo</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.photoOptionItem}
-              onPress={handlePickFromGallery}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name="images-outline"
-                size={22}
-                color={iconColor}
-                style={styles.photoOptionIcon}
-              />
-              <Text style={styles.photoOptionText}>Choose from Gallery</Text>
-            </TouchableOpacity>
-
-            {profileImageUri && (
-              <TouchableOpacity
-                style={styles.photoOptionItem}
-                onPress={handleRemovePhoto}
-                activeOpacity={0.7}
+              <View
+                style={[
+                  styles.photoActionIcon,
+                  { backgroundColor: isDark ? `${action.color}2E` : action.lightBg },
+                ]}
               >
-                <Ionicons
-                  name="trash-outline"
-                  size={22}
-                  color="#EF4444"
-                  style={styles.photoOptionIcon}
-                />
-                <Text
-                  style={[
-                    styles.photoOptionText,
-                    styles.photoOptionDestructiveText,
-                  ]}
-                >
-                  Remove Current Photo
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            <AppButton
-              title="Cancel"
-              variant="secondary"
-              size="medium"
-              onPress={() => setShowImageOptionsModal(false)}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+                <Ionicons name={action.icon} size={26} color={action.color} />
+              </View>
+              <Text
+                style={[
+                  styles.photoActionLabel,
+                  action.key === 'remove' && styles.photoOptionDestructiveText,
+                ]}
+              >
+                {action.label}
+              </Text>
+            </PressableScale>
+          ))}
+        </View>
+      </BottomSheet>
 
       {/* Blocked Users Modal */}
       <Modal
