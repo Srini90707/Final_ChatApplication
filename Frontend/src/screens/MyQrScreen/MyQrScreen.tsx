@@ -8,6 +8,7 @@ import {
   Share,
   Alert,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +26,11 @@ import { createStyles } from './MyQrScreen.styles';
 export const MyQrScreen: React.FC = () => {
   const { theme } = useTheme();
   const styles = createStyles(theme);
+  // QR grows with the screen: as wide as the card allows, but capped by screen height so the
+  // Instant Connect row and the buttons still fit below it.
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const cardInnerWidth = Math.min(screenW - 32, 420) - 36 - 26;
+  const qrSize = Math.round(Math.max(180, Math.min(cardInnerWidth, screenH * 0.34, 300)));
   const router = useRouter();
   const { user } = useAuth();
 
@@ -153,7 +159,13 @@ export const MyQrScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
+      >
+        <View style={styles.topSection}>
         {/* Main QR Card */}
         <View style={styles.card}>
           {/* Compact identity row: avatar + name side by side */}
@@ -161,7 +173,7 @@ export const MyQrScreen: React.FC = () => {
             <Avatar
               name={user?.name || 'User'}
               imageUri={user?.profileImage}
-              size={44}
+              size={52}
             />
             <View style={styles.identityText}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -175,7 +187,7 @@ export const MyQrScreen: React.FC = () => {
             {qrValue ? (
               <QRCode
                 value={qrValue}
-                size={180}
+                size={qrSize}
                 color="#1F2440"
                 backgroundColor="#FFFFFF"
                 logoMargin={2}
@@ -213,7 +225,9 @@ export const MyQrScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Action Buttons */}
+        </View>
+
+        {/* Action Buttons (pinned to the bottom of the screen) */}
         <View style={styles.actionsContainer}>
           <TouchableOpacity
             style={styles.shareButtonContainer}

@@ -15,12 +15,29 @@ export const createStyles = (theme: Theme) =>
       zIndex: 10,
     },
     headerTopRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingTop: 8,
-      paddingBottom: 12,
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: 14,
+    },
+    headerSummary: {
+      fontSize: 13,
+      fontWeight: '500',
+      color: theme.isDark ? '#9AA0BD' : '#646B8C',
+      marginTop: 2,
+    },
+    headerSummaryUnread: {
+      color: '#5465F0',
+      fontWeight: '700',
+    },
+    sectionLabel: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      letterSpacing: 0.8,
+      textTransform: 'uppercase',
+      color: theme.isDark ? '#646B8C' : '#9AA0BD',
+      marginHorizontal: 28,
+      marginTop: 10,
+      marginBottom: 6,
     },
     headerTitleContainer: {
       flexDirection: 'column',
@@ -118,7 +135,7 @@ export const createStyles = (theme: Theme) =>
     },
     listContent: {
       paddingHorizontal: 16,
-      paddingTop: 6,
+      paddingTop: 0,
       // Clears the floating bottom tab bar.
       paddingBottom: 110,
     },

@@ -145,27 +145,20 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
 
       {/* Seamless Modern Header */}
       <View style={styles.header}>
-        {/* Header: title (with unread count) on the left, start-a-chat button on the right */}
+        {/* Header: title with a one-line summary underneath */}
         <View style={styles.headerTopRow}>
-          <View style={styles.headerTitleRow}>
-            <Text style={styles.headerLargeTitle}>Chats</Text>
-            {unreadCountTotal > 0 && (
-              <View style={styles.headerCountBadge}>
-                <Text style={styles.headerCountText}>
+          <Text style={styles.headerLargeTitle}>Chats</Text>
+          {hasConversations && (
+            <Text style={styles.headerSummary}>
+              {users.length === 1 ? '1 chat' : `${users.length} chats`}
+              {unreadCountTotal > 0 && (
+                <Text style={styles.headerSummaryUnread}>
+                  {'  ·  '}
                   {unreadCountTotal > 99 ? '99+' : unreadCountTotal} unread
                 </Text>
-              </View>
-            )}
-          </View>
-          <TouchableOpacity
-            style={styles.headerSettingsButton}
-            onPress={handleFindPeople}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Start a new chat"
-          >
-            <Ionicons name="create-outline" size={20} color={theme.colors.primary} />
-          </TouchableOpacity>
+              )}
+            </Text>
+          )}
         </View>
 
         {/* Full-width Search Bar with Focus Glow */}
@@ -247,6 +240,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
       ) : (
         /* Polished Conversation List */
         <View style={styles.contentArea}>
+          {!isSearching && <Text style={styles.sectionLabel}>Recent</Text>}
           <FlatList
             data={filteredUsers}
             keyExtractor={keyExtractor}

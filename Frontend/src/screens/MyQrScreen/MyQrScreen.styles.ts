@@ -1,8 +1,7 @@
-import { StyleSheet, Dimensions } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Theme } from '@/theme';
 
-const { width } = Dimensions.get('window');
-const QR_CARD_WIDTH = Math.min(width - 32, 360);
+const MAX_CONTENT_WIDTH = 420;
 
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
@@ -43,19 +42,26 @@ export const createStyles = (theme: Theme) =>
     content: {
       flexGrow: 1,
       paddingHorizontal: 16,
-      paddingTop: 4,
-      paddingBottom: 24,
+      paddingTop: 6,
+      paddingBottom: 20,
+      alignItems: 'center',
+      // Card at the top, buttons at the bottom: the screen is filled top to bottom.
+      justifyContent: 'space-between',
+    },
+    topSection: {
+      width: '100%',
+      maxWidth: MAX_CONTENT_WIDTH,
       alignItems: 'center',
     },
 
     /* Main QR card */
     card: {
-      width: QR_CARD_WIDTH,
+      width: '100%',
       backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
-      borderRadius: 20,
-      paddingHorizontal: 16,
-      paddingTop: 14,
-      paddingBottom: 16,
+      borderRadius: 24,
+      paddingHorizontal: 18,
+      paddingTop: 18,
+      paddingBottom: 18,
       alignItems: 'center',
       borderWidth: 1,
       borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
@@ -69,8 +75,8 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'stretch',
-      paddingBottom: 14,
-      marginBottom: 16,
+      paddingBottom: 16,
+      marginBottom: 18,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.isDark ? '#1E2D4A' : '#E3E6F2',
     },
@@ -79,41 +85,41 @@ export const createStyles = (theme: Theme) =>
       marginLeft: 12,
     },
     userName: {
-      fontSize: 16,
+      fontSize: 18,
       fontWeight: '700',
       color: theme.colors.textPrimary,
       letterSpacing: -0.2,
     },
     userCaption: {
-      fontSize: 12,
+      fontSize: 13,
       color: theme.colors.textSecondary,
       marginTop: 1,
     },
     qrContainer: {
       padding: 12,
       backgroundColor: '#FFFFFF',
-      borderRadius: 16,
+      borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,
       borderColor: '#ECEEF7',
     },
     qrHint: {
-      fontSize: 12.5,
+      fontSize: 13.5,
       color: theme.colors.textSecondary,
       textAlign: 'center',
-      marginTop: 12,
+      marginTop: 14,
       lineHeight: 17,
     },
 
     /* Instant Connect row */
     settingsCard: {
-      width: QR_CARD_WIDTH,
+      width: '100%',
       backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
       borderRadius: 16,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      marginTop: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginTop: 14,
       borderWidth: 1,
       borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
       shadowColor: '#000',
@@ -145,14 +151,15 @@ export const createStyles = (theme: Theme) =>
 
     /* Actions */
     actionsContainer: {
-      width: QR_CARD_WIDTH,
-      marginTop: 16,
+      width: '100%',
+      maxWidth: MAX_CONTENT_WIDTH,
+      marginTop: 20,
       alignItems: 'center',
       gap: 6,
     },
     shareButtonContainer: {
       alignSelf: 'stretch',
-      borderRadius: 23,
+      borderRadius: 25,
       overflow: 'hidden',
       shadowColor: '#5465F0',
       shadowOffset: { width: 0, height: 4 },
@@ -164,14 +171,14 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      height: 46,
+      height: 50,
       paddingHorizontal: 20,
-      borderRadius: 23,
+      borderRadius: 25,
       gap: 8,
     },
     shareButtonText: {
       color: '#FFFFFF',
-      fontSize: 15,
+      fontSize: 16,
       fontWeight: '700',
     },
     regenerateButton: {

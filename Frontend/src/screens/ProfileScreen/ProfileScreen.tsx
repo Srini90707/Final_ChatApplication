@@ -12,6 +12,9 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  PressableProps,
+  StyleProp,
+  ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +22,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
 import {
   AppButton,
@@ -69,6 +74,35 @@ const STATUS_PRESETS = [
   { label: 'Sleeping', color: '#9B7CF3' },
   { label: 'Urgent calls only', color: '#EC4899' },
 ];
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const PRESS_SPRING = { damping: 15, stiffness: 400 };
+
+/** Tappable surface that shrinks slightly while pressed and gives a light haptic tick on tap. */
+const PressableScale: React.FC<
+  Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle>; children?: React.ReactNode }
+> = ({ style, onPress, children, ...rest }) => {
+  const scale = useSharedValue(1);
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  return (
+    <AnimatedPressable
+      {...rest}
+      style={[style, animStyle]}
+      onPressIn={() => {
+        scale.set(withSpring(0.96, PRESS_SPRING));
+      }}
+      onPressOut={() => {
+        scale.set(withSpring(1, PRESS_SPRING));
+      }}
+      onPress={(e) => {
+        Haptics.selectionAsync().catch(() => {});
+        onPress?.(e);
+      }}
+    >
+      {children}
+    </AnimatedPressable>
+  );
+};
 
 export interface ProfileScreenProps {
   isTab?: boolean;
@@ -435,10 +469,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
     );
   }, []);
 
-  const handleSettingsPress = useCallback(() => {
-    Alert.alert('Settings', 'Chat backup and data management are automatically synced.');
-  }, []);
-
   if (isLoading) {
     return <LoadingView message="Loading profile..." />;
   }
@@ -470,66 +500,86 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const initials = getInitials(user.name);
   const currentStatus = user.about || 'Available';
 
-  type MenuRow = {
+  const statusColor =
+    STATUS_PRESETS.find((p) => p.label === currentStatus)?.color || '#14B8A6';
+
+  /** Soft tinted background for a coloured icon, in light and dark mode. */
+  const tint = (hex: string, lightBg: string) => (isDark ? `${hex}2E` : lightBg);
+
+  type Tile = {
     key: string;
     icon: React.ComponentProps<typeof Ionicons>['name'];
+    color: string;
+    lightBg: string;
     title: string;
     subtitle: string;
     onPress: () => void;
   };
 
-  const quickActions: MenuRow[] = [
+  const tiles: Tile[] = [
     {
       key: 'new-group',
-      icon: 'people-outline',
+      icon: 'people',
+      color: '#5465F0',
+      lightBg: '#EEF0FE',
       title: 'New Group',
-      subtitle: 'Create a group with your contacts',
+      subtitle: 'Chat with many people',
       onPress: () => router.push('/(main)/groups/new' as any),
     },
     {
       key: 'my-qr',
-      icon: 'qr-code-outline',
+      icon: 'qr-code',
+      color: '#8B5CF6',
+      lightBg: '#F3EEFE',
       title: 'My QR Code',
-      subtitle: 'Share or scan to connect instantly',
+      subtitle: 'Share to connect fast',
       onPress: () => router.push('/(main)/my-qr' as any),
     },
   ];
 
+  type MenuRow = Tile & { trailing?: string };
+
   const accountActions: MenuRow[] = [
     {
       key: 'edit-name',
-      icon: 'pencil-outline',
+      icon: 'person',
+      color: '#0EA5E9',
+      lightBg: '#E6F6FD',
       title: 'Edit Name',
       subtitle: user.name || 'Add your name',
       onPress: handleOpenEditName,
     },
     {
+      key: 'appearance',
+      icon: isDark ? 'moon' : 'sunny',
+      color: '#F59E0B',
+      lightBg: '#FEF5E6',
+      title: 'Appearance',
+      subtitle: 'Light or dark theme',
+      trailing: themeMode === 'dark' ? 'Dark' : 'Light',
+      onPress: () => setShowThemeModal(true),
+    },
+    {
       key: 'blocked',
-      icon: 'ban-outline',
+      icon: 'ban',
+      color: '#EF4444',
+      lightBg: '#FDECEC',
       title: 'Blocked Contacts',
       subtitle: 'View and unblock contacts',
       onPress: handleOpenBlockedModal,
-    },
-    {
-      key: 'settings',
-      icon: 'settings-outline',
-      title: 'Settings',
-      subtitle: 'Chat preferences & data',
-      onPress: handleSettingsPress,
     },
   ];
 
   const renderMenuRow = (item: MenuRow, isLast: boolean) => (
     <React.Fragment key={item.key}>
-      <TouchableOpacity
+      <PressableScale
         style={styles.menuItem}
         onPress={item.onPress}
-        activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={item.title}
       >
-        <View style={styles.menuIconContainer}>
-          <Ionicons name={item.icon} size={18} color={iconColor} />
+        <View style={[styles.menuIconContainer, { backgroundColor: tint(item.color, item.lightBg) }]}>
+          <Ionicons name={item.icon} size={19} color={item.color} />
         </View>
         <View style={styles.menuContent}>
           <Text style={styles.menuTitle}>{item.title}</Text>
@@ -537,8 +587,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             {item.subtitle}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={16} color={chevronColor} />
-      </TouchableOpacity>
+        {item.trailing && (
+          <View style={styles.trailingBadge}>
+            <Text style={styles.trailingBadgeText}>{item.trailing}</Text>
+          </View>
+        )}
+        <Ionicons name="chevron-forward" size={17} color={chevronColor} />
+      </PressableScale>
       {!isLast && <View style={styles.menuDivider} />}
     </React.Fragment>
   );
@@ -554,7 +609,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: isTab ? insets.top + 8 : 4,
+            paddingTop: isTab ? insets.top + 12 : 4,
             // Clears the floating bottom tab bar (~70px) without leaving a large dead gap.
             paddingBottom: isTab ? insets.bottom + 84 : insets.bottom + 20,
           },
@@ -582,65 +637,101 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           </View>
         )}
 
-        {/* 1. Centered Avatar Hero Section */}
-        <View style={styles.avatarHeroSection}>
-          <View style={styles.avatarWrapper}>
-            <TouchableOpacity
-              style={styles.avatarCircle}
-              onPress={() => setShowImageOptionsModal(true)}
-              activeOpacity={0.88}
-              accessibilityRole="button"
-              accessibilityLabel="Change profile picture"
-            >
-              {profileImageUri ? (
-                <Image source={{ uri: profileImageUri }} style={styles.avatarImage} />
-              ) : (
-                <LinearGradient
-                  colors={['#5465F0', '#4F5FE6']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.avatarGradient}
-                >
+        {isTab && <Text style={styles.screenTitle}>Profile</Text>}
+
+        {/* 1. Profile hero card */}
+        <LinearGradient
+          colors={['#5465F0', '#7C6CF2']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.heroCard}
+        >
+          {/* Decorative soft circles */}
+          <View style={[styles.heroBlob, styles.heroBlobLarge]} pointerEvents="none" />
+          <View style={[styles.heroBlob, styles.heroBlobSmall]} pointerEvents="none" />
+
+          <View style={styles.heroRow}>
+            <View style={styles.avatarWrapper}>
+              <PressableScale
+                style={styles.avatarCircle}
+                onPress={() => setShowImageOptionsModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile picture"
+              >
+                {profileImageUri ? (
+                  <Image source={{ uri: profileImageUri }} style={styles.avatarImage} />
+                ) : (
                   <Text style={styles.avatarInitials}>{initials}</Text>
-                </LinearGradient>
-              )}
+                )}
+                {isUploadingImage && (
+                  <View style={styles.avatarLoadingOverlay}>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  </View>
+                )}
+              </PressableScale>
+              <PressableScale
+                style={styles.cameraBadge}
+                onPress={() => setShowImageOptionsModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Update photo"
+              >
+                <Ionicons name="camera" size={12} color="#5465F0" />
+              </PressableScale>
+            </View>
 
-              {isUploadingImage && (
-                <View style={styles.avatarLoadingOverlay}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* Attached Camera Badge */}
-            <TouchableOpacity
-              style={styles.cameraBadge}
-              onPress={() => setShowImageOptionsModal(true)}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Update photo"
-            >
-              <Ionicons name="camera" size={13} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          {/* User Name & Phone */}
-          <View style={styles.userInfoSection}>
-            <Text style={styles.userName} numberOfLines={1}>
-              {user.name || 'Vasavi Varma'}
-            </Text>
-            {!!user.mobileNumber && (
-              <Text style={styles.userPhone} numberOfLines={1}>
-                {formatDisplayPhone(user.mobileNumber)}
+            <View style={styles.heroInfo}>
+              <Text style={styles.userName} numberOfLines={1}>
+                {user.name || 'Vasavi Varma'}
               </Text>
-            )}
-          </View>
-        </View>
+              {!!user.mobileNumber && (
+                <Text style={styles.userPhone} numberOfLines={1}>
+                  {formatDisplayPhone(user.mobileNumber)}
+                </Text>
+              )}
+              <PressableScale
+                style={styles.statusPill}
+                onPress={() => setShowStatusModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Status: ${currentStatus}. Change status`}
+              >
+                <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                <Text style={styles.statusText} numberOfLines={1}>
+                  {currentStatus}
+                </Text>
+                <Ionicons name="chevron-down" size={13} color="#FFFFFF" />
+              </PressableScale>
+            </View>
 
-        {/* 2. Quick actions */}
-        <Text style={styles.sectionLabel}>Quick actions</Text>
-        <View style={styles.card}>
-          {quickActions.map((item, index) => renderMenuRow(item, index === quickActions.length - 1))}
+            <PressableScale
+              style={styles.heroEditButton}
+              onPress={handleOpenEditName}
+              accessibilityRole="button"
+              accessibilityLabel="Edit name"
+            >
+              <Ionicons name="pencil" size={16} color="#FFFFFF" />
+            </PressableScale>
+          </View>
+        </LinearGradient>
+
+        {/* 2. Quick action tiles */}
+        <View style={styles.tilesRow}>
+          {tiles.map((t) => (
+            <PressableScale
+              key={t.key}
+              style={styles.tile}
+              onPress={t.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={t.title}
+            >
+              <View style={[styles.tileIcon, { backgroundColor: tint(t.color, t.lightBg) }]}>
+                <Ionicons name={t.icon} size={22} color={t.color} />
+              </View>
+              <Text style={styles.tileTitle}>{t.title}</Text>
+              <Text style={styles.tileSubtitle} numberOfLines={1}>
+                {t.subtitle}
+              </Text>
+            </PressableScale>
+          ))}
         </View>
 
         {/* 3. Account */}
@@ -650,24 +741,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         </View>
 
         {/* 4. Log Out */}
-        <TouchableOpacity
+        <PressableScale
           style={styles.logoutCard}
           onPress={handleLogout}
-          activeOpacity={0.75}
           accessibilityRole="button"
           accessibilityLabel="Log Out"
         >
           <View style={styles.logoutIconContainer}>
-            <Ionicons name="exit-outline" size={18} color="#DC2626" />
+            <Ionicons name="log-out-outline" size={20} color="#DC2626" />
           </View>
           <Text style={styles.logoutText}>Log Out</Text>
-          <Ionicons name="chevron-forward" size={16} color="#DC2626" />
-        </TouchableOpacity>
+          <Ionicons name="chevron-forward" size={17} color="#DC2626" />
+        </PressableScale>
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="shield-checkmark-outline" size={13} color={isDark ? '#646B8C' : '#9AA0BD'} />
-          <Text style={styles.footerText}>ChatApp v1.0.0 • Secure & Encrypted</Text>
+          <Ionicons name="shield-checkmark" size={12} color={isDark ? '#646B8C' : '#9AA0BD'} />
+          <Text style={styles.footerText}>End-to-end encrypted · v1.0.0</Text>
         </View>
       </ScrollView>
 
