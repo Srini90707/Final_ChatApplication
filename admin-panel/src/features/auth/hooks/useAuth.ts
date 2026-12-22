@@ -28,6 +28,11 @@ export function useAuth() {
 
   const changePasswordMutation = useMutation({
     mutationFn: (credentials: ChangePasswordCredentials) => authApi.changePassword(credentials),
+    // The server signs out every session (this one too) when the password changes.
+    onSuccess: () => {
+      storeLogout()
+      navigate(ROUTES.LOGIN, { replace: true })
+    },
   })
 
   const handleLogout = async () => {

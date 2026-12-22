@@ -26,6 +26,8 @@ export function ForgotPasswordPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const {
+    forgotPassword,
+    isSubmittingForgot,
     resetPassword,
     isResettingPassword,
   } = useAuth()
@@ -39,20 +41,21 @@ export function ForgotPasswordPage() {
   // Form 2: Password reset
   const resetForm = useForm<ResetPasswordFormValues>({
     resolver: zodResolver(resetPasswordSchema),
-    defaultValues: { password: '', confirmPassword: '' },
+    defaultValues: { code: '', password: '', confirmPassword: '' },
   })
 
   const onEmailSubmit = async (data: ForgotPasswordFormValues) => {
     setEmailError(null)
     try {
-      await resetPassword({ email: data.email, newPassword: '' })
-      setVerifiedEmail(data.email)
+      // Same answer whether or not the address is an admin: the code only arrives if it is.
+      await forgotPassword({ email: data.email.trim() })
+      setVerifiedEmail(data.email.trim())
       setStep('reset')
     } catch (err: any) {
       const message =
         err?.response?.data?.message ||
         err?.message ||
-        'No admin account found with this email address.'
+        'Could not send the reset code. Please try again.'
       setEmailError(message)
     }
   }
@@ -62,6 +65,7 @@ export function ForgotPasswordPage() {
     try {
       await resetPassword({
         email: verifiedEmail,
+        code: data.code.trim(),
         newPassword: data.password,
         confirmPassword: data.confirmPassword,
       })
@@ -121,8 +125,8 @@ export function ForgotPasswordPage() {
             </h2>
           </div>
           <p className="text-sm text-[#667085] dark:text-stone-400 font-normal">
-            Account verified for <span className="font-semibold text-foreground">{verifiedEmail}</span>.
-            Please choose a secure new password.
+            If <span className="font-semibold text-foreground">{verifiedEmail}</span> is an admin account,
+            we emailed it a 6-digit code (valid for 15 minutes). Enter it and choose a new password.
           </p>
         </div>
 
@@ -134,6 +138,26 @@ export function ForgotPasswordPage() {
         )}
 
         <form onSubmit={resetForm.handleSubmit(onResetSubmit)} className="space-y-4">
+          {/* Emailed code */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-stone-900 dark:text-stone-200 uppercase tracking-wider">
+              Reset Code
+            </label>
+            <div className="relative">
+              <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+              <Input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="6-digit code from the email"
+                className="pl-10 tracking-widest"
+                error={resetForm.formState.errors.code?.message}
+                {...resetForm.register('code')}
+              />
+            </div>
+          </div>
+
           {/* New Password */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-stone-900 dark:text-stone-200 uppercase tracking-wider">
@@ -143,7 +167,7 @@ export function ForgotPasswordPage() {
               <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
               <Input
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Enter new password (min. 6 characters)"
+                placeholder="Enter new password (min. 8 characters)"
                 className="pl-10 pr-10"
                 error={resetForm.formState.errors.password?.message}
                 {...resetForm.register('password')}
@@ -210,7 +234,7 @@ export function ForgotPasswordPage() {
           Reset password
         </h2>
         <p className="text-sm text-[#667085] dark:text-stone-400 font-normal">
-          Enter your registered admin email address and we'll verify your account.
+          Enter your admin email address and we'll email you a reset code.
         </p>
       </div>
 
@@ -241,9 +265,9 @@ export function ForgotPasswordPage() {
         <Button
           type="submit"
           className="w-full h-11 rounded-xl font-semibold text-sm bg-gradient-to-r from-[#FF6B1A] via-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white shadow-[0_4px_18px_rgba(255,107,26,0.32)] hover:shadow-[0_6px_22px_rgba(255,107,26,0.4)] hover:-translate-y-0.5 transition-all duration-200"
-          isLoading={isResettingPassword}
+          isLoading={isSubmittingForgot}
         >
-          Send Recovery Link
+          Send Reset Code
         </Button>
       </form>
     </div>

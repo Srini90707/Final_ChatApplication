@@ -12,6 +12,8 @@ export interface ForgotPasswordCredentials {
 
 export interface ResetPasswordCredentials {
   email: string
+  /** The 6-digit code emailed by POST /api/admin/auth/forgot-password. */
+  code: string
   newPassword: string
   confirmPassword?: string
 }
