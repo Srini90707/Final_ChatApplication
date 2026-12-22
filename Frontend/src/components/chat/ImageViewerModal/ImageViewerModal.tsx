@@ -79,13 +79,13 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         <View style={styles.imageContainer}>
           {loading && (
             <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color="#3B82F6" />
+              <ActivityIndicator size="large" color="#6B7AF5" />
             </View>
           )}
 
           {error ? (
             <View style={styles.errorContainer}>
-              <Ionicons name="image-outline" size={48} color="#94A3B8" />
+              <Ionicons name="image-outline" size={48} color="#9AA0BD" />
               <Text style={styles.errorText}>Unable to load full resolution photo</Text>
             </View>
           ) : (
@@ -136,12 +136,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: '#F5F6FC',
     fontSize: 15,
     fontWeight: '600',
   },
   headerSubtitle: {
-    color: '#94A3B8',
+    color: '#9AA0BD',
     fontSize: 12,
     marginTop: 2,
   },
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   errorText: {
-    color: '#94A3B8',
+    color: '#9AA0BD',
     fontSize: 14,
     marginTop: 10,
     textAlign: 'center',

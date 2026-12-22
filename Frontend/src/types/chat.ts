@@ -17,11 +17,25 @@ export interface Message {
   attachmentUrl?: string;
   attachmentName?: string;
   attachmentSize?: number;
+  /**
+   * AES-256 key (base64) of an end-to-end encrypted attachment. Never sent to the server in the
+   * clear: it travels inside the encrypted message text (see services/media/mediaEnvelope.ts).
+   */
+  mediaKey?: string;
+  /** Original MIME type of an encrypted attachment (the server only sees ciphertext). */
+  mediaMime?: string;
   isEdited?: boolean;
   isDeleted?: boolean;
   updatedAt?: string;
   deleteType?: 'FOR_ME' | 'FOR_EVERYONE';
   deletedByUsers?: string;
+  /**
+   * Client-only. Device file the sender attached (file://, content://). Media bubbles play it
+   * instead of downloading the uploaded copy again. Never sent to the server or persisted.
+   */
+  localUri?: string;
+  /** Client-only. Upload progress 0-100 while an attachment is being sent. */
+  uploadProgress?: number;
 }
 
 export interface Conversation {
@@ -29,16 +43,6 @@ export interface Conversation {
   partner: User;
   lastMessage?: Message;
   unreadCount: number;
-}
-
-export interface CreateChatRequest {
-  userId: string;
-}
-
-export interface CreateChatResponse {
-  chatId: string;
-  conversation?: Conversation;
-  isNew?: boolean;
 }
 
 export type { User };

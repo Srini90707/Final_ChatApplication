@@ -81,7 +81,7 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
       accessibilityState={{ disabled: disabled || loading }}
     >
       <LinearGradient
-        colors={disabled ? ['#94A3B8', '#64748B'] : colors}
+        colors={disabled ? ['#9AA0BD', '#646B8C'] : colors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.gradient}
@@ -107,7 +107,7 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
 const styles = StyleSheet.create({
   wrapper: {
     borderRadius: 24,
-    shadowColor: '#2575E6',
+    shadowColor: '#5465F0',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.28,
     shadowRadius: 10,

@@ -1,9 +1,4 @@
-import notifee, {
-  AndroidCategory,
-  AndroidImportance,
-  AndroidVisibility,
-  EventType,
-} from './notifeeWrapper';
+import notifee, { AndroidImportance, EventType } from './notifeeWrapper';
 import {
   getMessaging,
   setBackgroundMessageHandler,
@@ -14,37 +9,18 @@ import {
   markChatAsReadOnServer,
   sendReplyToServer,
 } from './backgroundReply';
+import {
+  displayChatMessageNotification,
+  ensureMessagesChannel,
+  MESSAGES_CHANNEL_ID,
+} from './chatNotifications';
+import {
+  cancelIncomingCallNotification,
+  displayIncomingCallNotification,
+  parseIncomingCallPush,
+} from './callNotifications';
 
-const MESSAGES_CHANNEL_ID = 'messages';
-const CALLS_CHANNEL_ID = 'calls';
-
-/**
- * Ensures the high-importance 'messages' notification channel exists on Android.
- */
-export async function ensureMessagesChannel(): Promise<string> {
-  return await notifee.createChannel({
-    id: MESSAGES_CHANNEL_ID,
-    name: 'Messages',
-    importance: AndroidImportance.HIGH,
-    vibration: true,
-    sound: 'default',
-  });
-}
-
-/**
- * Ensures the 'calls' notification channel exists with max importance, sound, and public lockscreen visibility.
- */
-export async function ensureCallsChannel(): Promise<string> {
-  return await notifee.createChannel({
-    id: CALLS_CHANNEL_ID,
-    name: 'Incoming Calls',
-    importance: AndroidImportance.HIGH,
-    vibration: true,
-    vibrationPattern: [0, 500, 200, 500],
-    sound: 'default',
-    visibility: AndroidVisibility.PUBLIC,
-  });
-}
+export { ensureMessagesChannel } from './chatNotifications';
 
 /**
  * Headless FCM Background Message Handler.
@@ -57,140 +33,23 @@ setBackgroundMessageHandler(getMessaging(), async (remoteMessage: RemoteMessage)
 
   const type = data.type as string;
 
-  // 1. INCOMING CALL NOTIFICATION
+  // 1. INCOMING CALL: ringing full-screen notification with the looping ringtone
   if (type === 'incoming_call') {
-    const callId = data.callId as string;
-    const startedAtStr = data.startedAt as string;
-
-    // Discard stale call push if older than 45 seconds (handling timezone safely)
-    if (startedAtStr) {
-      const normalizedIso = startedAtStr.endsWith('Z') || startedAtStr.includes('+')
-        ? startedAtStr
-        : `${startedAtStr}Z`;
-      const startedTime = Date.parse(normalizedIso);
-      const diff = Date.now() - startedTime;
-      if (!isNaN(startedTime) && diff > 90000 && diff < 86400000) {
-        console.log('[Background Call Push] Discarding stale call push, diff ms:', diff);
-        return;
-      }
-    }
-
-    if (!callId) return;
-
-    await ensureCallsChannel();
-
-    const isVideo = (data.callType as string)?.toLowerCase() === 'video';
-    const callerName = (data.callerName as string) || (data.callerId as string) || 'Incoming Call';
-    const body = isVideo ? 'Incoming video call' : 'Incoming voice call';
-
-    await notifee.displayNotification({
-      id: callId,
-      title: callerName,
-      body,
-      data: {
-        type: 'incoming_call',
-        callId,
-        callerId: (data.callerId as string) || '',
-        callerName,
-        receiverId: (data.receiverId as string) || '',
-        callType: isVideo ? 'VIDEO' : 'VOICE',
-        channelName: (data.channelName as string) || '',
-        agoraAppId: (data.agoraAppId as string) || '',
-        agoraToken: (data.agoraToken as string) || '',
-        startedAt: startedAtStr || new Date().toISOString(),
-      },
-      android: {
-        channelId: CALLS_CHANNEL_ID,
-        category: AndroidCategory.CALL,
-        importance: AndroidImportance.HIGH,
-        ongoing: true,
-        autoCancel: false,
-        timeoutAfter: 30000,
-        sound: 'default',
-        loopSound: true,
-        visibility: AndroidVisibility.PUBLIC,
-        fullScreenAction: {
-          id: 'full-screen-call',
-          launchActivity: 'default',
-        },
-        pressAction: {
-          id: 'accept-call',
-          launchActivity: 'default',
-        },
-        actions: [
-          {
-            title: 'Decline',
-            pressAction: {
-              id: 'decline-call',
-            },
-          },
-          {
-            title: 'Accept',
-            pressAction: {
-              id: 'accept-call',
-              launchActivity: 'default',
-            },
-          },
-        ],
-      },
-    });
+    const call = parseIncomingCallPush(data);
+    if (!call) return; // invalid or stale (e.g. delivered late after the device was offline)
+    await displayIncomingCallNotification(call);
     return;
   }
 
   // 2. CALL CANCELLED / TIMEOUT NOTIFICATION
   if (type === 'call_cancelled') {
-    const callId = data.callId as string;
-    if (callId) {
-      await notifee.cancelNotification(callId);
-    }
+    await cancelIncomingCallNotification(data.callId as string);
     return;
   }
 
-  // 3. CHAT MESSAGE NOTIFICATION WITH INLINE REPLY
+  // 3. CHAT MESSAGE: decrypted on device, stacked per chat, with inline reply
   if (type === 'chat_message') {
-    const chatId = (data.chatId as string) || (data.senderId as string);
-    const messageId = (data.messageId as string) || remoteMessage.messageId || `msg-${Date.now()}`;
-    const senderName = (data.senderName as string) || (data.senderId as string) || 'New Message';
-    const text = (data.text as string) || 'New message';
-
-    if (!chatId) return;
-
-    await ensureMessagesChannel();
-
-    await notifee.displayNotification({
-      id: chatId,
-      title: senderName,
-      body: text,
-      data: {
-        chatId,
-        messageId,
-        senderName,
-      },
-      android: {
-        channelId: MESSAGES_CHANNEL_ID,
-        importance: AndroidImportance.HIGH,
-        pressAction: {
-          id: 'default',
-        },
-        actions: [
-          {
-            title: 'Reply',
-            pressAction: {
-              id: 'reply',
-            },
-            input: {
-              placeholder: 'Reply...',
-            },
-          },
-          {
-            title: 'Mark as read',
-            pressAction: {
-              id: 'mark-read',
-            },
-          },
-        ],
-      },
-    });
+    await displayChatMessageNotification(data, remoteMessage.messageId);
   }
 });
 
@@ -209,18 +68,20 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
 
     if (actionId === 'decline-call') {
       if (callId) {
+        // Stop the ringing immediately, then tell the server (which notifies the caller).
+        await cancelIncomingCallNotification(callId);
         await declineCallOnServer(callId, 'DECLINED');
-        await notifee.cancelNotification(callId);
       }
       return;
     }
 
-    if (actionId === 'accept-call' || detail.pressAction?.id === 'full-screen-call') {
-      if (callId) {
-        await notifee.cancelNotification(callId);
-      }
+    // Accept / open: the app is being launched by the action itself (launchActivity) and picks
+    // the call up from getInitialNotification or onForegroundEvent; stop the ringing here.
+    if (actionId === 'accept-call' || actionId === 'open-call') {
+      await cancelIncomingCallNotification(callId);
       return;
     }
+    return;
   }
 
   // CHAT ACTIONS

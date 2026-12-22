@@ -116,7 +116,7 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
     onClose();
     Alert.alert(
       'Clear this chat?',
-      'Messages will be permanently removed from this device.',
+      'All messages will be removed for you. The other person will still see them.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -198,8 +198,8 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
                   styles.dropdownCard,
                   {
                     top: Math.max(insets.top, 0) + (Platform.OS === 'android' ? 8 : 12),
-                    backgroundColor: theme.isDark ? '#1E293B' : '#FFFFFF',
-                    borderColor: theme.isDark ? '#334155' : 'rgba(0,0,0,0.06)',
+                    backgroundColor: theme.isDark ? '#2A2F4F' : '#FFFFFF',
+                    borderColor: theme.isDark ? '#3A4063' : 'rgba(0,0,0,0.06)',
                   },
                 ]}
               >
@@ -240,7 +240,7 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
                 <View
                   style={[
                     styles.menuDivider,
-                    { backgroundColor: theme.isDark ? '#334155' : '#F1F5F9' },
+                    { backgroundColor: theme.isDark ? '#3A4063' : '#EEF0F8' },
                   ]}
                 />
 
@@ -264,7 +264,7 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
                   <Text
                     style={[
                       styles.menuItemText,
-                      { color: isBlocked ? '#10B981' : '#EF4444' },
+                      { color: isBlocked ? '#14B8A6' : '#EF4444' },
                     ]}
                   >
                     {isBlocked ? 'Unblock' : 'Block'}

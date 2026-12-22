@@ -64,7 +64,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
       {isActive ? (
         /* Active State: Clean, uniform brand pill like WhatsApp / Telegram */
         <LinearGradient
-          colors={['#1D75FD', '#2563EB']}
+          colors={['#5465F0', '#4F5FE6']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={styles.pillActive}
@@ -101,8 +101,8 @@ export const FilterChip: React.FC<FilterChipProps> = ({
           style={[
             styles.pillInactive,
             {
-              backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-              borderColor: isDark ? '#334155' : '#E2E8F0',
+              backgroundColor: isDark ? '#2A2F4F' : '#EEF0F8',
+              borderColor: isDark ? '#3A4063' : '#E3E6F2',
             },
           ]}
         >
@@ -110,7 +110,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
             <Ionicons
               name={icon}
               size={14}
-              color={isDark ? '#94A3B8' : '#64748B'}
+              color={isDark ? '#9AA0BD' : '#646B8C'}
               style={styles.iconStyle}
             />
           )}
@@ -120,13 +120,13 @@ export const FilterChip: React.FC<FilterChipProps> = ({
               <View
                 style={[
                   styles.onlineDotRing,
-                  { backgroundColor: 'rgba(16, 185, 129, 0.25)' },
+                  { backgroundColor: 'rgba(20, 184, 166, 0.25)' },
                 ]}
               />
               <View
                 style={[
                   styles.onlineDotCore,
-                  { backgroundColor: dotColor || '#10B981' },
+                  { backgroundColor: dotColor || '#14B8A6' },
                 ]}
               />
             </View>
@@ -135,7 +135,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
           <Text
             style={[
               styles.textInactive,
-              { color: isDark ? '#94A3B8' : '#475569' },
+              { color: isDark ? '#9AA0BD' : '#4A5175' },
             ]}
           >
             {label}
@@ -146,14 +146,14 @@ export const FilterChip: React.FC<FilterChipProps> = ({
               style={[
                 styles.badgeInactive,
                 {
-                  backgroundColor: isDark ? '#334155' : '#E2E8F0',
+                  backgroundColor: isDark ? '#3A4063' : '#E3E6F2',
                 },
               ]}
             >
               <Text
                 style={[
                   styles.badgeTextInactive,
-                  { color: isDark ? '#94A3B8' : '#64748B' },
+                  { color: isDark ? '#9AA0BD' : '#646B8C' },
                 ]}
               >
                 {count > 99 ? '99+' : count}
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 16,
     borderRadius: 17,
-    shadowColor: '#1D75FD',
+    shadowColor: '#5465F0',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,

@@ -19,9 +19,9 @@ import {
 import { AtmosphericBackground, Avatar } from '@/components/common';
 import { API_CONFIG } from '@/config/api';
 import { useAuth } from '@/hooks/useAuth';
+import { ApiError } from '@/services/api/apiError';
 import { getErrorMessage } from '@/services/api/errorHandler';
 import { authService } from '@/services/auth/authService';
-import { notificationService } from '@/services/notification/notificationService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { maskPhoneNumber } from '@/utils/phoneUtils';
 import { validateName, validateOtp } from '@/utils/validation';
@@ -31,11 +31,19 @@ interface VerifyOtpScreenProps {
   mobileNumber: string;
   name?: string;
   mode?: 'login' | 'register';
+  /** Seconds until a new code may be requested, as the server said when sending. */
+  cooldownSeconds?: number;
+}
+
+/** The server's wait time on a rate-limit error, if it sent one. */
+function retryAfter(err: unknown): number | undefined {
+  return ApiError.isApiError(err) ? err.numberDetail('retryAfterSeconds') : undefined;
 }
 
 export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
   mobileNumber,
   name: initialName = '',
+  cooldownSeconds,
 }) => {
   const router = useRouter();
   const { login, register } = useAuth();
@@ -49,7 +57,7 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<number>(
-    API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS
+    cooldownSeconds ?? API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS
   );
   const [resending, setResending] = useState(false);
 
@@ -86,28 +94,16 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
           setStep('name');
         }
       } catch (err: unknown) {
-        setError(getErrorMessage(err, 'Invalid OTP. Please check and try again.'));
+        setError(getErrorMessage(err, 'Incorrect code. Please check and try again.'));
         setOtp('');
+        const wait = retryAfter(err);
+        if (wait !== undefined) setCountdown(wait);
       } finally {
         setLoading(false);
       }
     },
     [otp, mobileNumber, login, router, loading]
   );
-
-  // Listen for user tapping or receiving the push notification with OTP
-  useEffect(() => {
-    const unsubscribe = notificationService.addNotificationResponseListener((receivedOtp) => {
-      if (receivedOtp && receivedOtp.length === 6) {
-        setOtp(receivedOtp);
-        handleVerifyOtp(receivedOtp);
-      }
-    });
-
-    return () => {
-      unsubscribe?.();
-    };
-  }, [handleVerifyOtp]);
 
   const handleCompleteRegistration = async () => {
     if (loading) return;
@@ -129,6 +125,12 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
       router.replace('/(main)');
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Unable to complete registration. Please try again.'));
+      if (ApiError.isApiError(err) && err.code === 'VERIFICATION_REQUIRED') {
+        // The verification lapsed: back to the code step to request a fresh code.
+        setOtp('');
+        setCountdown(0);
+        setStep('otp');
+      }
     } finally {
       setLoading(false);
     }
@@ -140,17 +142,21 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
     setError(null);
     setResending(true);
     try {
-      await authService.resendOtp(mobileNumber);
-      setCountdown(API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS);
+      const res = await authService.resendOtp(mobileNumber);
+      setCountdown(res.cooldownSeconds);
       setOtp('');
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Unable to resend OTP. Try again.'));
+      setError(getErrorMessage(err, 'Unable to resend the code. Try again.'));
+      const wait = retryAfter(err);
+      if (wait !== undefined) setCountdown(wait);
     } finally {
       setResending(false);
     }
   };
 
-  const formattedCountdown = `00:${countdown < 10 ? `0${countdown}` : countdown}`;
+  const minutes = Math.floor(countdown / 60);
+  const seconds = countdown % 60;
+  const formattedCountdown = `${minutes < 10 ? `0${minutes}` : minutes}:${seconds < 10 ? `0${seconds}` : seconds}`;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -170,15 +176,9 @@ export const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
             <>
               <AuthHeader
                 title="Verify your number"
-                subtitle={`Verification code sent via push notification to\n${maskPhoneNumber(mobileNumber)}`}
+                subtitle={`Enter the 6-digit code we sent by SMS to\n${maskPhoneNumber(mobileNumber)}`}
                 onBack={() => router.back()}
               />
-
-              {API_CONFIG.MOCK_AUTH && (
-                <Text style={styles.demoHint}>
-                  Demo Mode: Enter OTP {API_CONFIG.MOCK_OTP_CODE} to proceed
-                </Text>
-              )}
 
               <AuthError message={error} />
 

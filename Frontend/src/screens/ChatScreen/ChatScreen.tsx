@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -19,34 +19,78 @@ import { websocketService } from '@/services/websocket/websocketService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { useAuth } from '@/hooks/useAuth';
 import { useMessages } from '@/hooks/useMessages';
+import { useTypingSender } from '@/hooks/useTypingSender';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
+import { BlockStatusDto } from '@/types/connection';
+import { normalizePhone } from '@/utils/messageReconcile';
 import { createStyles } from './ChatScreen.styles';
 
 interface ChatScreenProps {
   userId: string;
 }
 
+const NOT_BLOCKED: BlockStatusDto = { blocked: false, blockedByMe: false, blockedByThem: false };
+
+/**
+ * Last known block state per contact (this app session). A re-opened chat renders the correct
+ * input / "blocked" banner on its first frame instead of waiting for the status request.
+ */
+const lastKnownBlockStatus = new Map<string, BlockStatusDto>();
+
 export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   const { theme } = useTheme();
   // Start from the locally known mute state so the "muted" banner is laid out on the first frame
   // instead of popping in after an effect and pushing the conversation down.
   const [isChatMuted, setIsChatMuted] = useState(() => chatMuteApi.isChatMutedLocally(userId));
+  // Follow later changes too: the persisted mute list finishing loading, a sync, a mute made
+  // elsewhere, or a timed mute (8 hours / 1 week) ending while this chat is open.
+  useEffect(
+    () => chatMuteApi.subscribe(() => setIsChatMuted(chatMuteApi.isChatMutedLocally(userId))),
+    [userId]
+  );
   const styles = useThemedStyles(createStyles);
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || 'user-me';
 
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
-  const [blockStatus, setBlockStatus] = useState<{
-    blocked: boolean;
-    blockedByMe: boolean;
-    blockedByThem: boolean;
-  }>({
-    blocked: false,
-    blockedByMe: false,
-    blockedByThem: false,
-  });
+  // Keyed by both users so another account on this device never sees this account's state.
+  const contactKey = `${normalizePhone(currentUserId) || currentUserId}|${normalizePhone(userId) || userId}`;
+  const [blockStatus, setBlockStatusState] = useState<BlockStatusDto>(
+    () => lastKnownBlockStatus.get(contactKey) ?? NOT_BLOCKED
+  );
+  // Typing indicator to the partner (throttled); never while either side has blocked the other.
+  const typingSender = useTypingSender(userId, !blockStatus.blocked && !blockStatus.blockedByThem && !blockStatus.blockedByMe);
+  /**
+   * Incremented by every block-state change and every status request. A status response is only
+   * applied if nothing happened after its request started, so a slow or pre-commit read can never
+   * undo a block/unblock the user just made (that race made the state flip back).
+   */
+  const blockStateSeqRef = useRef(0);
+
+  const applyBlockStatus = React.useCallback(
+    (next: BlockStatusDto) => {
+      lastKnownBlockStatus.set(contactKey, next);
+      setBlockStatusState((prev) =>
+        prev.blocked === next.blocked &&
+        prev.blockedByMe === next.blockedByMe &&
+        prev.blockedByThem === next.blockedByThem
+          ? prev
+          : next
+      );
+    },
+    [contactKey]
+  );
+
+  /** Authoritative change (user action or server event): supersedes in-flight status requests. */
+  const setBlockStatus = React.useCallback(
+    (next: BlockStatusDto) => {
+      blockStateSeqRef.current += 1;
+      applyBlockStatus(next);
+    },
+    [applyBlockStatus]
+  );
 
   // Search in chat state
   const [isSearchActive, setIsSearchActive] = useState(false);
@@ -55,36 +99,55 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
   const checkBlockStatus = React.useCallback(async () => {
     if (!userId) return;
+    const seq = ++blockStateSeqRef.current;
     try {
       const res = await connectionApi.getBlockStatus(userId);
-      setBlockStatus(res);
+      if (seq === blockStateSeqRef.current) applyBlockStatus(res);
     } catch {
       // Non-blocking fallback
       try {
         const blocked = await connectionApi.getBlockedUsers();
-        const targetPhone = userId.replace(/\D/g, '').slice(-10);
-        const isBlockedTarget = blocked.some((b) => {
-          const bPhone = (b.number || '').replace(/\D/g, '').slice(-10);
-          return bPhone === targetPhone;
-        });
-        setBlockStatus({
+        if (seq !== blockStateSeqRef.current) return;
+        const targetPhone = normalizePhone(userId);
+        const isBlockedTarget = blocked.some((b) => normalizePhone(b.number) === targetPhone);
+        applyBlockStatus({
           blocked: isBlockedTarget,
           blockedByMe: isBlockedTarget,
           blockedByThem: false,
         });
       } catch {}
     }
-  }, [userId]);
+  }, [userId, applyBlockStatus]);
 
   useEffect(() => {
     checkBlockStatus();
-    const unsub = websocketService.subscribeToConnections(() => {
-      checkBlockStatus();
+    const me = normalizePhone(currentUserId);
+    const partner = normalizePhone(userId);
+    const unsub = websocketService.subscribeToConnections((event) => {
+      const sender = normalizePhone(event.senderId);
+      const receiver = normalizePhone(event.receiverId);
+      if (!me || !partner || !sender || !receiver) {
+        checkBlockStatus(); // cannot tell who the event is about: ask the server
+        return;
+      }
+      const isThisChat = (sender === me && receiver === partner) || (sender === partner && receiver === me);
+      if (!isThisChat) return; // events about other contacts do not affect this chat
+
+      // The event is sent after the server committed the change, so apply it directly instead
+      // of a follow-up request.
+      if (event.status === 'BLOCKED') {
+        const byMe = sender === me;
+        setBlockStatus({ blocked: true, blockedByMe: byMe, blockedByThem: !byMe });
+      } else if (event.status === 'ACCEPTED') {
+        setBlockStatus(NOT_BLOCKED);
+      } else {
+        checkBlockStatus();
+      }
     });
     return () => {
       unsub();
     };
-  }, [checkBlockStatus]);
+  }, [checkBlockStatus, setBlockStatus, currentUserId, userId]);
 
   useEffect(() => {
     setActiveChatId(userId);
@@ -130,6 +193,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     clearConversation,
     refreshMessages,
   } = useMessages(userId, currentUserId);
+
+  const handleBlockedLocally = React.useCallback(
+    () => setBlockStatus({ blocked: true, blockedByMe: true, blockedByThem: false }),
+    [setBlockStatus]
+  );
+  const handleUnblockedLocally = React.useCallback(() => setBlockStatus(NOT_BLOCKED), [setBlockStatus]);
+
+  const handleClearChat = React.useCallback(async () => {
+    try {
+      await clearConversation();
+    } catch {
+      Alert.alert('Clear chat failed', 'Could not clear this chat. Please check your connection and try again.');
+    }
+  }, [clearConversation]);
 
   const matchingMessageIds = useMemo(() => {
     if (!searchQuery.trim()) return [];
@@ -205,15 +282,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
         {
           text: 'Unblock',
           style: 'default',
-          onPress: async () => {
-            try {
-              await connectionApi.unblockUser(target);
-              setBlockStatus({ blocked: false, blockedByMe: false, blockedByThem: false });
-              Alert.alert('Unblocked', `${partner?.name || 'Contact'} has been unblocked.`);
-            } catch (err: any) {
-              const msg = err?.message || 'Unable to unblock contact. Please try again.';
-              Alert.alert('Error', msg);
-            }
+          onPress: () => {
+            // Optimistic: the chat is usable immediately; restored if the server refuses.
+            const previous = blockStatus;
+            setBlockStatus(NOT_BLOCKED);
+            connectionApi.unblockUser(target).catch((err: any) => {
+              setBlockStatus(previous);
+              Alert.alert('Error', err?.message || 'Unable to unblock contact. Please try again.');
+            });
           },
         },
       ]
@@ -242,12 +318,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
         <ChatHeader
           user={partner}
           targetUserId={userId}
-          onClearChat={clearConversation}
+          onClearChat={handleClearChat}
           onSearchInChat={() => setIsSearchActive(true)}
           isBlocked={blockStatus.blocked}
           isBlockedByThem={blockStatus.blockedByThem}
-          onBlockUser={() => setBlockStatus({ blocked: true, blockedByMe: true, blockedByThem: false })}
-          onUnblockUser={() => setBlockStatus({ blocked: false, blockedByMe: false, blockedByThem: false })}
+          onBlockUser={handleBlockedLocally}
+          onUnblockUser={handleUnblockedLocally}
           isMuted={isChatMuted}
           onMuteChange={setIsChatMuted}
         />
@@ -367,6 +443,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             </View>
           ) : (
             <MessageInput
+              onTextChange={typingSender.onTextChange}
               onSendMessage={sendMessage}
               onSendMediaMessage={sendMediaMessage}
               editingMessage={editingMessage}

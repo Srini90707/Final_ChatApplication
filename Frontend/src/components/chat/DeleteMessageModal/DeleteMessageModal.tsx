@@ -41,8 +41,8 @@ export const DeleteMessageModal: React.FC<DeleteMessageModalProps> = ({
               style={[
                 styles.dialogCard,
                 {
-                  backgroundColor: theme.isDark ? '#1E293B' : '#FFFFFF',
-                  borderColor: theme.isDark ? '#334155' : '#F1F5F9',
+                  backgroundColor: theme.isDark ? '#2A2F4F' : '#FFFFFF',
+                  borderColor: theme.isDark ? '#3A4063' : '#EEF0F8',
                 },
               ]}
             >
@@ -91,8 +91,8 @@ export const DeleteMessageModal: React.FC<DeleteMessageModalProps> = ({
                     styles.button,
                     styles.btnDeleteForMe,
                     {
-                      backgroundColor: theme.isDark ? '#334155' : '#F1F5F9',
-                      borderColor: theme.isDark ? '#475569' : '#E2E8F0',
+                      backgroundColor: theme.isDark ? '#3A4063' : '#EEF0F8',
+                      borderColor: theme.isDark ? '#4A5175' : '#E3E6F2',
                     },
                   ]}
                   onPress={() => {

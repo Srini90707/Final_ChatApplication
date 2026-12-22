@@ -1,10 +1,12 @@
+import { packMediaText } from '@/services/media/mediaEnvelope';
 import { API_CONFIG } from '@/config/api';
 import { CURRENT_USER } from '@/data/mockChatData';
 import { ApiError } from '@/services/api/apiError';
-import { CreateChatResponse, Message, MessageStatus, User } from '@/types/chat';
+import { Message, MessageStatus, User } from '@/types/chat';
 import { generateMessageId, isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { websocketService } from '../websocket/websocketService';
 import { cryptoService } from '../crypto/cryptoService';
+import { groupCrypto } from '../crypto/groupCrypto';
 import { chatApi } from './chatApi';
 
 class ChatService {
@@ -15,15 +17,12 @@ class ChatService {
     return chatApi.fetchUsers();
   }
 
-  async getUserById(userId: string): Promise<User | null> {
-    return chatApi.fetchUserById(userId);
+  async getConversations() {
+    return chatApi.fetchConversations();
   }
 
-  async createOrGetChat(userId: string): Promise<CreateChatResponse> {
-    if (!userId) {
-      throw new ApiError('User ID is required to start a chat.', 400, 'INVALID_USER_ID');
-    }
-    return chatApi.createOrGetChat(userId);
+  async getUserById(userId: string): Promise<User | null> {
+    return chatApi.fetchUserById(userId);
   }
 
   async getMessages(userId: string): Promise<Message[]> {
@@ -40,6 +39,8 @@ class ChatService {
     attachmentUrl?: string;
     attachmentName?: string;
     attachmentSize?: number;
+    mediaKey?: string;
+    mediaMime?: string;
   }): Promise<Message> {
     const rawText = params.text || '';
     const isMedia = !!params.attachmentUrl || params.messageType === 'image' || params.messageType === 'pdf' || params.messageType === 'document';
@@ -75,26 +76,34 @@ class ChatService {
       attachmentUrl: params.attachmentUrl,
       attachmentName: params.attachmentName,
       attachmentSize: params.attachmentSize,
+      mediaKey: params.mediaKey,
+      mediaMime: params.mediaMime,
     };
 
     try {
-      // End-to-End Encrypt text before sending over the wire to backend
-      let encryptedText = sanitizedText;
-      if (sanitizedText) {
-        if (params.groupId) {
-          encryptedText = cryptoService.encryptGroupMessage(sanitizedText, params.groupId);
-        } else if (params.receiverId) {
-          encryptedText = await cryptoService.encryptTextMessage(sanitizedText, params.receiverId, senderId);
-        }
+      // End-to-End Encrypt text before sending over the wire to backend. An encrypted attachment's
+      // key rides inside the same encrypted text, so only the participants can open the file.
+      const plainWireText = params.mediaKey
+        ? packMediaText(sanitizedText, params.mediaKey, params.mediaMime)
+        : sanitizedText;
+      let encryptedText = plainWireText;
+      if (plainWireText && !params.groupId && params.receiverId) {
+        encryptedText = await cryptoService.encryptTextMessage(plainWireText, params.receiverId, senderId);
       }
 
-      const payloadToSend: Message = {
+      let payloadToSend: Message = {
         ...newMessage,
         text: encryptedText,
       };
 
-      // 1. Post to backend REST API (persists encrypted ciphertext to PostgreSQL)
-      const saved = await chatApi.postMessage(payloadToSend);
+      // 1. Post to backend REST API (persists encrypted ciphertext to PostgreSQL). Group messages use
+      // the group's current key, refreshed and re-sent once if membership changed meanwhile.
+      const saved = params.groupId
+        ? await groupCrypto.sendEncrypted(params.groupId, plainWireText, (cipherText) => {
+            payloadToSend = { ...newMessage, text: cipherText };
+            return chatApi.postMessage(payloadToSend);
+          })
+        : await chatApi.postMessage(payloadToSend);
 
       // 2. In mock mode, broadcast through local mock websocket tunnel
       if (API_CONFIG.MOCK_AUTH) {
@@ -121,7 +130,9 @@ class ChatService {
         }
       }
 
-      return saved ? { ...saved, text: sanitizedText } : newMessage;
+      return saved
+        ? { ...saved, text: sanitizedText, mediaKey: params.mediaKey, mediaMime: params.mediaMime }
+        : newMessage;
     } catch (err: unknown) {
       newMessage.status = 'failed';
       websocketService.emitMessageStatus(newMessage.id, 'failed');
@@ -142,21 +153,35 @@ class ChatService {
       attachmentUrl: failedMessage.attachmentUrl,
       attachmentName: failedMessage.attachmentName,
       attachmentSize: failedMessage.attachmentSize,
+      mediaKey: failedMessage.mediaKey,
+      mediaMime: failedMessage.mediaMime,
     });
   }
 
-  async editMessage(messageId: string, newText: string, recipientOrGroupId?: string, isGroup?: boolean): Promise<Message> {
+  async editMessage(
+    messageId: string,
+    newText: string,
+    recipientOrGroupId?: string,
+    isGroup?: boolean,
+    media?: { key: string; mime?: string }
+  ): Promise<Message> {
     if (!isValidMessage(newText)) {
       throw new ApiError('Message cannot be empty.', 400, 'EMPTY_MESSAGE');
     }
     const sanitizedText = sanitizeMessageText(newText);
-    let textToSend = sanitizedText;
-    if (recipientOrGroupId) {
-      textToSend = isGroup
-        ? cryptoService.encryptGroupMessage(sanitizedText, recipientOrGroupId)
-        : await cryptoService.encryptTextMessage(sanitizedText, recipientOrGroupId);
+    // Editing a caption must keep the attachment's key, or the file could no longer be opened.
+    const plainWireText = media?.key ? packMediaText(sanitizedText, media.key, media.mime) : sanitizedText;
+    let updated: Message;
+    if (recipientOrGroupId && isGroup) {
+      updated = await groupCrypto.sendEncrypted(recipientOrGroupId, plainWireText, (cipherText) =>
+        chatApi.updateMessage(messageId, cipherText)
+      );
+    } else {
+      const textToSend = recipientOrGroupId
+        ? await cryptoService.encryptTextMessage(plainWireText, recipientOrGroupId)
+        : plainWireText;
+      updated = await chatApi.updateMessage(messageId, textToSend);
     }
-    const updated = await chatApi.updateMessage(messageId, textToSend);
     try {
       websocketService.emitMessage({ ...updated, text: sanitizedText });
     } catch {}

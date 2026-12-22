@@ -16,9 +16,6 @@
     "runtimeVersion": {
       "policy": "appVersion"
     },
-    "statusBar": {
-      "translucent": false
-    },
     "ios": {
       "icon": "./assets/images/icon.png"
     },
@@ -60,19 +57,56 @@
       ],
       "expo-secure-store",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ChatApp uses your location to share it with your trusted friend during a Meet Safe session.",
+          "locationAlwaysAndWhenInUsePermission": "During a Meet Safe session, ChatApp keeps sharing your location with your trusted friend even when the app is closed or your phone is locked, so they can find you if you don't check in.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/images/icon.png",
-          "color": "#1E70EB"
+          "color": "#1E70EB",
+          "sounds": [
+            "./assets/sounds/call_ringtone.wav"
+          ]
         }
       ],
       [
         "expo-build-properties",
         {
           "android": {
-            "enableProguardInReleaseBuilds": false,
-            "enableShrinkResourcesInReleaseBuilds": false,
-            "enableMinifyInReleaseBuilds": false
+            "buildArchs": [
+              "arm64-v8a"
+            ],
+            "useLegacyPackaging": true,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "# Agora: native code calls back into these Java classes by name.\n-keep class io.agora.** { *; }\n-dontwarn io.agora.**\n# Notifee (call and message notifications, headless tasks).\n-keep class app.notifee.** { *; }\n-dontwarn app.notifee.**\n-keep class io.invertase.notifee.** { *; }\n-dontwarn io.invertase.notifee.**\n# React Native / Hermes JNI bridges.\n-keep class com.facebook.jni.** { *; }\n-keep class com.facebook.hermes.unicode.** { *; }\n-keep class com.facebook.react.turbomodule.** { *; }",
+            "packagingOptions": {
+              "exclude": [
+                "**/libagora_ai_noise_suppression_extension.so",
+                "**/libagora_ai_noise_suppression_ll_extension.so",
+                "**/libagora_ai_echo_cancellation_extension.so",
+                "**/libagora_ai_echo_cancellation_ll_extension.so",
+                "**/libagora_audio_beauty_extension.so",
+                "**/libagora_spatial_audio_extension.so",
+                "**/libagora_clear_vision_extension.so",
+                "**/libagora_content_inspect_extension.so",
+                "**/libagora_screen_capture_extension.so",
+                "**/libagora_segmentation_extension.so",
+                "**/libagora_face_detection_extension.so",
+                "**/libagora_face_capture_extension.so",
+                "**/libagora_video_quality_analyzer_extension.so",
+                "**/libagora_lip_sync_extension.so",
+                "**/libagora_video_av1_encoder_extension.so",
+                "**/libagora_video_av1_decoder_extension.so"
+              ]
+            }
           }
         }
       ],
@@ -81,7 +115,8 @@
       "expo-font",
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

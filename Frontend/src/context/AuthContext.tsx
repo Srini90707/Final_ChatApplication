@@ -9,6 +9,7 @@ import React, {
 import { apiClient } from '@/services/api/apiClient';
 import { authService } from '@/services/auth/authService';
 import { serverConfigService } from '@/services/config/serverConfigService';
+import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { notificationService } from '@/services/notification/notificationService';
 import { storageService } from '@/services/storage/storageService';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
@@ -179,6 +180,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // next account that signs in on this device.
     cryptoService.clearCaches();
     await cacheStore.clearAll().catch(() => {});
+    await chatMuteApi.clear();
     setAuthState({
       isAuthenticated: false,
       isLoading: false,

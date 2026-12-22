@@ -64,7 +64,7 @@ export const StartMeetSafeModal: React.FC = () => {
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <View style={[styles.shieldIconContainer, { backgroundColor: '#10B98120' }]}>
-                <Ionicons name="shield-checkmark" size={24} color="#10B981" />
+                <Ionicons name="shield-checkmark" size={24} color="#14B8A6" />
               </View>
               <View>
                 <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
@@ -100,7 +100,7 @@ export const StartMeetSafeModal: React.FC = () => {
                 {startModalPartner.name}
               </Text>
             </View>
-            <Ionicons name="lock-closed" size={18} color="#10B981" />
+            <Ionicons name="lock-closed" size={18} color="#14B8A6" />
           </View>
 
           {/* Duration Selector */}
@@ -116,8 +116,8 @@ export const StartMeetSafeModal: React.FC = () => {
                   style={[
                     styles.presetChip,
                     {
-                      backgroundColor: isSelected ? '#10B981' : theme.colors.background,
-                      borderColor: isSelected ? '#10B981' : theme.colors.border,
+                      backgroundColor: isSelected ? '#14B8A6' : theme.colors.background,
+                      borderColor: isSelected ? '#14B8A6' : theme.colors.border,
                     },
                   ]}
                   onPress={() => setSelectedDuration(p.minutes)}
@@ -157,7 +157,7 @@ export const StartMeetSafeModal: React.FC = () => {
 
           {/* Information Notice */}
           <View style={[styles.infoBanner, { backgroundColor: '#3B82F615' }]}>
-            <Ionicons name="information-circle-outline" size={20} color="#3B82F6" />
+            <Ionicons name="information-circle-outline" size={20} color="#6B7AF5" />
             <Text style={[styles.infoText, { color: theme.colors.textPrimary }]}>
               {startModalPartner.name} will receive live GPS telemetry. When the timer concludes, you must confirm you are safe within 5 minutes.
             </Text>
@@ -176,7 +176,7 @@ export const StartMeetSafeModal: React.FC = () => {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.startButton, { backgroundColor: '#10B981' }]}
+              style={[styles.startButton, { backgroundColor: '#14B8A6' }]}
               onPress={handleStart}
               disabled={isLoading}
               activeOpacity={0.8}

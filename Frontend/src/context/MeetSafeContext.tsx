@@ -10,6 +10,11 @@ import { Alert, AppState, AppStateStatus } from 'react-native';
 import * as Location from 'expo-location';
 import { useAuth } from '@/hooks/useAuth';
 import { meetSafeApi } from '@/services/meetsafe/meetSafeApi';
+import {
+  getBackgroundLocationAccess,
+  startMeetSafeTracking,
+  stopMeetSafeTracking,
+} from '@/services/meetsafe/meetSafeLocationTask';
 import { websocketService } from '@/services/websocket/websocketService';
 import { MeetSafeSession, StartMeetSafeRequest } from '@/types/meetsafe';
 import { toEpochMs } from '@/utils/dateUtils';
@@ -42,6 +47,25 @@ export interface MeetSafeContextValue {
   refreshActiveSession: () => Promise<void>;
 }
 
+const OPEN_STATUSES = ['ACTIVE', 'AWAITING_CHECKIN', 'EMERGENCY_ALERT'];
+
+/** Explains "Allow all the time" before the OS prompt (on Android 11+ it opens Settings). */
+function askToShareInBackground(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Keep sharing when your phone is locked?',
+      'Meet Safe can keep sending your location to your trusted friend while the app is closed or ' +
+        'your phone is locked. On the next screen choose "Allow all the time" (Android) or ' +
+        '"Change to Always Allow" (iPhone). Location is shared only during this session.',
+      [
+        { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Continue', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) }
+    );
+  });
+}
+
 const MeetSafeContext = createContext<MeetSafeContextValue | undefined>(undefined);
 
 export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -62,8 +86,16 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     avatar?: string;
   } | null>(null);
   const [isLiveTrackingOpen, setIsLiveTrackingOpen] = useState(false);
+  // True while the OS-level background location task is sharing this session's position.
+  const [backgroundTracking, setBackgroundTracking] = useState(false);
+  const [trackingCheck, setTrackingCheck] = useState(0);
 
   const locationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Latest session for the socket listener, which is registered once.
+  const activeSessionRef = useRef<MeetSafeSession | null>(null);
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const isInitiator = Boolean(
@@ -80,13 +112,25 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
   const refreshActiveSession = useCallback(async () => {
     if (!isAuthenticated) {
       setActiveSession(null);
+      stopMeetSafeTracking();
+      setBackgroundTracking(false);
       return;
     }
     try {
       const session = await meetSafeApi.getActiveSession();
       setActiveSession(session);
+      if (!session || !session.isInitiator) {
+        // Ended while the app was closed (or we are only the friend): stop sharing location.
+        stopMeetSafeTracking();
+        setBackgroundTracking(false);
+      }
+      if (session?.status === 'AWAITING_CHECKIN' && session.isInitiator) {
+        setIsCheckinPromptVisible(true);
+      } else if (session?.status === 'EMERGENCY_ALERT') {
+        setIsEmergencyAlertVisible(true);
+      }
     } catch {
-      // Ignored
+      // Offline or server error: keep the session we have (and keep sharing location); retry later.
     }
   }, [isAuthenticated]);
 
@@ -100,41 +144,67 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         refreshActiveSession();
+        // The user may have just granted "Allow all the time" in Settings.
+        setTrackingCheck((n) => n + 1);
       }
     });
     return () => sub.remove();
   }, [refreshActiveSession]);
 
   /**
-   * Real-time WebSocket subscription to active session topic
+   * Real-time updates for every session this user is part of, on the private user queue. This is
+   * also how the trusted friend's open app learns that a session has started, without a refresh.
    */
   useEffect(() => {
-    if (!activeSession?.id) return;
+    if (!isAuthenticated) return;
 
-    const unsub = websocketService.subscribeToMeetSafe(activeSession.id, (incoming: MeetSafeSession) => {
-      if (!incoming) return;
+    const unsubUpdates = websocketService.onMeetSafeUpdate((incoming: MeetSafeSession) => {
+      if (!incoming?.id) return;
+      const current = activeSessionRef.current;
+      const ended = incoming.status === 'COMPLETED' || incoming.status === 'CANCELLED';
+
+      if (ended) {
+        // Only the session on screen; and the person who ended it already got their own feedback.
+        if (current?.id !== incoming.id) return;
+        if (incoming.isInitiator) {
+          stopMeetSafeTracking();
+          setBackgroundTracking(false);
+        }
+        setActiveSession(null);
+        setIsCheckinPromptVisible(false);
+        setIsEmergencyAlertVisible(false);
+        if (!incoming.isInitiator) {
+          Alert.alert(
+            incoming.status === 'COMPLETED' ? 'Your friend is safe' : 'Meet Safe cancelled',
+            incoming.status === 'COMPLETED'
+              ? `${incoming.userName || 'Your friend'} confirmed they are safe.`
+              : `${incoming.userName || 'Your friend'} cancelled the Meet Safe session.`
+          );
+        }
+        return;
+      }
 
       setActiveSession(incoming);
-
       if (incoming.status === 'AWAITING_CHECKIN') {
-        setIsCheckinPromptVisible(true);
+        if (incoming.isInitiator) setIsCheckinPromptVisible(true);
       } else if (incoming.status === 'EMERGENCY_ALERT') {
-        setIsEmergencyAlertVisible(true);
-      } else if (incoming.status === 'COMPLETED') {
         setIsCheckinPromptVisible(false);
-        setIsEmergencyAlertVisible(false);
-        Alert.alert('Meeting Concluded', 'The Meet Safe session has safely completed.');
-        setActiveSession(null);
-      } else if (incoming.status === 'CANCELLED') {
+        if (current?.status !== 'EMERGENCY_ALERT') setIsEmergencyAlertVisible(true);
+      } else if (incoming.status === 'ACTIVE') {
         setIsCheckinPromptVisible(false);
-        setIsEmergencyAlertVisible(false);
-        Alert.alert('Meeting Cancelled', 'The Meet Safe session has been cancelled.');
-        setActiveSession(null);
       }
     });
 
-    return () => unsub();
-  }, [activeSession?.id]);
+    // Updates sent while the socket was down are not replayed: catch up after every reconnect.
+    const unsubConnection = websocketService.onConnectionChange((connected: boolean) => {
+      if (connected) refreshActiveSession();
+    });
+
+    return () => {
+      unsubUpdates();
+      unsubConnection();
+    };
+  }, [isAuthenticated, refreshActiveSession]);
 
   /**
    * Seconds Remaining Countdown Timer
@@ -174,8 +244,31 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [activeSession?.checkinExpectedAt, activeSession?.status, isInitiator]);
 
+  const isOpenInitiatorSession = Boolean(
+    activeSession?.id && isInitiator && OPEN_STATUSES.includes(activeSession.status)
+  );
+
   /**
-   * High-Precision Periodic GPS Telemetry (Initiator only)
+   * Background sharing (phone locked / app closed). Restarts the OS task after the app was
+   * relaunched and when permission was granted from Settings. Never prompts: the permission
+   * request happens only from the user's own "Start" action.
+   */
+  useEffect(() => {
+    if (!isOpenInitiatorSession || !activeSession?.id) return;
+    let cancelled = false;
+    startMeetSafeTracking(activeSession.id, { requestPermission: false }).then((running) => {
+      if (!cancelled) setBackgroundTracking(running);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpenInitiatorSession, activeSession?.id, trackingCheck]);
+
+  const sharingInBackground = backgroundTracking && isOpenInitiatorSession;
+
+  /**
+   * In-app location pings every 20 s: the fallback while background sharing is not allowed
+   * (only works while the app is open).
    */
   useEffect(() => {
     if (locationIntervalRef.current) {
@@ -183,10 +276,8 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
       locationIntervalRef.current = null;
     }
 
-    if (!activeSession?.id || !isInitiator) return;
-    if (activeSession.status !== 'ACTIVE' && activeSession.status !== 'AWAITING_CHECKIN' && activeSession.status !== 'EMERGENCY_ALERT') {
-      return;
-    }
+    if (!isOpenInitiatorSession || sharingInBackground || !activeSession?.id) return;
+    const sessionId = activeSession.id;
 
     const sendLocationPing = async () => {
       try {
@@ -197,30 +288,28 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
           accuracy: Location.Accuracy.Balanced,
         });
 
-        if (loc?.coords && activeSession?.id) {
-          await meetSafeApi.updateLocation(activeSession.id, {
+        if (loc?.coords) {
+          await meetSafeApi.updateLocation(sessionId, {
             latitude: loc.coords.latitude,
             longitude: loc.coords.longitude,
             accuracy: loc.coords.accuracy || undefined,
           });
         }
       } catch {
-        // Location ping silently catches network or GPS timeouts
+        // Network or GPS timeout: the next ping retries.
       }
     };
 
-    // Initial ping
     sendLocationPing();
-
-    // 20-second background cadence
     locationIntervalRef.current = setInterval(sendLocationPing, 20000);
 
     return () => {
       if (locationIntervalRef.current) {
         clearInterval(locationIntervalRef.current);
+        locationIntervalRef.current = null;
       }
     };
-  }, [activeSession?.id, activeSession?.status, isInitiator]);
+  }, [isOpenInitiatorSession, sharingInBackground, activeSession?.id]);
 
   /**
    * Action Handlers
@@ -261,6 +350,23 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
       const created = await meetSafeApi.startSession(request);
       setActiveSession(created);
       setIsStartModalOpen(false);
+
+      // Background sharing: explain first, then the OS prompt. Declining keeps in-app sharing.
+      const access = await getBackgroundLocationAccess();
+      let running = access.granted
+        ? await startMeetSafeTracking(created.id, { requestPermission: false })
+        : false;
+      if (!running && access.canAsk && (await askToShareInBackground())) {
+        running = await startMeetSafeTracking(created.id, { requestPermission: true });
+      }
+      setBackgroundTracking(running);
+      if (!running) {
+        Alert.alert(
+          'Location shared while the app is open',
+          'Your friend sees your location while ChatApp is open. To keep sharing when your phone is ' +
+            'locked, allow location "All the time" for ChatApp in Settings.'
+        );
+      }
       return created;
     } finally {
       setIsLoading(false);
@@ -271,7 +377,9 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!activeSession?.id) return;
     setIsLoading(true);
     try {
-      const updated = await meetSafeApi.markSafe(activeSession.id);
+      await meetSafeApi.markSafe(activeSession.id);
+      await stopMeetSafeTracking();
+      setBackgroundTracking(false);
       setActiveSession(null);
       setIsCheckinPromptVisible(false);
       setIsEmergencyAlertVisible(false);
@@ -318,6 +426,8 @@ export const MeetSafeProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsLoading(true);
     try {
       await meetSafeApi.cancelSession(activeSession.id);
+      await stopMeetSafeTracking();
+      setBackgroundTracking(false);
       setActiveSession(null);
       setIsCheckinPromptVisible(false);
       setIsEmergencyAlertVisible(false);

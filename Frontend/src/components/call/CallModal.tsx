@@ -3,7 +3,6 @@ import {
   Modal,
   Text,
   TouchableOpacity,
-  Vibration,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -66,17 +65,7 @@ export const CallModal: React.FC<CallModalProps> = ({
     }
   }, [visible, callState]);
 
-  // Vibrate while incoming call is ringing in foreground; stop immediately on accept/reject/end
-  useEffect(() => {
-    if (visible && callState === 'INCOMING') {
-      Vibration.vibrate([0, 500, 1000], true);
-    } else {
-      Vibration.cancel();
-    }
-    return () => {
-      Vibration.cancel();
-    };
-  }, [visible, callState]);
+  // Ringtone, ringback and ring vibration are driven by useVoiceCall (services/call/callSounds).
 
   if (!visible || callState === 'IDLE') return null;
 
@@ -119,7 +108,7 @@ export const CallModal: React.FC<CallModalProps> = ({
             ) : (
               <View style={styles.remoteVideoPlaceholder}>
                 <View style={styles.avatarPlaceholder}>
-                  <Ionicons name="videocam-off" size={40} color="#94A3B8" />
+                  <Ionicons name="videocam-off" size={40} color="#9AA0BD" />
                 </View>
                 <Text style={styles.remotePlaceholderText}>Camera Off</Text>
               </View>
@@ -177,7 +166,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               />
             ) : (
               <View style={styles.pipMutedPlaceholder}>
-                <Ionicons name="videocam-off" size={24} color="#94A3B8" />
+                <Ionicons name="videocam-off" size={24} color="#9AA0BD" />
                 <Text style={styles.pipMutedText}>Camera Off</Text>
               </View>
             )}
@@ -304,7 +293,7 @@ export const CallModal: React.FC<CallModalProps> = ({
             {/* Top Status */}
             <View style={styles.topSection}>
               <View style={styles.callTypeBadge}>
-                <Ionicons name="videocam" size={14} color="#3B82F6" />
+                <Ionicons name="videocam" size={14} color="#6B7AF5" />
                 <Text style={styles.callTypeBadgeText}>Video Call</Text>
               </View>
               <Text style={styles.statusText}>Ringing...</Text>
@@ -379,7 +368,7 @@ export const CallModal: React.FC<CallModalProps> = ({
             <Ionicons
               name={isVideo ? 'videocam' : 'call'}
               size={14}
-              color="#3B82F6"
+              color="#6B7AF5"
             />
             <Text style={styles.callTypeBadgeText}>
               {isVideo ? 'Video Call' : 'Voice Call'}

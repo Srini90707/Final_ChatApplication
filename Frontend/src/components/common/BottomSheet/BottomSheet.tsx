@@ -97,7 +97,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <View
               style={[
                 styles.handle,
-                { backgroundColor: theme.isDark ? '#334155' : '#CBD5E1' },
+                { backgroundColor: theme.isDark ? '#3A4063' : '#D3D7EA' },
               ]}
             />
           </View>
@@ -133,7 +133,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   (isDestructive ? '#EF4444' : theme.colors.textPrimary);
                 const iconColor =
                   option.color ||
-                  (isDestructive ? '#EF4444' : theme.isDark ? '#94A3B8' : '#475569');
+                  (isDestructive ? '#EF4444' : theme.isDark ? '#9AA0BD' : '#4A5175');
 
                 const iconBgColor = isDestructive
                   ? theme.isDark
@@ -143,7 +143,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   ? `${option.color}15`
                   : theme.isDark
                   ? 'rgba(255, 255, 255, 0.06)'
-                  : '#F1F5F9';
+                  : '#EEF0F8';
 
                 return (
                   <TouchableOpacity
@@ -192,7 +192,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             style={[
               styles.cancelButton,
               {
-                backgroundColor: theme.isDark ? '#1E293B' : '#F1F5F9',
+                backgroundColor: theme.isDark ? '#2A2F4F' : '#EEF0F8',
                 borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
               },
             ]}

@@ -36,7 +36,7 @@ export const MessageListSkeleton: React.FC = () => {
   }, [opacity]);
 
   const otherColor = theme.colors.surfaceVariant;
-  const mineColor = theme.isDark ? 'rgba(37, 117, 230, 0.28)' : 'rgba(37, 117, 230, 0.16)';
+  const mineColor = theme.isDark ? 'rgba(84, 101, 240, 0.28)' : 'rgba(84, 101, 240, 0.16)';
 
   return (
     <View

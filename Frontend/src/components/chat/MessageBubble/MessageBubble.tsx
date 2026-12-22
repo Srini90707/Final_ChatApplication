@@ -21,7 +21,11 @@ import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { AudioMessagePlayer } from '../AudioMessagePlayer';
 import { VideoMessagePlayer } from '../VideoMessagePlayer';
 import { DeleteMessageModal } from '../DeleteMessageModal/DeleteMessageModal';
+import { useDecryptedMedia } from '@/hooks/useDecryptedMedia';
 import { createStyles } from './MessageBubble.styles';
+
+/** Encrypted videos up to this size download automatically; larger ones on tap. */
+const AUTO_DOWNLOAD_VIDEO_BYTES = 16 * 1024 * 1024;
 
 export interface MessageBubbleProps {
   message: Message;
@@ -62,10 +66,6 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   }, [message.attachmentUrl]);
 
   const isDeleted = !!message.isDeleted || message.status === 'deleted';
-  const imageSource = React.useMemo(
-    () => (message.attachmentUrl ? { uri: getAttachmentUrl(message.attachmentUrl) } : null),
-    [message.attachmentUrl]
-  );
 
   const isVideo =
     message.messageType === 'video' ||
@@ -93,6 +93,49 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       message.messageType === 'document' ||
       !!message.attachmentUrl);
 
+  // End-to-end encrypted media is downloaded and decrypted once, then served from the disk cache.
+  // Photos and voice notes load automatically; videos only up to AUTO_DOWNLOAD_VIDEO_BYTES.
+  const autoLoadMedia =
+    !isDeleted &&
+    (isImage || isAudio || (isVideo && (message.attachmentSize ?? 0) <= AUTO_DOWNLOAD_VIDEO_BYTES));
+  const media = useDecryptedMedia(message, autoLoadMedia);
+  // The sender's own attachments render from the device file: no download after sending.
+  const mediaSource = media.uri;
+  const imageSource = React.useMemo(
+    () => (mediaSource ? { uri: getAttachmentUrl(mediaSource) } : null),
+    [mediaSource]
+  );
+
+  const renderEncryptedPlaceholder = (kind: 'image' | 'video' | 'audio') => {
+    const label = media.failed
+      ? 'Could not load. Tap to retry'
+      : media.loading
+        ? 'Decrypting…'
+        : kind === 'video'
+          ? `Tap to download${message.attachmentSize ? ` · ${formatFileSize(message.attachmentSize)}` : ''}`
+          : 'Tap to load';
+    const icon = media.failed ? 'refresh' : kind === 'video' ? 'download-outline' : kind === 'audio' ? 'mic-outline' : 'image-outline';
+    const mutedColor = isCurrentUser ? 'rgba(255, 255, 255, 0.85)' : theme.colors.textMuted;
+    return (
+      <TouchableOpacity
+        style={kind === 'audio' ? [styles.docCard, { margin: 6 }] : [styles.imageBox, styles.encryptedPlaceholder]}
+        onPress={media.loading ? undefined : media.load}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        {media.loading ? (
+          <ActivityIndicator size="small" color={kind === 'audio' ? mutedColor : '#FFFFFF'} />
+        ) : (
+          <Ionicons name={icon} size={kind === 'audio' ? 22 : 34} color={kind === 'audio' ? mutedColor : theme.colors.textMuted} />
+        )}
+        <Text style={[styles.docMeta, { marginTop: kind === 'audio' ? 0 : 8, marginLeft: kind === 'audio' ? 10 : 0, color: mutedColor }]}>
+          {label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
   const handleOpenMedia = () => {
     if (!message.attachmentUrl) return;
     const fullUrl = getAttachmentUrl(message.attachmentUrl);
@@ -118,7 +161,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       case 'delivered':
         return <Ionicons name="checkmark-done" size={13} color="rgba(255, 255, 255, 0.8)" />;
       case 'read':
-        return <Ionicons name="checkmark-done" size={13} color="#38BDF8" />;
+        return <Ionicons name="checkmark-done" size={13} color="#5CC8D8" />;
       case 'failed':
         return (
           <TouchableOpacity
@@ -211,7 +254,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       ) : (
         <>
           {/* Edge-to-edge Image Attachment */}
-          {isImage && !!message.attachmentUrl && (
+          {isImage && !!message.attachmentUrl && media.pending && renderEncryptedPlaceholder('image')}
+          {isImage && !!message.attachmentUrl && !media.pending && (
             <TouchableOpacity
               style={styles.imageBox}
               onPress={() => setIsImageViewerOpen(true)}
@@ -243,7 +287,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     <View style={styles.imageLoadingOverlay}>
                       <View style={styles.imageSendingPill}>
                         <ActivityIndicator size="small" color="#FFFFFF" />
-                        <Text style={styles.imageSendingText}>Sending...</Text>
+                        <Text style={styles.imageSendingText}>
+                          {message.uploadProgress !== undefined && message.uploadProgress < 100
+                            ? `${message.uploadProgress}%`
+                            : 'Sending...'}
+                        </Text>
                       </View>
                     </View>
                   )}
@@ -263,10 +311,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           )}
 
           {/* Video Attachment Card */}
-          {isVideo && !!message.attachmentUrl && (
+          {isVideo && !!message.attachmentUrl && media.pending && (
+            <View style={{ padding: 4 }}>{renderEncryptedPlaceholder('video')}</View>
+          )}
+          {isVideo && !!message.attachmentUrl && !media.pending && (
             <View style={{ padding: 4 }}>
               <VideoMessagePlayer
-                sourceUrl={message.attachmentUrl}
+                sourceUrl={mediaSource!}
+                uploadProgress={message.uploadProgress}
                 attachmentName={message.attachmentName}
                 attachmentSize={message.attachmentSize}
                 status={message.status}
@@ -283,9 +335,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           )}
 
           {/* Audio / Voice Note Card */}
-          {isAudio && !!message.attachmentUrl && (
+          {isAudio && !!message.attachmentUrl && media.pending && renderEncryptedPlaceholder('audio')}
+          {isAudio && !!message.attachmentUrl && !media.pending && (
             <AudioMessagePlayer
-              sourceUrl={message.attachmentUrl}
+              sourceUrl={mediaSource!}
               isCurrentUser={isCurrentUser}
               attachmentName={message.attachmentName}
               attachmentSize={message.attachmentSize}
@@ -307,7 +360,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       backgroundColor:
                         message.messageType === 'pdf' || (message.attachmentName || '').toLowerCase().endsWith('.pdf')
                           ? '#EF4444'
-                          : '#3B82F6',
+                          : '#6B7AF5',
                     },
                   ]}
                 >
@@ -374,7 +427,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                         <Ionicons
                           name="location"
                           size={19}
-                          color={isCurrentUser ? '#FFFFFF' : '#2563EB'}
+                          color={isCurrentUser ? '#FFFFFF' : '#4F5FE6'}
                         />
                       </View>
                       <View style={{ flexShrink: 1 }}>
@@ -382,7 +435,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                           style={{
                             fontSize: 15,
                             fontWeight: '600',
-                            color: isCurrentUser ? '#FFFFFF' : '#0F172A',
+                            color: isCurrentUser ? '#FFFFFF' : '#1F2440',
                           }}
                         >
                           Shared Location
@@ -390,7 +443,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                         <Text
                           style={{
                             fontSize: 12,
-                            color: isCurrentUser ? 'rgba(255,255,255,0.85)' : '#64748B',
+                            color: isCurrentUser ? 'rgba(255,255,255,0.85)' : '#646B8C',
                             marginTop: 2,
                           }}
                         >
@@ -421,7 +474,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                             <Text
                               key={idx}
                               style={{
-                                backgroundColor: '#DBEAFE',
+                                backgroundColor: '#E2E6FC',
                                 color: '#1E40AF',
                                 borderRadius: 4,
                                 fontWeight: '700',
@@ -499,7 +552,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         <View style={styles.bubbleWrapper}>
           {isCurrentUser ? (
             <LinearGradient
-              colors={theme.colors.primaryGradient}
+              colors={theme.colors.sentBubbleGradient}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={bubbleRadiusStyle}
@@ -513,10 +566,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       </TouchableOpacity>
 
       {/* Full-Screen Image Viewer Modal */}
-      {isImage && !!message.attachmentUrl && (
+      {isImage && !!message.attachmentUrl && !!mediaSource && (
         <ImageViewerModal
           visible={isImageViewerOpen}
-          imageUrl={getAttachmentUrl(message.attachmentUrl)}
+          imageUrl={getAttachmentUrl(mediaSource)}
           title={message.attachmentName || 'Photo'}
           timestamp={formatMessageTime(message.timestamp)}
           onClose={() => setIsImageViewerOpen(false)}

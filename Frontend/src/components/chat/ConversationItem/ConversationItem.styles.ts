@@ -19,7 +19,7 @@ export const createStyles = (theme: Theme) =>
       width: 52,
       height: 52,
       borderRadius: 26,
-      backgroundColor: theme.isDark ? '#1E2D52' : '#EBF3FE',
+      backgroundColor: theme.isDark ? '#1E2D52' : '#ECEFFD',
       alignItems: 'center',
       justifyContent: 'center',
       overflow: 'hidden',
@@ -49,7 +49,7 @@ export const createStyles = (theme: Theme) =>
       width: 14,
       height: 14,
       borderRadius: 7,
-      backgroundColor: '#10B981',
+      backgroundColor: '#14B8A6',
       borderWidth: 2.5,
       borderColor: theme.isDark ? '#111C35' : '#FFFFFF',
     },
@@ -66,22 +66,22 @@ export const createStyles = (theme: Theme) =>
     name: {
       fontSize: 16,
       fontWeight: '700',
-      color: theme.isDark ? '#F8FAFC' : '#172033',
+      color: theme.isDark ? '#F5F6FC' : '#172033',
       flex: 1,
       marginRight: 8,
       letterSpacing: -0.2,
     },
     nameUnread: {
       fontWeight: '800',
-      color: theme.isDark ? '#FFFFFF' : '#0F172A',
+      color: theme.isDark ? '#FFFFFF' : '#1F2440',
     },
     time: {
       fontSize: 12.5,
       fontWeight: '500',
-      color: theme.isDark ? '#64748B' : '#78869A',
+      color: theme.isDark ? '#646B8C' : '#7C82A0',
     },
     timeUnread: {
-      color: '#2675E8',
+      color: '#5465F0',
       fontWeight: '700',
     },
     bottomRow: {
@@ -101,21 +101,21 @@ export const createStyles = (theme: Theme) =>
     },
     lastMessage: {
       fontSize: 14,
-      color: theme.isDark ? '#94A3B8' : '#78869A',
+      color: theme.isDark ? '#9AA0BD' : '#7C82A0',
       flex: 1,
       lineHeight: 19,
     },
     lastMessageUnread: {
-      color: theme.isDark ? '#F1F5F9' : '#172033',
+      color: theme.isDark ? '#EEF0F8' : '#172033',
       fontWeight: '600',
     },
     typingText: {
-      color: '#2675E8',
+      color: '#5465F0',
       fontWeight: '600',
       fontStyle: 'italic',
     },
     emptyPromptText: {
-      color: theme.isDark ? '#64748B' : '#94A3B8',
+      color: theme.isDark ? '#646B8C' : '#9AA0BD',
       fontSize: 13,
       fontStyle: 'italic',
     },
@@ -123,7 +123,7 @@ export const createStyles = (theme: Theme) =>
       minWidth: 22,
       height: 22,
       borderRadius: 11,
-      backgroundColor: '#2675E8',
+      backgroundColor: '#5465F0',
       paddingHorizontal: 6,
       alignItems: 'center',
       justifyContent: 'center',
@@ -140,7 +140,7 @@ export const createStyles = (theme: Theme) =>
       left: 82,
       right: 0,
       height: StyleSheet.hairlineWidth,
-      backgroundColor: theme.isDark ? '#1E293B' : '#EDF2F7',
+      backgroundColor: theme.isDark ? '#2A2F4F' : '#EDF2F7',
     },
   });
 

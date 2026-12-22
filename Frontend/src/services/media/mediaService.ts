@@ -1,8 +1,21 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import type { VideoSource } from 'expo-video';
 import { MEDIA_ENDPOINTS } from '@/config/api';
 import { serverConfigService } from '@/services/config/serverConfigService';
-import { storageService } from '@/services/storage/storageService';
+import { apiClient } from '@/services/api/apiClient';
+import { encryptForUpload } from './mediaCrypto';
 import { MessageType } from '@/types/chat';
+
+/** Upload rejected with 401: the caller refreshes the token and retries once. */
+class UploadUnauthorizedError extends Error {
+  constructor() {
+    super('Upload unauthorized');
+    this.name = 'UploadUnauthorizedError';
+  }
+}
+
+/** Keep at least this much token lifetime when an upload starts. */
+const UPLOAD_TOKEN_LEEWAY_MS = 120_000;
 
 export interface UploadMediaResult {
   fileUrl: string;
@@ -10,6 +23,10 @@ export interface UploadMediaResult {
   fileType: string;
   fileSize: number;
   messageType: MessageType;
+  /** Set for end-to-end encrypted photos, videos and voice notes: the file's AES-256 key. */
+  mediaKey?: string;
+  /** Original MIME type of an encrypted attachment. */
+  mediaMime?: string;
 }
 
 export const getAttachmentUrl = (url?: string): string => {
@@ -36,6 +53,15 @@ export const getAttachmentUrl = (url?: string): string => {
   return `${currentBaseUrl}${cleanPath}`;
 };
 
+const isRemoteUrl = (url: string) => url.startsWith('http://') || url.startsWith('https://');
+
+/**
+ * Player source for a video attachment. Remote videos use expo-video's on-disk LRU cache, so the
+ * bytes fetched for the inline preview, the full-screen player and later visits are downloaded once.
+ */
+export const toVideoSource = (url: string): VideoSource =>
+  url ? (isRemoteUrl(url) ? { uri: url, useCaching: true } : { uri: url }) : null;
+
 export const formatFileSize = (bytes?: number): string => {
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
@@ -49,6 +75,22 @@ export const formatDuration = (seconds?: number): string => {
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
+
+export interface UploadOptions {
+  /** File size in bytes, when known. */
+  size?: number;
+  /** Called with 0-100 while the file is uploaded. */
+  onProgress?: (percent: number) => void;
+}
+
+/** Minimum upload time allowed, and the slowest throughput (bytes/s) we still wait for. */
+const MIN_UPLOAD_TIMEOUT_MS = 120_000;
+const MIN_UPLOAD_THROUGHPUT_BPS = 32 * 1024;
+
+const uploadTimeoutMs = (size?: number): number =>
+  size && size > 0
+    ? Math.max(MIN_UPLOAD_TIMEOUT_MS, Math.ceil((size / MIN_UPLOAD_THROUGHPUT_BPS) * 1000))
+    : MIN_UPLOAD_TIMEOUT_MS * 5;
 
 class MediaService {
   /**
@@ -78,10 +120,19 @@ class MediaService {
     }
   }
 
-  async uploadFile(uri: string, name: string, mimeType?: string): Promise<UploadMediaResult> {
-    const session = await storageService.getAuthSession();
-    const directToken = !session?.token ? await storageService.getItem('chat_auth_access_token') : null;
-    const token = session?.token || directToken || undefined;
+  /**
+   * Uploads a file. `options.onProgress` receives 0-100 as the request body is sent;
+   * `options.size` (bytes, when known) scales the timeout so large videos on slow links are not
+   * aborted half-way.
+   */
+  async uploadFile(
+    uri: string,
+    name: string,
+    mimeType?: string,
+    options: UploadOptions = {}
+  ): Promise<UploadMediaResult> {
+    // Refresh ahead of expiry so a long upload is not rejected (and re-sent) because of a 401.
+    const token = (await apiClient.getValidAccessToken(UPLOAD_TOKEN_LEEWAY_MS)) || undefined;
     const baseUrl = serverConfigService.getBaseUrl().replace(/\/+$/, '');
     const url = `${baseUrl}${MEDIA_ENDPOINTS.UPLOAD}`;
 
@@ -129,7 +180,41 @@ class MediaService {
       else cleanMime = 'application/octet-stream';
     }
 
-    return this.uploadViaXhr(url, uploadUri, cleanFileName, cleanMime || 'application/octet-stream', token);
+    const finalMime = cleanMime || 'application/octet-stream';
+
+    // Photos, videos and voice notes are end-to-end encrypted on the device: the server receives
+    // an opaque file and learns neither its content nor its type.
+    const mediaType: MessageType | null = isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : null;
+    const encrypted = mediaType ? await encryptForUpload(uploadUri) : null;
+    const sendUri = encrypted ? encrypted.uri : uploadUri;
+    const sendName = encrypted ? 'media.enc' : cleanFileName;
+    const sendMime = encrypted ? 'application/octet-stream' : finalMime;
+
+    try {
+      let result: UploadMediaResult;
+      try {
+        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, token, options);
+      } catch (err) {
+        if (!(err instanceof UploadUnauthorizedError) || !token) throw err;
+        // The token was rejected (expired or revoked): refresh once and send again.
+        const refreshed = await apiClient.refreshAccessToken();
+        if (!refreshed) {
+          throw new Error('Your session has expired. Please sign in again.');
+        }
+        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, refreshed, options);
+      }
+      if (!encrypted || !mediaType) return result;
+      return {
+        ...result,
+        fileName: cleanFileName,
+        fileType: finalMime,
+        messageType: mediaType,
+        mediaKey: encrypted.key,
+        mediaMime: finalMime,
+      };
+    } finally {
+      encrypted?.discard();
+    }
   }
 
   private uploadViaXhr(
@@ -137,7 +222,8 @@ class MediaService {
     uri: string,
     fileName: string,
     mimeType: string,
-    token?: string
+    token: string | undefined,
+    options: UploadOptions
   ): Promise<UploadMediaResult> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -147,7 +233,21 @@ class MediaService {
         xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       }
 
-      xhr.timeout = 120000; // 2 minutes timeout for videos/audio
+      xhr.timeout = uploadTimeoutMs(options.size);
+
+      const { onProgress } = options;
+      if (onProgress && xhr.upload) {
+        let lastReported = -1;
+        xhr.upload.onprogress = (event) => {
+          if (!event.lengthComputable || event.total <= 0) return;
+          // Report whole-percent steps only, so the UI re-renders at most ~100 times per upload.
+          const percent = Math.min(100, Math.floor((event.loaded / event.total) * 100));
+          if (percent !== lastReported) {
+            lastReported = percent;
+            onProgress(percent);
+          }
+        };
+      }
 
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
@@ -157,6 +257,8 @@ class MediaService {
           } catch {
             reject(new Error('Invalid JSON response from server'));
           }
+        } else if (xhr.status === 401) {
+          reject(new UploadUnauthorizedError());
         } else {
           reject(new Error(xhr.responseText || `Failed to upload file (${xhr.status})`));
         }

@@ -58,7 +58,7 @@ export const MeetSafeActiveBanner: React.FC<MeetSafeActiveBannerProps> = ({
     ? '#EF4444'
     : isAwaiting
     ? '#F59E0B'
-    : '#10B981';
+    : '#14B8A6';
 
   return (
     <View style={[styles.container, { backgroundColor: bannerBg }]}>
@@ -104,9 +104,9 @@ export const MeetSafeActiveBanner: React.FC<MeetSafeActiveBannerProps> = ({
                 disabled={isLoading}
               >
                 {isLoading ? (
-                  <ActivityIndicator color="#10B981" size="small" />
+                  <ActivityIndicator color="#14B8A6" size="small" />
                 ) : (
-                  <Text style={styles.safeButtonText}>I'm Safe</Text>
+                  <Text style={styles.safeButtonText}>{"I'm Safe"}</Text>
                 )}
               </TouchableOpacity>
 
@@ -186,7 +186,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   safeButtonText: {
-    color: '#10B981',
+    color: '#14B8A6',
     fontSize: 11,
     fontWeight: '700',
   },

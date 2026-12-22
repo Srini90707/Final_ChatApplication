@@ -1,3 +1,4 @@
+import { packMediaText, withDecryptedText } from '@/services/media/mediaEnvelope';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -17,23 +18,27 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { DeleteMessageModal, MessageInput, SendMediaParams } from '@/components/chat';
+import { DeleteMessageModal, MessageInput, MuteDurationModal, SendMediaParams } from '@/components/chat';
 import { AtmosphericBackground } from '@/components/common';
 import { useAuth } from '@/hooks/useAuth';
 import { chatApi } from '@/services/chat/chatApi';
+import { chatMuteApi, MuteDuration } from '@/services/chat/chatMuteApi';
 import { groupApi } from '@/services/group/groupApi';
 import { mediaService } from '@/services/media/mediaService';
 import { websocketService } from '@/services/websocket/websocketService';
-import { useThemedStyles } from '@/theme';
+import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
 import { GroupDto } from '@/types/group';
 import { cryptoService } from '@/services/crypto/cryptoService';
+import { groupCrypto } from '@/services/crypto/groupCrypto';
+import { ApiError } from '@/services/api/apiError';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { formatMessageTime, toEpochMs } from '@/utils/dateUtils';
 import { getMessageKey } from '@/utils/messageUtils';
 import { haptics } from '@/utils/haptics';
-import { reconcileServerMessages } from '@/utils/messageReconcile';
+import { dedupeMessages, reconcileServerMessages } from '@/utils/messageReconcile';
+import { notifyConversationCleared } from '@/services/chat/conversationEvents';
 import { MessageListSkeleton } from '@/components/chat/MessageListSkeleton/MessageListSkeleton';
 import { SelectGroupMembersScreen } from './SelectGroupMembersScreen';
 import { createStyles } from './GroupChatScreen.styles';
@@ -72,6 +77,7 @@ const GroupMessageRow = React.memo(function GroupMessageRow({
   onEdit,
   onDelete,
 }: GroupMessageRowProps) {
+  const { theme } = useTheme();
   const isDeleted = !!item.isDeleted || item.status === 'deleted';
 
   const handleLongPress = () => {
@@ -105,7 +111,7 @@ const GroupMessageRow = React.memo(function GroupMessageRow({
           <Ionicons
             name="ban-outline"
             size={15}
-            color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#64748B'}
+            color={isOutgoing ? 'rgba(255, 255, 255, 0.75)' : '#646B8C'}
             style={{ marginRight: 6 }}
           />
           <Text
@@ -162,7 +168,7 @@ const GroupMessageRow = React.memo(function GroupMessageRow({
     >
       {isOutgoing ? (
         <LinearGradient
-          colors={['#1D75FD', '#7A22FD']}
+          colors={theme.colors.sentBubbleGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[styles.bubble, styles.bubbleOutgoing]}
@@ -202,9 +208,45 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     return !(Array.isArray(cached) && cached.length > 0);
   });
   const hasServerDataRef = useRef(false);
+  /** Bumped by "Clear chat": history responses that predate the clear are discarded. */
+  const historyGenerationRef = useRef(0);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [showGroupMenu, setShowGroupMenu] = useState(false);
+  const [showMuteModal, setShowMuteModal] = useState(false);
+  // Group mutes are stored under the group id: the id the server checks before sending a group
+  // push, and the chatId of group pushes.
+  const [isGroupMuted, setIsGroupMuted] = useState(() => chatMuteApi.isChatMutedLocally(groupId));
+  useEffect(() => {
+    const refresh = () => setIsGroupMuted(chatMuteApi.isChatMutedLocally(groupId));
+    const unsubscribe = chatMuteApi.subscribe(refresh);
+    chatMuteApi.ready().then(refresh).catch(() => {});
+    chatMuteApi.getMuteStatus(groupId).then((res) => setIsGroupMuted(res.isMuted)).catch(() => {});
+    return unsubscribe;
+  }, [groupId]);
+
+  const handleConfirmMute = async (duration: MuteDuration) => {
+    setShowMuteModal(false);
+    try {
+      await chatMuteApi.muteChat(groupId, duration);
+      setIsGroupMuted(true);
+    } catch {
+      Alert.alert('Error', 'Unable to mute notifications. Please check your connection and try again.');
+    }
+  };
+
+  const handleUnmute = async () => {
+    try {
+      await chatMuteApi.unmuteChat(groupId);
+      setIsGroupMuted(false);
+    } catch {
+      Alert.alert('Error', 'Unable to unmute notifications. Please check your connection and try again.');
+    }
+  };
   const [deleteTargetMessage, setDeleteTargetMessage] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const insets = useSafeAreaInsets();
@@ -245,8 +287,10 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       })
       .catch((err) => console.warn('[GroupChatScreen] Error loading group:', err));
 
+    const generation = historyGenerationRef.current;
     try {
       const messagePage = await groupApi.getGroupMessages(groupId, 0, 50);
+      if (generation !== historyGenerationRef.current) return; // snapshot predates "Clear chat"
       const serverMessages = (messagePage?.content || []).slice().reverse();
       hasServerDataRef.current = true;
       setMessages((prev) => reconcileServerMessages(prev, serverMessages));
@@ -303,6 +347,12 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     };
   }, [groupId]);
 
+  // Load this group's end-to-end keys (and create a new one if the members changed) while the
+  // chat opens, so the first message is sent without waiting for it.
+  useEffect(() => {
+    if (groupId) void groupCrypto.prepare(groupId);
+  }, [groupId]);
+
   // 2. Real-time message subscriptions: /topic/group.{groupId} and general queue
   useEffect(() => {
     // Ensure WebSocket is connected for active user
@@ -310,13 +360,20 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       websocketService.connect(currentUserId);
     }
 
+    let active = true;
     const appendMessage = (incoming: Message) => {
       if (incoming.groupId !== groupId) return;
+      if (cryptoService.isEncrypted(incoming.text)) {
+        // Normally already decrypted by the socket layer; otherwise decrypt (cached) first.
+        void groupCrypto.decrypt(incoming.text || '', groupId).then((clearText) => {
+          if (active) applyIncoming(withDecryptedText(incoming, clearText));
+        });
+        return;
+      }
+      applyIncoming(withDecryptedText(incoming, incoming.text));
+    };
 
-      const clearText = cryptoService.isEncrypted(incoming.text)
-        ? cryptoService.decryptGroupMessage(incoming.text, groupId)
-        : incoming.text;
-      const normalizedIncoming = { ...incoming, text: clearText };
+    const applyIncoming = (normalizedIncoming: Message) => {
 
       const incomingSenderDigits = last10(normalizedIncoming.senderId);
       const incomingMs = toEpochMs(normalizedIncoming.timestamp);
@@ -352,6 +409,11 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           });
           return changed ? next : prev;
         }
+        // An edit or delete of a message this list does not hold (e.g. one removed by
+        // "Clear chat") must not bring it back.
+        if (normalizedIncoming.isEdited || normalizedIncoming.isDeleted || normalizedIncoming.deleteType) {
+          return prev;
+        }
         return [...prev, normalizedIncoming];
       });
     };
@@ -363,6 +425,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     const unsubGeneral = websocketService.onMessage(appendMessage);
 
     return () => {
+      active = false;
       unsubGroup();
       unsubGeneral();
     };
@@ -408,6 +471,33 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     );
   }, [group, currentUserId]);
 
+  /**
+   * "Clear chat" for the current user only: the list empties immediately and the server hides
+   * every current group message from this user (other members keep theirs), so the chat stays
+   * cleared after refreshes and restarts. On failure the messages are restored.
+   */
+  const handleClearChat = async () => {
+    const snapshot = messagesRef.current;
+    historyGenerationRef.current += 1;
+    setMessages([]);
+    try {
+      await groupApi.clearGroupChat(groupId);
+    } catch (err) {
+      console.warn('[GroupChatScreen] Failed to clear chat:', err);
+      setMessages((prev) => (prev.length === 0 ? snapshot : dedupeMessages([...snapshot, ...prev])));
+      Alert.alert('Clear chat failed', 'Could not clear this chat. Please check your connection and try again.');
+      return;
+    }
+    // Requests started while the clear was in flight may still carry the old history.
+    historyGenerationRef.current += 1;
+    hasServerDataRef.current = true;
+    cacheStore.set(
+      messagesCacheKey,
+      messagesRef.current.filter((m) => m.status !== 'sending' && m.status !== 'failed')
+    );
+    notifyConversationCleared({ groupId });
+  };
+
   const handleSendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -428,21 +518,20 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
     setMessages((prev) => [...prev, optimisticMsg]);
     scrollToLatest(true);
 
+    // Last ciphertext produced for this message: reused by the socket fallback below.
+    let lastCipherText: string | null = null;
     try {
-      // 2. Post to backend REST API: persists encrypted ciphertext to PostgreSQL & dispatches WebSocket broadcasts
-      const encryptedText = cryptoService.encryptGroupMessage(trimmed, groupId);
-      const payloadToSend: Message = {
-        ...optimisticMsg,
-        text: encryptedText,
-      };
-      const saved = await chatApi.postMessage(payloadToSend);
+      // 2. Post to backend REST API: persists encrypted ciphertext to PostgreSQL & dispatches WebSocket broadcasts.
+      // Encrypted with the group's current key; if the members changed meanwhile the key is
+      // refreshed and the message re-sent automatically.
+      // The REST call saves the message and the server broadcasts it to the group. (It was also
+      // re-sent over STOMP with the new server id, which the server could not recognise as a
+      // duplicate: every group message was stored, broadcast and pushed twice.)
+      const saved = await groupCrypto.sendEncrypted(groupId, trimmed, (cipherText) => {
+        lastCipherText = cipherText;
+        return chatApi.postMessage({ ...optimisticMsg, text: cipherText });
+      });
 
-      // 3. Also push over WebSocket STOMP tunnel if socket is open
-      try {
-        websocketService.sendMessage(saved || payloadToSend);
-      } catch {}
-
-      // 4. Update status to 'sent'
       setMessages((prev) =>
         prev.map((m) =>
           m.id === localId ? { ...m, id: saved?.id || m.id, status: 'sent' } : m
@@ -450,12 +539,21 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       );
     } catch (err) {
       console.error('[GroupChatScreen] Failed to send group message via API:', err);
-      // Fallback: try raw WebSocket broadcast
-      try {
-        websocketService.sendMessage(optimisticMsg);
-      } catch {}
+      // Fallback over the live socket, only for network failures with an already encrypted text
+      // (a key conflict or a failure to get the key would be refused by the server anyway). The
+      // server de-duplicates on clientMessageId, so this is safe even when the REST request
+      // actually reached the server before failing.
+      const cipherText: string | null = lastCipherText;
+      const networkFailure = !ApiError.isApiError(err) || !err.statusCode || err.statusCode === 408;
+      let deliveredViaSocket = false;
+      if (cipherText && networkFailure && websocketService.getConnectionStatus()) {
+        try {
+          websocketService.sendMessage({ ...optimisticMsg, text: cipherText });
+          deliveredViaSocket = true;
+        } catch {}
+      }
       setMessages((prev) =>
-        prev.map((m) => (m.id === localId ? { ...m, status: 'sent' } : m))
+        prev.map((m) => (m.id === localId ? { ...m, status: deliveredViaSocket ? 'sent' : 'failed' } : m))
       );
     }
   };
@@ -478,28 +576,31 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       attachmentUrl: params.uri,
       attachmentName: params.name,
       attachmentSize: params.size,
+      // The sender's bubble keeps showing the device file: no download/decrypt of our own upload.
+      localUri: params.uri,
     };
 
     setMessages((prev) => [...prev, optimisticMsg]);
     scrollToLatest(true);
 
     try {
-      const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType);
-      const encryptedCaption = caption ? cryptoService.encryptGroupMessage(caption, groupId) : '';
+      const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType, {
+        size: params.size,
+      });
+      // An encrypted attachment's key travels inside the encrypted text, next to the caption.
+      const wireText = uploaded.mediaKey ? packMediaText(caption, uploaded.mediaKey, uploaded.mediaMime) : caption;
 
-      const payloadToSend: Message = {
-        ...optimisticMsg,
-        text: encryptedCaption,
-        messageType: uploaded.messageType || params.messageType,
-        attachmentUrl: uploaded.fileUrl,
-        attachmentName: uploaded.fileName || params.name,
-        attachmentSize: uploaded.fileSize || params.size,
-      };
-
-      const saved = await chatApi.postMessage(payloadToSend);
-      try {
-        websocketService.sendMessage(saved || payloadToSend);
-      } catch {}
+      const { localUri: _localUri, ...wireMessage } = optimisticMsg;
+      const saved = await groupCrypto.sendEncrypted(groupId, wireText, (encryptedCaption) =>
+        chatApi.postMessage({
+          ...wireMessage,
+          text: encryptedCaption,
+          messageType: uploaded.messageType || params.messageType,
+          attachmentUrl: uploaded.fileUrl,
+          attachmentName: uploaded.fileName || params.name,
+          attachmentSize: uploaded.fileSize || params.size,
+        })
+      );
 
       setMessages((prev) =>
         prev.map((m) =>
@@ -510,6 +611,8 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                 status: 'sent',
                 attachmentUrl: uploaded.fileUrl,
                 messageType: uploaded.messageType || params.messageType,
+                mediaKey: uploaded.mediaKey,
+                mediaMime: uploaded.mediaMime,
               }
             : m
         )
@@ -536,8 +639,12 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
         )
       );
       setEditingMessage(null);
-      const encryptedText = cryptoService.encryptGroupMessage(trimmed, groupId);
-      await chatApi.updateMessage(messageId, encryptedText);
+      // Keep an encrypted attachment's key when only its caption changes.
+      const original = messages.find((m) => m.id === messageId);
+      const wireText = original?.mediaKey ? packMediaText(trimmed, original.mediaKey, original.mediaMime) : trimmed;
+      await groupCrypto.sendEncrypted(groupId, wireText, (encryptedText) =>
+        chatApi.updateMessage(messageId, encryptedText)
+      );
     } catch {
       Alert.alert('Error', 'Failed to update message. Please try again.');
     }
@@ -607,7 +714,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           onPress={() => router.back()}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#2A2F4F" />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -616,7 +723,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           activeOpacity={0.8}
         >
           <View style={styles.headerAvatar}>
-            <Ionicons name="people" size={20} color="#2563EB" />
+            <Ionicons name="people" size={20} color="#4F5FE6" />
           </View>
           <View style={styles.headerInfo}>
             <Text style={styles.headerTitle} numberOfLines={1}>
@@ -633,7 +740,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           onPress={() => setShowGroupMenu(true)}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="ellipsis-vertical" size={20} color="#64748B" />
+          <Ionicons name="ellipsis-vertical" size={20} color="#646B8C" />
         </TouchableOpacity>
       </View>
 
@@ -694,7 +801,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                 style={styles.modalCloseBtn}
                 onPress={() => setShowInfoModal(false)}
               >
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="close" size={24} color="#646B8C" />
               </TouchableOpacity>
             </View>
 
@@ -702,7 +809,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
               {/* Group Profile Card */}
               <View style={styles.groupProfileCard}>
                 <View style={styles.modalGroupAvatar}>
-                  <Ionicons name="people" size={38} color="#2563EB" />
+                  <Ionicons name="people" size={38} color="#4F5FE6" />
                 </View>
                 <Text style={styles.modalGroupName}>{group?.name}</Text>
                 {group?.description ? (
@@ -721,7 +828,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   activeOpacity={0.7}
                 >
                   <View style={styles.addMemberIconCircle}>
-                    <Ionicons name="person-add" size={18} color="#2675E8" />
+                    <Ionicons name="person-add" size={18} color="#5465F0" />
                   </View>
                   <Text style={styles.addMemberText}>Add Participants</Text>
                 </TouchableOpacity>
@@ -826,8 +933,26 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#0F172A' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
                     Group info
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ paddingVertical: 12, paddingHorizontal: 16 }}
+                  onPress={() => {
+                    setShowGroupMenu(false);
+                    if (isGroupMuted) {
+                      void handleUnmute();
+                    } else {
+                      setShowMuteModal(true);
+                    }
+                  }}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
+                    {isGroupMuted ? 'Unmute notifications' : 'Mute notifications'}
                   </Text>
                 </TouchableOpacity>
 
@@ -837,21 +962,21 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                     setShowGroupMenu(false);
                     Alert.alert(
                       'Clear this chat?',
-                      'Messages will be permanently removed from this device.',
+                      'All messages will be removed for you. Other members will still see them.',
                       [
                         { text: 'Cancel', style: 'cancel' },
-                        { text: 'Clear chat', style: 'destructive', onPress: () => setMessages([]) },
+                        { text: 'Clear chat', style: 'destructive', onPress: () => void handleClearChat() },
                       ]
                     );
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#0F172A' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
                     Clear chat
                   </Text>
                 </TouchableOpacity>
 
-                <View style={{ height: 1, backgroundColor: '#F1F5F9', marginVertical: 4, marginHorizontal: 12 }} />
+                <View style={{ height: 1, backgroundColor: '#EEF0F8', marginVertical: 4, marginHorizontal: 12 }} />
 
                 <TouchableOpacity
                   style={{ paddingVertical: 12, paddingHorizontal: 16 }}
@@ -870,6 +995,13 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+
+      <MuteDurationModal
+        visible={showMuteModal}
+        onClose={() => setShowMuteModal(false)}
+        onConfirm={handleConfirmMute}
+        targetName={group?.name || 'this group'}
+      />
 
       {/* WhatsApp-style Aligned Delete Message Dialog */}
       <DeleteMessageModal

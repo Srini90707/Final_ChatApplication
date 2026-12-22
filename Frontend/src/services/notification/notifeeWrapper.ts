@@ -24,6 +24,13 @@ export enum AndroidCategory {
   EVENT = 'event',
 }
 
+export enum AndroidStyle {
+  BIGPICTURE = 0,
+  BIGTEXT = 1,
+  INBOX = 2,
+  MESSAGING = 3,
+}
+
 export enum EventType {
   DISMISSED = 0,
   PRESS = 1,
@@ -39,6 +46,12 @@ export interface Notification {
   data?: { [key: string]: any };
   android?: any;
   ios?: any;
+}
+
+export interface DisplayedNotification {
+  id?: string;
+  date?: string;
+  notification: Notification;
 }
 
 export interface InitialNotification {
@@ -79,10 +92,15 @@ interface INotifee {
   displayNotification: (notification: Notification) => Promise<string>;
   cancelNotification: (id: string) => Promise<void>;
   cancelAllNotifications: () => Promise<void>;
+  getDisplayedNotifications: () => Promise<DisplayedNotification[]>;
   requestPermission: () => Promise<{ authorizationStatus: number }>;
   getInitialNotification: () => Promise<InitialNotification | null>;
   onForegroundEvent: (callback: (event: Event) => void) => () => void;
   onBackgroundEvent: (callback: (event: Event) => Promise<any>) => void;
+  isBatteryOptimizationEnabled: () => Promise<boolean>;
+  openBatteryOptimizationSettings: () => Promise<void>;
+  getPowerManagerInfo: () => Promise<{ manufacturer?: string; activity?: string | null }>;
+  openPowerManagerSettings: () => Promise<void>;
 }
 
 const mockNotifee: INotifee = {
@@ -93,10 +111,15 @@ const mockNotifee: INotifee = {
   },
   cancelNotification: async (_id: string) => {},
   cancelAllNotifications: async () => {},
+  getDisplayedNotifications: async () => [],
   requestPermission: async () => ({ authorizationStatus: 1 }),
   getInitialNotification: async () => null,
   onForegroundEvent: (_callback: (event: Event) => void) => () => {},
   onBackgroundEvent: (_callback: (event: Event) => Promise<any>) => {},
+  isBatteryOptimizationEnabled: async () => false,
+  openBatteryOptimizationSettings: async () => {},
+  getPowerManagerInfo: async () => ({ activity: null }),
+  openPowerManagerSettings: async () => {},
 };
 
 const safeNotifee: INotifee = realNotifee || mockNotifee;

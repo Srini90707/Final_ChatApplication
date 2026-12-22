@@ -207,7 +207,7 @@ export const OnboardingScreen: React.FC = () => {
               accessibilityLabel="Next slide"
             >
               <LinearGradient
-                colors={['#1D75FD', '#7A22FD']}
+                colors={['#5465F0', '#8B6CF0']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.nextBtnGradient}
@@ -224,7 +224,7 @@ export const OnboardingScreen: React.FC = () => {
               accessibilityLabel="Get started"
             >
               <LinearGradient
-                colors={['#1D75FD', '#7A22FD']}
+                colors={['#5465F0', '#8B6CF0']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.startBtnGradient}

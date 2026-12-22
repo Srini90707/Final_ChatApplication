@@ -275,8 +275,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <Svg width={300} height={300} viewBox="0 0 300 300">
           <Defs>
             <RadialGradient id="cyanOrb" cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0.45" />
-              <Stop offset="60%" stopColor="#3B82F6" stopOpacity="0.18" />
+              <Stop offset="0%" stopColor="#22B8C9" stopOpacity="0.45" />
+              <Stop offset="60%" stopColor="#6B7AF5" stopOpacity="0.18" />
               <Stop offset="100%" stopColor="#060913" stopOpacity="0" />
             </RadialGradient>
           </Defs>
@@ -289,7 +289,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <Svg width={340} height={340} viewBox="0 0 340 340">
           <Defs>
             <RadialGradient id="magentaOrb" cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.42" />
+              <Stop offset="0%" stopColor="#9B7CF3" stopOpacity="0.42" />
               <Stop offset="60%" stopColor="#EC4899" stopOpacity="0.15" />
               <Stop offset="100%" stopColor="#060913" stopOpacity="0" />
             </RadialGradient>
@@ -322,7 +322,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
           {/* Spherical Gradient Core with Curved Specular Highlights */}
           <LinearGradient
-            colors={['#2575FC', '#4F46E5', '#7C3AED', '#9333EA']}
+            colors={['#5465F0', '#5A55E0', '#7C3AED', '#9333EA']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.emblemSphere}
@@ -342,7 +342,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           {/* Orbiting Sparkle Star Accent Badge */}
           <View style={styles.orbitSparkleBadge}>
             <LinearGradient
-              colors={['#38BDF8', '#1D75FD']}
+              colors={['#5CC8D8', '#5465F0']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.sparkleBadgeInner}
@@ -365,7 +365,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <Ionicons
             name="shield-checkmark"
             size={13}
-            color="#38BDF8"
+            color="#5CC8D8"
             style={{ marginRight: 5 }}
           />
           <Text style={styles.securityPillText}>END-TO-END ENCRYPTED</Text>
@@ -375,7 +375,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <View style={styles.progressTrack}>
           <Animated.View style={[styles.progressBarFill, animatedProgressStyle]}>
             <LinearGradient
-              colors={['#38BDF8', '#1D75FD', '#A855F7']}
+              colors={['#5CC8D8', '#5465F0', '#A855F7']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={StyleSheet.absoluteFill}
@@ -450,7 +450,7 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 60,
     borderWidth: 1.5,
-    borderColor: '#38BDF8',
+    borderColor: '#5CC8D8',
   },
 
   /* 3D Glowing Glass Emblem */
@@ -467,8 +467,8 @@ const styles = StyleSheet.create({
     width: 136,
     height: 136,
     borderRadius: 68,
-    backgroundColor: 'rgba(37, 117, 252, 0.35)',
-    shadowColor: '#2575FC',
+    backgroundColor: 'rgba(84, 101, 240, 0.35)',
+    shadowColor: '#5465F0',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 36,
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: -0.5,
-    textShadowColor: 'rgba(37, 117, 252, 0.5)',
+    textShadowColor: 'rgba(84, 101, 240, 0.5)',
     textShadowOffset: { width: 0, height: 4 },
     textShadowRadius: 14,
   },
@@ -561,9 +561,9 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#10B981',
+    backgroundColor: '#14B8A6',
     marginRight: 6,
-    shadowColor: '#10B981',
+    shadowColor: '#14B8A6',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 5,
@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
   securityPillText: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: '#CBD5E1',
+    color: '#D3D7EA',
     letterSpacing: 1,
   },
 
@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
   statusLabel: {
     fontSize: 12,
     fontWeight: '500',
-    color: '#94A3B8',
+    color: '#9AA0BD',
     letterSpacing: 0.2,
     textAlign: 'center',
   },

@@ -8,9 +8,9 @@ export const createStyles = (theme: Theme) =>
       bottom: 0,
       left: 0,
       right: 0,
-      backgroundColor: theme.isDark ? '#0F172A' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#1F2440' : '#FFFFFF',
       borderTopWidth: 1,
-      borderTopColor: theme.isDark ? '#1E293B' : '#E2E8F0',
+      borderTopColor: theme.isDark ? '#2A2F4F' : '#E3E6F2',
       paddingTop: 8,
       paddingHorizontal: 16,
       shadowColor: '#000',
@@ -40,7 +40,7 @@ export const createStyles = (theme: Theme) =>
       minHeight: 34,
     },
     tabPillActive: {
-      backgroundColor: theme.isDark ? 'rgba(37, 99, 235, 0.18)' : '#EFF6FF',
+      backgroundColor: theme.isDark ? 'rgba(79, 95, 230, 0.18)' : '#EEF0FE',
     },
     iconWrapper: {
       position: 'relative',
@@ -50,7 +50,7 @@ export const createStyles = (theme: Theme) =>
     tabLabel: {
       fontSize: 11,
       fontWeight: '600',
-      color: theme.isDark ? '#64748B' : '#94A3B8',
+      color: theme.isDark ? '#646B8C' : '#9AA0BD',
       marginTop: 2,
       letterSpacing: 0.1,
     },
@@ -70,7 +70,7 @@ export const createStyles = (theme: Theme) =>
       justifyContent: 'center',
       paddingHorizontal: 4,
       borderWidth: 1.5,
-      borderColor: theme.isDark ? '#0F172A' : '#FFFFFF',
+      borderColor: theme.isDark ? '#1F2440' : '#FFFFFF',
     },
     badgeText: {
       color: '#FFFFFF',

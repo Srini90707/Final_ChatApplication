@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { chatMuteApi } from '@/services/chat/chatMuteApi';
+import { AppState } from 'react-native';
+import { chatMuteApi, muteTargetFor } from '@/services/chat/chatMuteApi';
 import { chatService } from '@/services/chat/chatService';
+import { clearConversationPreview, onConversationCleared } from '@/services/chat/conversationEvents';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { websocketService } from '@/services/websocket/websocketService';
 import { User } from '@/types/chat';
@@ -11,6 +13,8 @@ import { toChatRouteId } from '@/utils/chatIds';
 /** Recent conversations whose cached messages are pre-loaded into memory for instant open. */
 const PREFETCH_CONVERSATIONS = 15;
 const PREFETCH_DELAY_MS = 400;
+/** Returning to the app refreshes the list, at most this often. */
+const FOREGROUND_REFRESH_MIN_INTERVAL_MS = 15_000;
 
 export type ChatFilterType = 'all' | 'unread' | 'online';
 
@@ -81,6 +85,7 @@ export function useChat() {
   const hydratedRef = useRef(users.length > 0);
   /** Shared promise of the in-flight fetch: concurrent triggers reuse one set of requests. */
   const inFlightRef = useRef<Promise<void> | null>(null);
+  const lastFetchAtRef = useRef(0);
   const usersRef = useRef(users);
   useEffect(() => {
     usersRef.current = users;
@@ -92,22 +97,29 @@ export function useChat() {
     const run = (async () => {
       try {
         chatMuteApi.syncActiveMutes().catch(() => {});
-        const data = await chatService.getUsers();
+        lastFetchAtRef.current = Date.now();
+        const { users: data, groupsLoaded, blockedLoaded } = await chatService.getConversations();
         if (!isMountedRef.current) return;
         hasServerDataRef.current = true;
         hydratedRef.current = true;
         setUsers((prev) => {
           const prevMap = new Map(prev.map((u) => [u.id, u]));
-          const next = data.map((u) => {
+          // When an optional part failed to load, keep its rows from the last known list rather
+          // than making those conversations disappear until the next successful refresh.
+          const nextIds = new Set(data.map((u) => u.id));
+          const carriedOver = prev.filter(
+            (u) => !nextIds.has(u.id) && (u.isGroup ? !groupsLoaded : !blockedLoaded)
+          );
+          const fresh = data.map((u) => {
             const existing = prevMap.get(u.id);
-            const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
+            const isMuted = chatMuteApi.isChatMutedLocally(muteTargetFor(u));
             // Keep a live (WebSocket) preview that is newer than the server snapshot.
             const keepLocalPreview =
               !!existing?.lastMessage &&
               toEpochMs(existing.lastMessageTime) > toEpochMs(u.lastMessageTime);
             const merged: User = {
               ...u,
-              isMuted: isMuted ?? existing?.isMuted,
+              isMuted,
               lastMessage: keepLocalPreview ? existing!.lastMessage : u.lastMessage || existing?.lastMessage,
               lastMessageTime: keepLocalPreview
                 ? existing!.lastMessageTime
@@ -118,6 +130,7 @@ export function useChat() {
             // Keep the previous object when nothing changed so its row does not re-render.
             return existing && isSameUser(existing, merged) ? existing : merged;
           });
+          const next = carriedOver.length > 0 ? fresh.concat(carriedOver) : fresh;
           return keepIfUnchanged(prev, next);
         });
         setError(null);
@@ -140,6 +153,15 @@ export function useChat() {
     inFlightRef.current = run;
     return run;
   }, []);
+
+  // "Clear chat" in a conversation removes its preview and unread badge here immediately.
+  useEffect(
+    () =>
+      onConversationCleared((target) => {
+        setUsers((prev) => clearConversationPreview(prev, target));
+      }),
+    []
+  );
 
   // Persist the conversation list for instant start-up (debounced inside cacheStore).
   useEffect(() => {
@@ -246,15 +268,28 @@ export function useChat() {
         keepIfUnchanged(
           prev,
           prev.map((u) => {
-            const isMuted = chatMuteApi.isChatMutedLocally(u.mobileNumber || u.id || u.groupId);
+            const isMuted = chatMuteApi.isChatMutedLocally(muteTargetFor(u));
             return Boolean(u.isMuted) === isMuted ? u : { ...u, isMuted };
           })
         )
       );
     });
 
+    // Returning to the app: pick up conversations that changed while it was in the background
+    // (and recover from a failed load) without waiting for a manual pull-to-refresh.
+    const appStateSub = AppState.addEventListener('change', (next) => {
+      if (
+        next === 'active' &&
+        isMountedRef.current &&
+        Date.now() - lastFetchAtRef.current >= FOREGROUND_REFRESH_MIN_INTERVAL_MS
+      ) {
+        fetchUsers();
+      }
+    });
+
     return () => {
       isMountedRef.current = false;
+      appStateSub.remove();
       unsubStatus();
       unsubMessages();
       unsubConnections();

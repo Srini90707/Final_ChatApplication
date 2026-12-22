@@ -1,6 +1,7 @@
 import { CHAT_ENDPOINTS } from '@/config/api';
 import { apiClient } from '@/services/api/apiClient';
 import { cryptoService } from '@/services/crypto/cryptoService';
+import { groupCrypto } from '@/services/crypto/groupCrypto';
 import { storageService } from '@/services/storage/storageService';
 
 const MAX_MESSAGE_LENGTH = 5000;
@@ -38,32 +39,28 @@ export async function sendReplyToServer(chatId: string, rawText: string): Promis
     const myNumber = session.user?.mobileNumber || session.user?.id || '';
     const isGroup = chatId.includes('-') && !chatId.startsWith('+');
 
-    let textToSend = boundedText;
-    try {
-      if (isGroup) {
-        textToSend = cryptoService.encryptGroupMessage(boundedText, chatId);
-      } else {
-        textToSend = await cryptoService.encryptTextMessage(boundedText, chatId, myNumber);
-      }
-    } catch (encErr) {
-      console.warn('[BackgroundReply] Encryption fallback to plaintext:', encErr);
-      textToSend = boundedText;
-    }
-
     const clientMessageId = `reply-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-
-    const payload = {
+    const payloadWith = (text: string) => ({
       clientMessageId,
       senderId: myNumber,
       receiverId: isGroup ? undefined : chatId,
       groupId: isGroup ? chatId : undefined,
-      text: textToSend,
+      text,
       messageType: 'text',
       timestamp: new Date().toISOString(),
       status: 'sending',
-    };
+    });
 
-    await apiClient.post(CHAT_ENDPOINTS.MESSAGES, payload);
+    if (isGroup) {
+      // Never sent in plaintext: if the group key cannot be obtained the reply fails and the user
+      // can answer from the app. A stale key is refreshed and the reply re-sent automatically.
+      await groupCrypto.sendEncrypted(chatId, boundedText, (cipherText) =>
+        apiClient.post(CHAT_ENDPOINTS.MESSAGES, payloadWith(cipherText))
+      );
+    } else {
+      const textToSend = await cryptoService.encryptTextMessage(boundedText, chatId, myNumber);
+      await apiClient.post(CHAT_ENDPOINTS.MESSAGES, payloadWith(textToSend));
+    }
 
     return { success: true, clientMessageId };
   } catch (err: any) {

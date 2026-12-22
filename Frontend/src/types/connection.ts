@@ -15,6 +15,13 @@ export interface ConnectionDto {
   updatedAt: string;
 }
 
+export interface DiscoverPage {
+  content: DiscoverUserDto[];
+  page: number;
+  size: number;
+  hasMore: boolean;
+}
+
 export interface DiscoverUserDto {
   number: string;
   name: string;

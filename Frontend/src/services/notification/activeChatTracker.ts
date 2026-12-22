@@ -1,7 +1,13 @@
+import { clearChatNotification } from './chatNotifications';
+
 let currentActiveChatId: string | null = null;
 
 export const setActiveChatId = (chatId: string | null) => {
   currentActiveChatId = chatId;
+  if (chatId) {
+    // Opening a chat means its notification has been seen.
+    clearChatNotification(chatId).catch(() => {});
+  }
 };
 
 export const getActiveChatId = (): string | null => {

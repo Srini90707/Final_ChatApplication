@@ -149,7 +149,7 @@ export const MyQrScreen: React.FC = () => {
           onPress={() => router.push('/(main)/scan-qr' as any)}
           activeOpacity={0.7}
         >
-          <Ionicons name="scan-outline" size={20} color="#1D68FD" />
+          <Ionicons name="scan-outline" size={20} color="#5465F0" />
         </TouchableOpacity>
       </View>
 
@@ -170,14 +170,14 @@ export const MyQrScreen: React.FC = () => {
               <QRCode
                 value={qrValue}
                 size={200}
-                color="#0F172A"
+                color="#1F2440"
                 backgroundColor="#FFFFFF"
                 logoMargin={2}
                 logoSize={36}
                 logoBorderRadius={18}
               />
             ) : (
-              <ActivityIndicator size="large" color="#1D68FD" />
+              <ActivityIndicator size="large" color="#5465F0" />
             )}
           </View>
 
@@ -201,7 +201,7 @@ export const MyQrScreen: React.FC = () => {
               value={qrData?.instantConnect ?? true}
               onValueChange={handleToggleInstantConnect}
               disabled={isUpdatingSettings}
-              trackColor={{ false: theme.isDark ? '#2D3E5E' : '#E2E8F0', true: '#1D68FD' }}
+              trackColor={{ false: theme.isDark ? '#2D3E5E' : '#E3E6F2', true: '#5465F0' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -215,7 +215,7 @@ export const MyQrScreen: React.FC = () => {
             activeOpacity={0.85}
           >
             <LinearGradient
-              colors={['#1D75FD', '#7A22FD']}
+              colors={['#5465F0', '#8B6CF0']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.shareButtonGradient}

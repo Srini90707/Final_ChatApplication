@@ -91,9 +91,9 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
                     styles.optionRow,
                     {
                       backgroundColor: isSelected
-                        ? theme.isDark ? 'rgba(37, 117, 230, 0.12)' : '#EFF6FF'
+                        ? theme.isDark ? 'rgba(84, 101, 240, 0.12)' : '#EEF0FE'
                         : 'transparent',
-                      borderColor: isSelected ? '#2575E6' : theme.isDark ? '#1F2937' : '#F3F4F6',
+                      borderColor: isSelected ? '#5465F0' : theme.isDark ? '#1F2937' : '#F3F4F6',
                     },
                   ]}
                   onPress={() => setSelectedDuration(opt.id)}
@@ -106,7 +106,7 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
                     <Text
                       style={[
                         styles.optionLabel,
-                        { color: isSelected ? '#2575E6' : theme.colors.textPrimary },
+                        { color: isSelected ? '#5465F0' : theme.colors.textPrimary },
                       ]}
                     >
                       {opt.label}
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: '#2575E6',
+    borderColor: '#5465F0',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: '#2575E6',
+    backgroundColor: '#5465F0',
   },
   optionTexts: {
     flex: 1,
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2575E6',
+    backgroundColor: '#5465F0',
   },
   confirmText: {
     color: '#FFFFFF',

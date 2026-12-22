@@ -51,26 +51,34 @@ export const MainTabScreen: React.FC = () => {
     };
   }, []);
 
-  const loadPendingCount = useCallback(async () => {
-    try {
-      const count = await connectionApi.getRequestCount();
-      setPendingRequestCount(count);
-    } catch {
-      // Ignored
-    }
-  }, []);
-
+  // Badge on the People tab. Once People is mounted it reports its live Requests total
+  // (onRequestCountChange), so badge and list always agree. Until then (People mounts lazily) the
+  // count comes from the server, refreshed when another user's request change is pushed.
+  const peopleMounted = mountedTabs.people;
   useEffect(() => {
-    loadPendingCount();
-
-    const unsub = websocketService.subscribeToConnections(() => {
-      loadPendingCount();
+    if (peopleMounted) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const fetchCount = () => {
+      connectionApi
+        .getRequestCount()
+        .then((count) => {
+          if (!cancelled) setPendingRequestCount(count);
+        })
+        .catch(() => {});
+    };
+    fetchCount();
+    const unsub = websocketService.subscribeToConnections((event) => {
+      if (event.local) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(fetchCount, 300); // one request per burst of events
     });
-
     return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
       unsub();
     };
-  }, [loadPendingCount]);
+  }, [peopleMounted]);
 
   const handleOpenChat = useCallback(
     (userId: string) => {
@@ -107,7 +115,11 @@ export const MainTabScreen: React.FC = () => {
         ]}
       >
         {mountedTabs.people && (
-          <PeopleScreen onOpenChat={handleOpenChat} isActive={activeTab === 'people'} />
+          <PeopleScreen
+            onOpenChat={handleOpenChat}
+            isActive={activeTab === 'people'}
+            onRequestCountChange={setPendingRequestCount}
+          />
         )}
       </View>
 

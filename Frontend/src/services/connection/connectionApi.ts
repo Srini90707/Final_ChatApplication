@@ -2,7 +2,9 @@ import { CONNECTION_ENDPOINTS } from '@/config/api';
 import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
 import { BackendUserDto } from '@/types/auth';
-import { BlockStatusDto, ConnectionDto, DiscoverUserDto } from '@/types/connection';
+import { BlockStatusDto, ConnectionDto, DiscoverPage } from '@/types/connection';
+
+export const DISCOVER_PAGE_SIZE = 30;
 
 class ConnectionApi {
   private async getCurrentUserId(): Promise<string | undefined> {
@@ -41,17 +43,6 @@ class ConnectionApi {
     return apiClient.post<ConnectionDto>(
       CONNECTION_ENDPOINTS.REJECT(connectionId),
       undefined,
-      { params: currentUserId ? { userId: currentUserId } : undefined }
-    );
-  }
-
-  /**
-   * Remove / unfriend a connected user
-   */
-  async removeConnection(targetNumber: string): Promise<{ status: string; message: string }> {
-    const currentUserId = await this.getCurrentUserId();
-    return apiClient.delete<{ status: string; message: string }>(
-      CONNECTION_ENDPOINTS.REMOVE(targetNumber),
       { params: currentUserId ? { userId: currentUserId } : undefined }
     );
   }
@@ -98,13 +89,26 @@ class ConnectionApi {
   }
 
   /**
-   * Fetch all registered users with their relationship status relative to current user
+   * One page of Discover People, searched on the server by name or number. The whole user list is
+   * never downloaded (with thousands of users that was hundreds of MB per screen open).
    */
-  async getDiscoverUsers(): Promise<DiscoverUserDto[]> {
+  async getDiscoverPage(options: { page?: number; size?: number; query?: string } = {}): Promise<DiscoverPage> {
     const currentUserId = await this.getCurrentUserId();
-    return apiClient.get<DiscoverUserDto[]>(CONNECTION_ENDPOINTS.DISCOVER, {
-      params: currentUserId ? { userId: currentUserId } : undefined,
+    const query = (options.query || '').trim();
+    const res = await apiClient.get<DiscoverPage>(CONNECTION_ENDPOINTS.DISCOVER_PAGE, {
+      params: {
+        page: options.page ?? 0,
+        size: options.size ?? DISCOVER_PAGE_SIZE,
+        ...(query ? { q: query } : {}),
+        ...(currentUserId ? { userId: currentUserId } : {}),
+      },
     });
+    return {
+      content: Array.isArray(res?.content) ? res.content.filter(Boolean) : [],
+      page: res?.page ?? options.page ?? 0,
+      size: res?.size ?? options.size ?? DISCOVER_PAGE_SIZE,
+      hasMore: Boolean(res?.hasMore),
+    };
   }
 
   /**

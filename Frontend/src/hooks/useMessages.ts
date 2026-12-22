@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { chatService } from '@/services/chat/chatService';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
+import { notifyConversationCleared } from '@/services/chat/conversationEvents';
+import { cryptoService } from '@/services/crypto/cryptoService';
 import { mediaService } from '@/services/media/mediaService';
 import { getChatRoomId, getFullChatRoomId, websocketService } from '@/services/websocket/websocketService';
 import { Message, MessageType, User } from '@/types/chat';
@@ -14,6 +16,8 @@ import {
 
 /** Number of most recent messages persisted for instant chat open. */
 const MESSAGE_CACHE_LIMIT = 50;
+/** Partner "typing" is cleared after this long without a refresh (sender refreshes every 3 s). */
+const TYPING_EXPIRY_MS = 6_000;
 /**
  * Safety-net refresh intervals. Real-time delivery is via WebSocket; these only cover frames lost
  * while the socket was down. The previous implementation re-downloaded and re-decrypted the full
@@ -98,8 +102,21 @@ const markOwnMessagesRead = (list: Message[], currentUserId: string): Message[] 
   return changed ? next : list;
 };
 
+/** Device-local files may be gone on the next launch, so client-only fields are never persisted. */
+const toCacheable = (m: Message): Message => {
+  if (m.localUri === undefined && m.uploadProgress === undefined) return m;
+  const { localUri: _localUri, uploadProgress: _progress, ...rest } = m;
+  return rest;
+};
+
 const cacheableMessages = (list: Message[]) =>
-  list.filter((m) => m.status !== 'sending' && m.status !== 'failed').slice(-MESSAGE_CACHE_LIMIT);
+  list
+    .filter((m) => m.status !== 'sending' && m.status !== 'failed')
+    .slice(-MESSAGE_CACHE_LIMIT)
+    .map(toCacheable);
+
+const isDeviceUri = (uri?: string) =>
+  !!uri && (uri.startsWith('file:') || uri.startsWith('content:') || uri.startsWith('ph:'));
 
 export function useMessages(userId: string, currentUserId: string = 'user-me') {
   const cacheKey = CACHE_KEYS.messages(userId);
@@ -128,6 +145,11 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
   }, [messages]);
 
   const syncInFlightRef = useRef<Promise<void> | null>(null);
+  /**
+   * Bumped by "Clear chat". A history request that started before (or while) the chat was being
+   * cleared carries the old messages, so its result is discarded instead of re-filling the list.
+   */
+  const historyGenerationRef = useRef(0);
   const readReceiptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
 
@@ -161,10 +183,15 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           .catch(() => {});
       }
 
-      const run = (async () => {
+      const generation = historyGenerationRef.current;
+      const run: Promise<void> = (async () => {
         try {
           const fetchedMessages = await chatService.getMessages(userId);
           if (!isMountedRef.current) return;
+          if (generation !== historyGenerationRef.current) {
+            setLoading(false);
+            return; // Snapshot predates a "Clear chat"
+          }
 
           if (Array.isArray(fetchedMessages)) {
             hasServerDataRef.current = true;
@@ -182,7 +209,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           setLoading(false);
         }
       })().finally(() => {
-        syncInFlightRef.current = null;
+        if (syncInFlightRef.current === run) syncInFlightRef.current = null;
       });
 
       syncInFlightRef.current = run;
@@ -220,6 +247,9 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         })
         .catch(() => {});
     }
+
+    // Warm the encryption keys now, so the first send does not wait on a key lookup.
+    cryptoService.prefetchConversationKeys(userId);
 
     // 2. Initial server load
     syncFromServer({ withPartner: true, surfaceErrors: true }).then(() => {
@@ -282,9 +312,18 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     scheduleSafetySync();
 
     // 6. Typing indicator listener
+    // "typing" is refreshed every few seconds while the partner types, so it expires on its own
+    // if the "stopped" event never arrives (their app closed or lost network mid-sentence).
+    let typingExpiry: ReturnType<typeof setTimeout> | null = null;
     const unsubTyping = chatService.subscribeToTyping(({ userId: typingUserId, isTyping }) => {
       if (!active) return;
       if (normalizePhone(typingUserId) === normalizePhone(userId)) {
+        if (typingExpiry) clearTimeout(typingExpiry);
+        typingExpiry = isTyping
+          ? setTimeout(() => {
+              if (active) setIsPartnerTyping(false);
+            }, TYPING_EXPIRY_MS)
+          : null;
         setIsPartnerTyping(isTyping);
       }
     });
@@ -328,6 +367,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       unsubConnection();
       appStateSub.remove();
       unsubTyping();
+      if (typingExpiry) clearTimeout(typingExpiry);
       unsubStatus();
       unsubReadReceipt();
       unsubPresence();
@@ -379,6 +419,17 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     [userId, currentUserId]
   );
 
+  /** Upload progress of one pending message; skipped when the value did not change. */
+  const setUploadProgress = useCallback((messageId: string, percent: number) => {
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === messageId);
+      if (idx === -1 || prev[idx].status !== 'sending' || prev[idx].uploadProgress === percent) return prev;
+      const copy = prev.slice();
+      copy[idx] = { ...prev[idx], uploadProgress: percent };
+      return copy;
+    });
+  }, []);
+
   const sendMediaMessage = useCallback(
     async (params: {
       uri: string;
@@ -404,6 +455,8 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         attachmentUrl: params.uri,
         attachmentName: params.name,
         attachmentSize: params.size,
+        localUri: params.uri,
+        uploadProgress: 0,
       };
 
       // Optimistic update: render message with local media preview immediately
@@ -411,8 +464,10 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       setMessages((prev) => [...prev, optimisticMsg]);
 
       try {
-        // Upload media file to server
-        const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType);
+        const uploaded = await mediaService.uploadFile(params.uri, params.name, params.mimeType, {
+          size: params.size,
+          onProgress: (percent) => setUploadProgress(localId, percent),
+        });
 
         // Send via chatService / WebSocket / REST
         const sent = await chatService.sendMessage({
@@ -424,6 +479,8 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           attachmentUrl: uploaded.fileUrl,
           attachmentName: uploaded.fileName || params.name,
           attachmentSize: uploaded.fileSize || params.size,
+          mediaKey: uploaded.mediaKey,
+          mediaMime: uploaded.mediaMime,
         });
 
         setMessages((prev) =>
@@ -432,10 +489,13 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
               ? {
                   ...m,
                   id: sent.id || m.id,
-                  status: 'sent',
+                  status: m.status === 'sending' ? 'sent' : m.status,
                   timestamp: sent.timestamp || m.timestamp,
                   attachmentUrl: sent.attachmentUrl || uploaded.fileUrl,
                   messageType: sent.messageType || uploaded.messageType || params.messageType,
+                  mediaKey: uploaded.mediaKey,
+                  mediaMime: uploaded.mediaMime,
+                  uploadProgress: undefined,
                 }
               : m
           )
@@ -443,11 +503,11 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       } catch (err) {
         console.error('Failed to send media message:', err);
         setMessages((prev) =>
-          prev.map((m) => (m.id === localId ? { ...m, status: 'failed' } : m))
+          prev.map((m) => (m.id === localId ? { ...m, status: 'failed', uploadProgress: undefined } : m))
         );
       }
     },
-    [userId, currentUserId]
+    [userId, currentUserId, setUploadProgress]
   );
 
   const retryMessage = useCallback(
@@ -462,30 +522,37 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         let finalName = failedMessage.attachmentName;
         let finalSize = failedMessage.attachmentSize;
         let finalType = failedMessage.messageType;
+        let finalKey = failedMessage.mediaKey;
+        let finalMime = failedMessage.mediaMime;
 
         // If it's a media message whose upload failed previously
-        if (
-          failedMessage.attachmentUrl &&
-          (failedMessage.attachmentUrl.startsWith('file:') ||
-            failedMessage.attachmentUrl.startsWith('content:') ||
-            failedMessage.attachmentUrl.startsWith('ph:'))
-        ) {
+        if (isDeviceUri(failedMessage.attachmentUrl)) {
           const uploaded = await mediaService.uploadFile(
-            failedMessage.attachmentUrl,
-            failedMessage.attachmentName || `photo_${Date.now()}.jpg`
+            failedMessage.attachmentUrl!,
+            failedMessage.attachmentName || `photo_${Date.now()}.jpg`,
+            undefined,
+            {
+              size: failedMessage.attachmentSize,
+              onProgress: (percent) => setUploadProgress(failedMessage.id, percent),
+            }
           );
           finalUrl = uploaded.fileUrl;
           finalName = uploaded.fileName;
           finalSize = uploaded.fileSize;
           finalType = uploaded.messageType || finalType;
+          finalKey = uploaded.mediaKey;
+          finalMime = uploaded.mediaMime;
         }
 
+        const { localUri: _localUri, uploadProgress: _progress, ...wireMessage } = failedMessage;
         const sent = await chatService.retrySendMessage({
-          ...failedMessage,
+          ...wireMessage,
           attachmentUrl: finalUrl,
           attachmentName: finalName,
           attachmentSize: finalSize,
           messageType: finalType,
+          mediaKey: finalKey,
+          mediaMime: finalMime,
         });
 
         setMessages((prev) =>
@@ -498,6 +565,10 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
                   timestamp: sent.timestamp || m.timestamp,
                   attachmentUrl: sent.attachmentUrl || finalUrl,
                   messageType: sent.messageType || finalType,
+                  mediaKey: finalKey,
+                  mediaMime: finalMime,
+                  localUri: m.localUri ?? (isDeviceUri(failedMessage.attachmentUrl) ? failedMessage.attachmentUrl : undefined),
+                  uploadProgress: undefined,
                 }
               : m
           )
@@ -505,11 +576,13 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       } catch (err) {
         console.error('Failed to retry message:', err);
         setMessages((prev) =>
-          prev.map((m) => (m.id === failedMessage.id ? { ...m, status: 'failed' } : m))
+          prev.map((m) =>
+            m.id === failedMessage.id ? { ...m, status: 'failed', uploadProgress: undefined } : m
+          )
         );
       }
     },
-    [userId]
+    [userId, setUploadProgress]
   );
 
   const editMessage = useCallback(
@@ -527,7 +600,14 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       );
 
       try {
-        const updated = await chatService.editMessage(messageId, trimmed, userId, false);
+        const original = previousMessages.find((m) => m.id === messageId);
+        const updated = await chatService.editMessage(
+          messageId,
+          trimmed,
+          userId,
+          false,
+          original?.mediaKey ? { key: original.mediaKey, mime: original.mediaMime } : undefined
+        );
         setMessages((prev) =>
           prev.map((m) =>
             m.id === messageId
@@ -591,11 +671,38 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     []
   );
 
+  /**
+   * "Clear chat" for the current user only. The list empties immediately; the server then hides
+   * every message of this conversation from this user (the contact keeps their copy), so it stays
+   * cleared after refreshes, restarts and on reinstall. Restores the messages and rethrows when the
+   * server request fails, so the caller can tell the user.
+   */
   const clearConversation = useCallback(async () => {
     if (!userId) return;
-    await chatService.clearChat(userId);
+    const snapshot = messagesRef.current;
+
+    historyGenerationRef.current += 1;
+    syncInFlightRef.current = null; // the next sync must not reuse a pre-clear request
+    hydratedRef.current = true;
     setMessages([]);
-  }, [userId]);
+
+    try {
+      await chatService.clearChat(userId);
+    } catch (err) {
+      if (isMountedRef.current) {
+        // Put the messages back, keeping anything that arrived while the request was in flight.
+        setMessages((prev) => (prev.length === 0 ? snapshot : dedupeMessages([...snapshot, ...prev])));
+      }
+      throw err;
+    }
+
+    // Requests started while the clear was in flight may have read the history before it was
+    // cleared on the server: invalidate them as well.
+    historyGenerationRef.current += 1;
+    syncInFlightRef.current = null;
+    cacheStore.set(cacheKey, cacheableMessages(messagesRef.current));
+    notifyConversationCleared({ contactId: userId });
+  }, [userId, cacheKey]);
 
   return {
     partner,

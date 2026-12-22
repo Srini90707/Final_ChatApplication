@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Modal, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
+import { toVideoSource } from '@/services/media/mediaService';
 import { styles } from './VideoPlayerModal.styles';
 
 export interface VideoPlayerModalProps {
@@ -18,7 +19,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   title = 'Video',
   onClose,
 }) => {
-  const player = useVideoPlayer(videoUrl, (p) => {
+  // Same cached source as the inline preview, so playback starts from the bytes already on disk.
+  const source = useMemo(() => toVideoSource(videoUrl), [videoUrl]);
+  const player = useVideoPlayer(source, (p) => {
     p.loop = false;
   });
 

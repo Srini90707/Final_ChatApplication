@@ -67,6 +67,38 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const insets = useSafeAreaInsets();
   const cameraScale = useSharedValue(1);
 
+  // All hooks run on every render, before the early return below: calling them only for the
+  // full header broke the Rules of Hooks ("Rendered more hooks than during the previous render").
+  // Stretch animation when pulling down
+  const headerAnimatedStyle = useAnimatedStyle(() => {
+    if (!scrollY) return {};
+    const y = scrollY.value;
+    if (y < 0) {
+      const scale = 1 + -y / 200;
+      return {
+        transform: [{ scale }, { translateY: y / 2 }],
+      };
+    }
+    return {};
+  });
+
+  // Avatar scale animation on scroll
+  const avatarAnimatedStyle = useAnimatedStyle(() => {
+    if (!scrollY) return {};
+    const y = scrollY.value;
+    if (y > 0) {
+      const scale = interpolate(y, [0, 120], [1, 0.88], 'clamp');
+      return {
+        transform: [{ scale }],
+      };
+    }
+    return {};
+  });
+
+  const cameraAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: cameraScale.value }],
+  }));
+
   // If title is passed (e.g. in EditProfileScreen), render the compact navigation bar
   if (title) {
     return (
@@ -109,47 +141,17 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
     );
   }
 
-  // Stretch animation when pulling down
-  const headerAnimatedStyle = useAnimatedStyle(() => {
-    if (!scrollY) return {};
-    const y = scrollY.value;
-    if (y < 0) {
-      const scale = 1 + -y / 200;
-      return {
-        transform: [{ scale }, { translateY: y / 2 }],
-      };
-    }
-    return {};
-  });
-
-  // Avatar scale animation on scroll
-  const avatarAnimatedStyle = useAnimatedStyle(() => {
-    if (!scrollY) return {};
-    const y = scrollY.value;
-    if (y > 0) {
-      const scale = interpolate(y, [0, 120], [1, 0.88], 'clamp');
-      return {
-        transform: [{ scale }],
-      };
-    }
-    return {};
-  });
-
   const handleAvatarPress = () => {
     onAvatarPress?.();
   };
 
   const handleCameraPressIn = () => {
-    cameraScale.value = withSpring(0.88, { damping: 15, stiffness: 350 });
+    cameraScale.set(withSpring(0.88, { damping: 15, stiffness: 350 }));
   };
 
   const handleCameraPressOut = () => {
-    cameraScale.value = withSpring(1, { damping: 15, stiffness: 350 });
+    cameraScale.set(withSpring(1, { damping: 15, stiffness: 350 }));
   };
-
-  const cameraAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: cameraScale.value }],
-  }));
 
   const formattedPhone = formatDisplayPhone(phone || undefined);
 
@@ -204,7 +206,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               <Image source={{ uri: profileImageUri }} style={styles.avatarImage} />
             ) : (
               <LinearGradient
-                colors={['#2575E6', '#5B5BF0']}
+                colors={['#5465F0', '#8B6CF0']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.avatarFallback}
@@ -234,7 +236,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             accessibilityLabel="Update photo"
           >
             <LinearGradient
-              colors={['#2575E6', '#5B5BF0']}
+              colors={['#5465F0', '#8B6CF0']}
               style={styles.cameraGradient}
             >
               <Ionicons name="camera" size={14} color="#FFFFFF" />
@@ -300,7 +302,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#E8EEF5',
+    borderColor: '#ECEEF7',
     backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -408,7 +410,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 10,
     elevation: 8,
-    backgroundColor: '#EBF3FE',
+    backgroundColor: '#ECEFFD',
     overflow: 'hidden',
   },
   avatarImage: {
@@ -448,7 +450,7 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2575E6',
+    shadowColor: '#5465F0',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.28,
     shadowRadius: 6,

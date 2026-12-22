@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     right: 20,
     bottom: 96, // Floats comfortably above the bottom tab bar
     zIndex: 99,
-    shadowColor: '#2575E6',
+    shadowColor: '#5465F0',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.38,
     shadowRadius: 14,

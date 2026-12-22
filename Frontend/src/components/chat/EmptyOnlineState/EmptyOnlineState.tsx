@@ -21,15 +21,15 @@ export const EmptyOnlineState: React.FC<EmptyOnlineStateProps> = ({
         style={[
           styles.iconCircle,
           {
-            backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-            borderColor: isDark ? '#334155' : '#E2E8F0',
+            backgroundColor: isDark ? '#2A2F4F' : '#EEF0F8',
+            borderColor: isDark ? '#3A4063' : '#E3E6F2',
           },
         ]}
       >
         <Ionicons
           name="people-outline"
           size={34}
-          color={isDark ? '#94A3B8' : '#64748B'}
+          color={isDark ? '#9AA0BD' : '#646B8C'}
         />
         {/* Clean green status indicator dot */}
         <View style={styles.onlineDot} />
@@ -47,8 +47,8 @@ export const EmptyOnlineState: React.FC<EmptyOnlineStateProps> = ({
           style={[
             styles.viewAllButton,
             {
-              backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-              borderColor: isDark ? '#334155' : '#E2E8F0',
+              backgroundColor: isDark ? '#2A2F4F' : '#EEF0F8',
+              borderColor: isDark ? '#3A4063' : '#E3E6F2',
             },
           ]}
           onPress={onViewAll}
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: '#10B981',
+    backgroundColor: '#14B8A6',
     borderWidth: 2.5,
     borderColor: '#FFFFFF',
   },
@@ -114,6 +114,6 @@ const styles = StyleSheet.create({
   viewAllButtonText: {
     fontSize: 13.5,
     fontWeight: '600',
-    color: '#1D75FD',
+    color: '#5465F0',
   },
 });

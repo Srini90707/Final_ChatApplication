@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { BufferOptions, useVideoPlayer, VideoView } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
-import { formatFileSize, getAttachmentUrl } from '@/services/media/mediaService';
+import { formatFileSize, getAttachmentUrl, toVideoSource } from '@/services/media/mediaService';
 import { MessageStatus } from '@/types/chat';
 import { VideoPlayerModal } from '../VideoPlayerModal/VideoPlayerModal';
 import { styles } from './VideoMessagePlayer.styles';
@@ -18,21 +18,36 @@ export interface VideoMessagePlayerProps {
   attachmentName?: string;
   attachmentSize?: number;
   status?: MessageStatus;
+  /** 0-100 while the video is being uploaded. */
+  uploadProgress?: number;
 }
+
+/**
+ * The inline preview is paused and only shows the first frame. By default players buffer ~20 s
+ * ahead even while paused, so every video bubble on screen was downloading a large chunk of its
+ * video. One second is enough for the poster frame.
+ */
+const PREVIEW_BUFFER_OPTIONS: BufferOptions = {
+  preferredForwardBufferDuration: 1,
+  minBufferForPlayback: 1,
+};
 
 export const VideoMessagePlayer: React.FC<VideoMessagePlayerProps> = ({
   sourceUrl,
   attachmentName,
   attachmentSize,
   status,
+  uploadProgress,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const resolvedUrl = useMemo(() => getAttachmentUrl(sourceUrl), [sourceUrl]);
+  const source = useMemo(() => toVideoSource(resolvedUrl), [resolvedUrl]);
 
-  const previewPlayer = useVideoPlayer(resolvedUrl, (p) => {
+  const previewPlayer = useVideoPlayer(source, (p) => {
     p.loop = false;
     p.muted = true;
     try {
+      p.bufferOptions = PREVIEW_BUFFER_OPTIONS;
       p.pause();
     } catch {}
   });
@@ -89,7 +104,11 @@ export const VideoMessagePlayer: React.FC<VideoMessagePlayerProps> = ({
           <View style={styles.sendingOverlay}>
             <View style={styles.sendingPill}>
               <ActivityIndicator size="small" color="#FFFFFF" />
-              <Text style={styles.sendingText}>Uploading video...</Text>
+              <Text style={styles.sendingText}>
+                {uploadProgress !== undefined && uploadProgress < 100
+                  ? `Uploading ${uploadProgress}%`
+                  : 'Sending...'}
+              </Text>
             </View>
           </View>
         )}

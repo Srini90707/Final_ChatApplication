@@ -34,6 +34,24 @@ import { ThemeMode, useTheme, useThemedStyles } from '@/theme';
 import { BackendUserDto } from '@/types/auth';
 import { formatDisplayPhone } from '@/utils/phoneUtils';
 import { createStyles } from './ProfileScreen.styles';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+
+/**
+ * Profile photos are embedded in every friends, chat and group list the server returns, so they
+ * are stored small: 320x320 JPEG (~20-40 KB) instead of the full camera resolution (often 1-2 MB),
+ * which made each chat-list load download megabytes per contact.
+ */
+const AVATAR_SIZE_PX = 320;
+
+async function toAvatarBase64(uri?: string): Promise<string | null> {
+  if (!uri) return null;
+  const result = await manipulateAsync(uri, [{ resize: { width: AVATAR_SIZE_PX, height: AVATAR_SIZE_PX } }], {
+    compress: 0.7,
+    format: SaveFormat.JPEG,
+    base64: true,
+  });
+  return result.base64 || null;
+}
 
 const getInitials = (name?: string | null): string => {
   if (!name || !name.trim()) return 'VV';
@@ -45,11 +63,11 @@ const getInitials = (name?: string | null): string => {
 };
 
 const STATUS_PRESETS = [
-  { label: 'Available', color: '#10B981' },
+  { label: 'Available', color: '#14B8A6' },
   { label: 'Busy', color: '#EF4444' },
-  { label: 'At Work', color: '#3B82F6' },
+  { label: 'At Work', color: '#6B7AF5' },
   { label: 'In a Meeting', color: '#F59E0B' },
-  { label: 'Sleeping', color: '#8B5CF6' },
+  { label: 'Sleeping', color: '#9B7CF3' },
   { label: 'Urgent calls only', color: '#EC4899' },
 ];
 
@@ -72,8 +90,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const styles = useThemedStyles(createStyles);
   const isDark = theme.isDark;
 
-  const iconColor = '#1D68FD';
-  const chevronColor = isDark ? '#64748B' : '#0F172A';
+  const iconColor = '#5465F0';
+  const chevronColor = isDark ? '#646B8C' : '#1F2440';
 
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
@@ -93,7 +111,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BackendUserDto[]>([]);
   const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
-  const [unblockingIds, setUnblockingIds] = useState<Record<string, boolean>>({});
 
   // Retrieve latest profile details from the database on mount
   const hasFetchedRef = useRef(false);
@@ -267,14 +284,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.6,
-        base64: true,
+        quality: 1,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
-        const asset = res.assets[0];
-        if (asset.base64) {
-          await handleSaveProfileImage(asset.base64);
+        const avatar = await toAvatarBase64(res.assets[0].uri);
+        if (avatar) {
+          await handleSaveProfileImage(avatar);
         }
       }
     } catch (err) {
@@ -298,14 +314,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       const res = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.6,
-        base64: true,
+        quality: 1,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
-        const asset = res.assets[0];
-        if (asset.base64) {
-          await handleSaveProfileImage(asset.base64);
+        const avatar = await toAvatarBase64(res.assets[0].uri);
+        if (avatar) {
+          await handleSaveProfileImage(avatar);
         }
       }
     } catch (err) {
@@ -402,16 +417,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           style: 'default',
           onPress: async () => {
             const num = targetUser.number;
-            setUnblockingIds((prev) => ({ ...prev, [num]: true }));
+            // Optimistic: the contact leaves the blocked list immediately and comes back if the
+            // server refuses.
+            setBlockedUsers((prev) => prev.filter((u) => u.number !== num));
             try {
               await connectionApi.unblockUser(num);
-              setBlockedUsers((prev) => prev.filter((u) => u.number !== num));
-              Alert.alert('Unblocked', `${targetUser.name || 'Contact'} has been unblocked.`);
             } catch (err: any) {
-              const msg = err?.message || 'Failed to unblock. Please try again.';
-              Alert.alert('Error', msg);
-            } finally {
-              setUnblockingIds((prev) => ({ ...prev, [num]: false }));
+              setBlockedUsers((prev) =>
+                prev.some((u) => u.number === num) ? prev : [targetUser, ...prev]
+              );
+              Alert.alert('Error', err?.message || 'Failed to unblock. Please try again.');
             }
           },
         },
@@ -437,7 +452,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             onPress={handleBack}
             activeOpacity={0.7}
           >
-            <Ionicons name="arrow-back" size={20} color={isDark ? '#F8FAFC' : '#0F172A'} />
+            <Ionicons name="arrow-back" size={20} color={isDark ? '#F5F6FC' : '#1F2440'} />
           </TouchableOpacity>
           <Text style={styles.navTitle}>Profile</Text>
           <View style={styles.navRightSpacer} />
@@ -479,7 +494,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               onPress={handleBack}
               activeOpacity={0.7}
             >
-              <Ionicons name="arrow-back" size={20} color={isDark ? '#F8FAFC' : '#0F172A'} />
+              <Ionicons name="arrow-back" size={20} color={isDark ? '#F5F6FC' : '#1F2440'} />
             </TouchableOpacity>
             <Text style={styles.navTitle}>Profile</Text>
             <View style={styles.navRightSpacer} />
@@ -500,7 +515,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 <Image source={{ uri: profileImageUri }} style={styles.avatarImage} />
               ) : (
                 <LinearGradient
-                  colors={['#1D68FD', '#2563EB']}
+                  colors={['#5465F0', '#4F5FE6']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.avatarCircle}
@@ -649,7 +664,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="shield-checkmark-outline" size={15} color="#64748B" />
+          <Ionicons name="shield-checkmark-outline" size={15} color="#646B8C" />
           <Text style={styles.footerText}>ChatApp v1.0.0 • Secure & Encrypted</Text>
         </View>
       </ScrollView>
@@ -701,7 +716,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                     <Ionicons
                       name="checkmark"
                       size={18}
-                      color="#1D68FD"
+                      color="#5465F0"
                       style={{ marginLeft: 'auto' }}
                     />
                   )}
@@ -775,7 +790,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 onPress={() => handleSelectTheme('dark')}
                 activeOpacity={0.7}
               >
-                <Ionicons name="moon-outline" size={24} color="#6366F1" style={{ marginRight: 12 }} />
+                <Ionicons name="moon-outline" size={24} color="#6A66EE" style={{ marginRight: 12 }} />
                 <View style={styles.themeOptionContent}>
                   <Text style={styles.themeOptionLabel}>Dark Theme</Text>
                   <Text style={styles.themeOptionDesc}>
@@ -847,7 +862,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 <Ionicons
                   name="person-outline"
                   size={18}
-                  color={isInputFocused ? iconColor : (isDark ? '#64748B' : '#94A3B8')}
+                  color={isInputFocused ? iconColor : (isDark ? '#646B8C' : '#9AA0BD')}
                 />
                 <TextInput
                   style={styles.editModalInput}
@@ -857,7 +872,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                     if (nameError) setNameError(null);
                   }}
                   placeholder="Enter full name"
-                  placeholderTextColor={isDark ? '#64748B' : '#94A3B8'}
+                  placeholderTextColor={isDark ? '#646B8C' : '#9AA0BD'}
                   autoFocus
                   maxLength={50}
                   onFocus={() => setIsInputFocused(true)}
@@ -1002,20 +1017,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
             {isLoadingBlocked ? (
               <View style={{ paddingVertical: 30, alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#1D68FD" />
+                <ActivityIndicator size="small" color="#5465F0" />
               </View>
             ) : blockedUsers.length === 0 ? (
               <View style={{ paddingVertical: 24, alignItems: 'center' }}>
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={36}
-                  color={isDark ? '#64748B' : '#94A3B8'}
+                  color={isDark ? '#646B8C' : '#9AA0BD'}
                   style={{ marginBottom: 8 }}
                 />
                 <Text
                   style={{
                     fontSize: 14,
-                    color: isDark ? '#94A3B8' : '#64748B',
+                    color: isDark ? '#9AA0BD' : '#646B8C',
                     textAlign: 'center',
                   }}
                 >
@@ -1033,7 +1048,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                       justifyContent: 'space-between',
                       paddingVertical: 10,
                       borderBottomWidth: 1,
-                      borderBottomColor: isDark ? '#1E2D4A' : '#F1F5F9',
+                      borderBottomColor: isDark ? '#1E2D4A' : '#EEF0F8',
                     }}
                   >
                     <View style={{ flex: 1, marginRight: 10 }}>
@@ -1041,7 +1056,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                         style={{
                           fontSize: 15,
                           fontWeight: '700',
-                          color: isDark ? '#F8FAFC' : '#0F172A',
+                          color: isDark ? '#F5F6FC' : '#1F2440',
                         }}
                       >
                         {bu.name || 'Unknown Contact'}
@@ -1049,7 +1064,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                       <Text
                         style={{
                           fontSize: 12.5,
-                          color: isDark ? '#94A3B8' : '#64748B',
+                          color: isDark ? '#9AA0BD' : '#646B8C',
                         }}
                       >
                         {formatDisplayPhone(bu.number)}
@@ -1061,23 +1076,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                         paddingHorizontal: 12,
                         paddingVertical: 6,
                         borderRadius: 10,
-                        backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+                        backgroundColor: isDark ? '#2A2F4F' : '#EEF0FE',
                       }}
-                      disabled={unblockingIds[bu.number]}
                     >
-                      {unblockingIds[bu.number] ? (
-                        <ActivityIndicator size="small" color="#1D68FD" />
-                      ) : (
-                        <Text
-                          style={{
-                            fontSize: 13,
-                            fontWeight: '700',
-                            color: '#1D68FD',
-                          }}
-                        >
-                          Unblock
-                        </Text>
-                      )}
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: '#5465F0',
+                        }}
+                      >
+                        Unblock
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 ))}

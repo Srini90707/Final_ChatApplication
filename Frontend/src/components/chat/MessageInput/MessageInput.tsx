@@ -6,7 +6,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { RecordingPresets, requestRecordingPermissionsAsync, useAudioRecorder } from 'expo-audio';
+import {
+  RecordingOptions,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  useAudioRecorder,
+} from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +24,22 @@ import { Message, MessageType } from '@/types/chat';
 import { isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { createStyles } from './MessageInput.styles';
 import { haptics } from '@/utils/haptics';
+
+/**
+ * Voice-note recording: mono AAC at 48 kbps. HIGH_QUALITY is stereo 128 kbps (music quality),
+ * which made every voice note ~2.7x larger to upload and download with no audible gain for speech.
+ */
+const VOICE_NOTE_RECORDING: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  numberOfChannels: 1,
+  bitRate: 48000,
+};
+
+/**
+ * iOS re-encodes picked/recorded videos at this quality before handing them over. The default
+ * (High) keeps full camera resolution, i.e. tens of MB per minute to upload. (Android ignores it.)
+ */
+const VIDEO_PICKER_QUALITY = ImagePicker.UIImagePickerControllerQualityType.Medium;
 
 export interface SendMediaParams {
   uri: string;
@@ -37,6 +58,8 @@ export interface MessageInputProps {
   onCancelEdit?: () => void;
   disabled?: boolean;
   placeholder?: string;
+  /** Called with the input text whenever it changes (drives the typing indicator). */
+  onTextChange?: (text: string) => void;
 }
 
 export const MessageInput: React.FC<MessageInputProps> = ({
@@ -47,16 +70,21 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   onCancelEdit,
   disabled = false,
   placeholder = 'Type a message...',
+  onTextChange,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [text, setText] = useState('');
   const [showAttachSheet, setShowAttachSheet] = useState(false);
+  // Every change, including the input being cleared after a send, reaches the typing indicator.
+  useEffect(() => {
+    onTextChange?.(text);
+  }, [text, onTextChange]);
 
   // Audio recording state
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder(VOICE_NOTE_RECORDING);
 
   useEffect(() => {
     let timer: any = null;
@@ -107,6 +135,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         quality: 0.8,
+        videoQuality: VIDEO_PICKER_QUALITY,
         allowsEditing: false,
       });
 
@@ -182,6 +211,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ['videos'],
         videoMaxDuration: 60,
+        videoQuality: VIDEO_PICKER_QUALITY,
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
@@ -354,7 +384,7 @@ const QUICK_STICKERS = [
     {
       label: 'Photo & Video Library',
       icon: 'images-outline',
-      color: '#8B5CF6',
+      color: '#9B7CF3',
       onPress: handlePickMedia,
     },
     {
@@ -372,19 +402,19 @@ const QUICK_STICKERS = [
     {
       label: 'Audio File',
       icon: 'musical-notes-outline',
-      color: '#06B6D4',
+      color: '#22B8C9',
       onPress: handlePickAudio,
     },
     {
       label: 'Document / PDF',
       icon: 'document-text-outline',
-      color: '#3B82F6',
+      color: '#6B7AF5',
       onPress: handlePickDocument,
     },
     {
       label: 'Current Location',
       icon: 'location-outline',
-      color: '#10B981',
+      color: '#14B8A6',
       onPress: handleShareLocation,
     },
   ];
@@ -529,9 +559,9 @@ const QUICK_STICKERS = [
           <View
             style={{
               height: 220,
-              backgroundColor: theme.isDark ? '#0F172A' : '#FFFFFF',
+              backgroundColor: theme.isDark ? '#1F2440' : '#FFFFFF',
               borderTopWidth: 1,
-              borderTopColor: theme.isDark ? '#1E293B' : '#E5EAF5',
+              borderTopColor: theme.isDark ? '#2A2F4F' : '#E6E8F5',
               paddingHorizontal: 12,
               paddingTop: 8,
             }}
@@ -543,7 +573,7 @@ const QUICK_STICKERS = [
                   paddingHorizontal: 14,
                   paddingVertical: 6,
                   borderRadius: 999,
-                  backgroundColor: pickerTab === 'emoji' ? '#2563EB' : (theme.isDark ? '#1E293B' : '#F1F5F9'),
+                  backgroundColor: pickerTab === 'emoji' ? '#4F5FE6' : (theme.isDark ? '#2A2F4F' : '#EEF0F8'),
                 }}
               >
                 <Text style={{ fontSize: 13, fontWeight: '600', color: pickerTab === 'emoji' ? '#FFFFFF' : theme.colors.textSecondary }}>
@@ -556,7 +586,7 @@ const QUICK_STICKERS = [
                   paddingHorizontal: 14,
                   paddingVertical: 6,
                   borderRadius: 999,
-                  backgroundColor: pickerTab === 'sticker' ? '#2563EB' : (theme.isDark ? '#1E293B' : '#F1F5F9'),
+                  backgroundColor: pickerTab === 'sticker' ? '#4F5FE6' : (theme.isDark ? '#2A2F4F' : '#EEF0F8'),
                 }}
               >
                 <Text style={{ fontSize: 13, fontWeight: '600', color: pickerTab === 'sticker' ? '#FFFFFF' : theme.colors.textSecondary }}>
@@ -588,7 +618,7 @@ const QUICK_STICKERS = [
                         alignItems: 'center',
                         paddingVertical: 10,
                         borderRadius: 14,
-                        backgroundColor: theme.isDark ? '#1E293B' : '#F8FAFF',
+                        backgroundColor: theme.isDark ? '#2A2F4F' : '#F7F8FF',
                       }}
                     >
                       <Text style={{ fontSize: 32 }}>{sticker}</Text>

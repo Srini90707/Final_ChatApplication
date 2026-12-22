@@ -1,7 +1,11 @@
 import { API_CONFIG, AUTH_ENDPOINTS } from '@/config/api';
 import { serverConfigService } from '@/services/config/serverConfigService';
 import { storageService } from '@/services/storage/storageService';
+import { isJwtExpiringSoon } from '@/utils/jwt';
 import { ApiError } from './apiError';
+
+/** Refresh the access token when it has less than this long left. */
+const TOKEN_REFRESH_LEEWAY_MS = 60_000;
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -37,6 +41,40 @@ class ApiClient {
     this.onSessionExpiredCallback = callback;
   }
 
+  /** The stored access token, if signed in. */
+  async getAccessToken(): Promise<string | null> {
+    const session = await storageService.getAuthSession();
+    if (session?.token) return session.token;
+    return (await storageService.getItem('chat_auth_access_token')) || null;
+  }
+
+  /**
+   * An access token that stays valid for at least `minValidityMs`: refreshes ahead of expiry so
+   * requests, uploads and the WebSocket handshake do not have to fail with 401 first. If the
+   * refresh cannot reach the server, the current token is returned and the server decides.
+   */
+  async getValidAccessToken(minValidityMs = TOKEN_REFRESH_LEEWAY_MS): Promise<string | null> {
+    const token = await this.getAccessToken();
+    if (!token || !isJwtExpiringSoon(token, minValidityMs)) {
+      return token;
+    }
+    const refreshed = await this.rotateTokens();
+    return refreshed ?? (await this.getAccessToken());
+  }
+
+  /**
+   * Forces a token refresh (after a 401 / rejected socket handshake). Concurrent callers share
+   * one refresh. Returns the new access token, or null if the session could not be refreshed.
+   */
+  refreshAccessToken(): Promise<string | null> {
+    return this.rotateTokens();
+  }
+
+  /**
+   * Exchanges the refresh token for a new access token AND a new refresh token. The server makes
+   * refresh tokens single use, so the new refresh token must always replace the old one, and two
+   * refreshes must never run at once (the second would replay a used token and end the session).
+   */
   private async rotateTokens(): Promise<string | null> {
     if (this.refreshPromise) {
       return this.refreshPromise;
@@ -46,36 +84,45 @@ class ApiClient {
       try {
         const session = await storageService.getAuthSession();
         if (!session?.refreshToken) {
-          await storageService.clearAuthSession();
-          this.onSessionExpiredCallback?.();
+          await this.expireSession();
           return null;
         }
 
-        const refreshResponse = await fetch(`${this.baseUrl}${AUTH_ENDPOINTS.JWT_REFRESH}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({ refreshToken: session.refreshToken }),
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT_MS);
+        let refreshResponse: Response;
+        try {
+          refreshResponse = await fetch(`${this.baseUrl}${AUTH_ENDPOINTS.JWT_REFRESH}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ refreshToken: session.refreshToken }),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeoutId);
+        }
 
+        if (refreshResponse.status === 401 || refreshResponse.status === 403) {
+          // Refresh token expired, revoked, or reused: the session is over.
+          await this.expireSession();
+          return null;
+        }
         if (!refreshResponse.ok) {
-          await storageService.clearAuthSession();
-          this.onSessionExpiredCallback?.();
+          // 5xx / proxy error while the server restarts: keep the session and try again later.
           return null;
         }
 
         const data = await refreshResponse.json();
-        if (data?.accessToken) {
+        if (data?.accessToken && data?.refreshToken) {
           await storageService.updateTokens(data.accessToken, data.refreshToken);
           return data.accessToken as string;
         }
-
-        await storageService.clearAuthSession();
-        this.onSessionExpiredCallback?.();
         return null;
       } catch {
+        // Offline / timeout: keep the session; the next request will retry the refresh.
         return null;
       } finally {
         this.refreshPromise = null;
@@ -83,6 +130,32 @@ class ApiClient {
     })();
 
     return this.refreshPromise;
+  }
+
+  private async expireSession(): Promise<void> {
+    await storageService.clearAuthSession();
+    this.onSessionExpiredCallback?.();
+  }
+
+  /**
+   * Revokes the refresh token on the server (logout). Best effort with a short timeout: logout
+   * must never hang on a slow or unreachable server.
+   */
+  async revokeSession(refreshToken: string): Promise<void> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    try {
+      await fetch(`${this.baseUrl}${AUTH_ENDPOINTS.JWT_LOGOUT}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        signal: controller.signal,
+      });
+    } catch {
+      // Offline: the refresh token still expires on its own.
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
@@ -117,12 +190,11 @@ class ApiClient {
       ...(customHeaders as Record<string, string>),
     };
 
+    let sentToken: string | null = null;
     if (requiresAuth) {
-      const session = await storageService.getAuthSession();
-      const directToken = !session?.token ? await storageService.getItem('chat_auth_access_token') : null;
-      const token = session?.token || directToken;
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
+      sentToken = await this.getValidAccessToken();
+      if (sentToken) {
+        headers.Authorization = `Bearer ${sentToken}`;
       }
     }
 
@@ -141,18 +213,43 @@ class ApiClient {
         signal: controller.signal,
       });
 
+      // Read the whole body before clearing the timeout: a connection that stalls or drops
+      // mid-body must fail (timeout / network error), never look like a successful empty reply.
+      const raw = await response.text();
       clearTimeout(timeoutId);
 
-      const data = await response.json().catch(() => null);
+      let data: any = null;
+      if (raw) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          const contentType = (response.headers.get('content-type') || '').toLowerCase();
+          const isTextReply = contentType.startsWith('text/plain');
+          if (response.ok && !isTextReply) {
+            // Truncated JSON, or an HTML page from a proxy / captive portal / tunnel: treating it
+            // as "no data" made callers replace real data with an empty result.
+            throw new ApiError(
+              'The server sent an invalid response. Please try again.',
+              response.status,
+              'INVALID_RESPONSE'
+            );
+          }
+          data = response.ok ? raw : null; // plain-text endpoints keep working
+        }
+      }
 
       if (!response.ok) {
         if (
           response.status === 401 &&
           requiresAuth &&
+          sentToken &&
           !_retry &&
           endpoint !== AUTH_ENDPOINTS.JWT_REFRESH
         ) {
-          const newToken = await this.rotateTokens();
+          // Another request may already have rotated the tokens while this one was in flight:
+          // then just retry with the new token instead of spending the refresh token again.
+          const current = await this.getAccessToken();
+          const newToken = current && current !== sentToken ? current : await this.rotateTokens();
           if (newToken) {
             return this.request<T>(endpoint, {
               ...options,
@@ -161,9 +258,13 @@ class ApiClient {
           }
         }
 
+        // The backend's error handler answers {"error": "..."}; other endpoints use "message".
         const errorMsg =
-          data?.message || `Request failed with status ${response.status}`;
-        throw new ApiError(errorMsg, response.status, data?.code);
+          (typeof data?.message === 'string' && data.message) ||
+          (typeof data?.error === 'string' && data.error) ||
+          `Request failed with status ${response.status}`;
+        const details = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+        throw new ApiError(errorMsg, response.status, data?.code, details);
       }
 
       return data as T;

@@ -46,13 +46,13 @@ const SIZE_MAP: Record<string, number> = {
 };
 
 const GRADIENT_PALETTES: [string, string][] = [
-  ['#2575E6', '#5B5BF0'], // Blue to Indigo
-  ['#8B5CF6', '#EC4899'], // Purple to Pink
-  ['#06B6D4', '#3B82F6'], // Cyan to Blue
-  ['#10B981', '#059669'], // Emerald to Forest
+  ['#5465F0', '#8B6CF0'], // Blue to Indigo
+  ['#9B7CF3', '#EC4899'], // Purple to Pink
+  ['#22B8C9', '#6B7AF5'], // Cyan to Blue
+  ['#14B8A6', '#0F9488'], // Emerald to Forest
   ['#F59E0B', '#EF4444'], // Amber to Rose
   ['#EC4899', '#F43F5E'], // Pink to Rose
-  ['#6366F1', '#A855F7'], // Indigo to Purple
+  ['#6A66EE', '#A855F7'], // Indigo to Purple
 ];
 
 const getInitials = (name?: string | null): string => {
@@ -122,7 +122,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
         />
       ) : isGroup ? (
         <LinearGradient
-          colors={['#2575E6', '#5B5BF0']}
+          colors={['#5465F0', '#8B6CF0']}
           style={[styles.gradientFallback, { width: resolvedSize, height: resolvedSize, borderRadius: resolvedSize / 2 }]}
         >
           <Ionicons name="people" size={Math.round(resolvedSize * 0.44)} color="#FFFFFF" />

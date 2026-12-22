@@ -1,3 +1,4 @@
+import { withDecryptedText } from '@/services/media/mediaEnvelope';
 import { GROUP_ENDPOINTS } from '@/config/api';
 import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
@@ -10,6 +11,7 @@ import {
 } from '@/types/group';
 import { Message } from '@/types/chat';
 import { cryptoService } from '@/services/crypto/cryptoService';
+import { groupCrypto } from '@/services/crypto/groupCrypto';
 
 class GroupApi {
   private async getCurrentUserId(): Promise<string | undefined> {
@@ -76,6 +78,14 @@ class GroupApi {
   }
 
   /**
+   * "Clear chat" for the current user only: the server hides every message currently in the
+   * group from this user. Other members keep their history.
+   */
+  async clearGroupChat(groupId: string): Promise<void> {
+    await apiClient.delete<void>(GROUP_ENDPOINTS.MESSAGES(groupId));
+  }
+
+  /**
    * Retrieve ACCEPTED friends who are NOT yet members of this group.
    * Powers the member picker to guarantee only eligible accepted friends are shown.
    */
@@ -99,12 +109,15 @@ class GroupApi {
       },
     });
     if (res && Array.isArray(res.content)) {
-      res.content = res.content.map((m) => {
-        if (m.text && cryptoService.isEncrypted(m.text)) {
-          return { ...m, text: cryptoService.decryptGroupMessage(m.text, groupId) };
-        }
-        return m;
-      });
+      // Every message of a page shares one key fetch at most; the rest is local decryption.
+      res.content = await Promise.all(
+        res.content.map(async (m) => {
+          if (m.text && cryptoService.isEncrypted(m.text)) {
+            return withDecryptedText(m, await groupCrypto.decrypt(m.text, groupId));
+          }
+          return m;
+        })
+      );
     }
     return res;
   }

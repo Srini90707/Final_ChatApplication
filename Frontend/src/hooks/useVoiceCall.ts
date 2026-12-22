@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import notifee from '@/services/notification/notifeeWrapper';
 import type { IRtcEngine } from 'react-native-agora';
 import { useAuth } from '@/hooks/useAuth';
 import { callService, CallSignalPayload } from '@/services/call/callService';
-import { notificationService } from '@/services/notification/notificationService';
+import { callSounds } from '@/services/call/callSounds';
+import { websocketService } from '@/services/websocket/websocketService';
+import {
+  cancelIncomingCallNotification,
+  displayIncomingCallNotification,
+  onCallPush,
+} from '@/services/notification/callNotifications';
 import { requestCallPermissions } from '@/utils/callPermissions';
 
 // Gracefully attempt to load Agora RTC native module (available in native builds / APK)
@@ -28,6 +34,12 @@ try {
 }
 
 export type CallState = 'IDLE' | 'CALLING' | 'INCOMING' | 'CONNECTED';
+
+/**
+ * Local safety net: stop ringing if no answer/cancel/timeout signal arrives (e.g. the socket dropped).
+ * Slightly longer than the server's ring window (~32-37 s), whose CALL_END normally arrives first.
+ */
+const LOCAL_RING_TIMEOUT_MS = 45_000;
 
 export function useVoiceCall() {
   const { user: currentUser } = useAuth();
@@ -344,44 +356,113 @@ export function useVoiceCall() {
       }
     });
 
-    // 5b. Push notification incoming call (received in foreground or tapped by user)
-    const unsubscribePush = notificationService.addCallNotificationListener((pushCall: any) => {
-      // 1. Busy check
-      if (callStateRef.current !== 'IDLE') {
+    // 5b. FCM call pushes received while the app is open. They are the fallback when the
+    //     WebSocket is not connected; the same call arriving on both channels is de-duplicated.
+    const unsubscribePush = onCallPush((event) => {
+      if (event.kind === 'cancelled') {
+        if (activeCallRef.current?.callId === event.callId && callStateRef.current === 'INCOMING') {
+          cleanupCall();
+        }
         return;
       }
-      // 2. Deduplication check
-      const pushCallId = pushCall?.callId;
-      if (pushCallId && activeCallRef.current?.callId === pushCallId) {
-        return;
-      }
+      const { call } = event;
+      if (activeCallRef.current?.callId === call.callId) return; // already ringing for this call
+      if (callStateRef.current !== 'IDLE') return; // busy: the WebSocket CALL_OFFER answers BUSY
       setActiveCall({
         type: 'CALL_OFFER',
-        callId: pushCallId,
-        callerId: pushCall.callerId,
-        callerName: pushCall.callerName,
-        receiverId: pushCall.receiverId,
-        channelName: pushCall.channelName,
-        agoraAppId: pushCall.agoraAppId,
-        agoraToken: pushCall.agoraToken,
-        callType: pushCall.callType || 'VOICE',
+        callId: call.callId,
+        callerId: call.callerId,
+        callerName: call.callerName,
+        receiverId: call.receiverId,
+        channelName: call.channelName,
+        agoraAppId: call.agoraAppId,
+        agoraToken: call.agoraToken,
+        callType: call.callType,
       });
       setCallState('INCOMING');
     });
 
     return () => {
       unsubscribeWs();
-      unsubscribePush?.();
+      unsubscribePush();
     };
   }, [cleanupCall]);
 
-  // 5c. Active polling while in CALLING state (guarantees caller transitions to CONNECTED immediately when receiver accepts)
+  // 5c. Ringing like a phone: ringtone + vibration for the callee, ringback tone for the caller.
+  //     While the app is in the background the in-app ringtone cannot play, so ringing is handed to
+  //     the full-screen call notification and taken back when the app returns to the foreground.
+  const ringingCallId = callState === 'INCOMING' ? activeCall?.callId : undefined;
+  useEffect(() => {
+    if (callState === 'CALLING') {
+      callSounds.startRingback();
+      return () => callSounds.stop();
+    }
+    if (callState !== 'INCOMING') {
+      callSounds.stop();
+      return;
+    }
+
+    const ringInApp = () => {
+      cancelIncomingCallNotification(ringingCallId); // avoid ringing twice
+      callSounds.startRingtone(ringingCallId);
+    };
+    const ringViaNotification = () => {
+      callSounds.stop();
+      const call = activeCallRef.current;
+      if (!call?.callId) return;
+      displayIncomingCallNotification({
+        callId: call.callId,
+        callerId: call.callerId || '',
+        callerName: call.callerName || call.callerId || 'Unknown caller',
+        receiverId: call.receiverId || '',
+        callType: call.callType === 'VIDEO' ? 'VIDEO' : 'VOICE',
+        channelName: call.channelName || '',
+        agoraAppId: call.agoraAppId || '',
+        agoraToken: call.agoraToken || '',
+        startedAt: new Date().toISOString(),
+      }).catch((err) => console.warn('[useVoiceCall] Could not show call notification:', err));
+    };
+
+    if (AppState.currentState === 'active') ringInApp();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (callStateRef.current !== 'INCOMING') return;
+      if (next === 'active') ringInApp();
+      else if (next === 'background') ringViaNotification();
+    });
+
+    const timeout = setTimeout(() => {
+      if (callStateRef.current === 'INCOMING' && activeCallRef.current?.callId === ringingCallId) {
+        cancelIncomingCallNotification(ringingCallId);
+        cleanupCallRef.current();
+      }
+    }, LOCAL_RING_TIMEOUT_MS);
+
+    return () => {
+      sub.remove();
+      clearTimeout(timeout);
+      callSounds.stop();
+    };
+  }, [callState, ringingCallId]);
+
+  // Stop any call sound if the provider unmounts (e.g. logout).
+  useEffect(() => () => callSounds.stop(), []);
+
+  // 5d. Active polling while in CALLING state (guarantees caller transitions to CONNECTED immediately when receiver accepts)
   useEffect(() => {
     if (callState !== 'CALLING' || !activeCall?.callId) return;
 
+    // Safety net only: the answer normally arrives instantly as a WebSocket signal. Polling every
+    // second cost up to 60 requests per ringing call (and overlapping ones on a slow network);
+    // now one request in flight at most, every 3 s (every 1.5 s while the socket is down).
     let isPolling = true;
+    let inFlight = false;
+    let lastPollAt = 0;
     const pollInterval = setInterval(async () => {
-      if (!isPolling || callStateRef.current !== 'CALLING') return;
+      if (!isPolling || callStateRef.current !== 'CALLING' || inFlight) return;
+      const every = websocketService.getConnectionStatus() ? 3000 : 1500;
+      if (Date.now() - lastPollAt < every) return;
+      lastPollAt = Date.now();
+      inFlight = true;
       try {
         const details = await callService.getCallDetails(activeCall.callId!);
         if (!isPolling || callStateRef.current !== 'CALLING') return;
@@ -413,10 +494,12 @@ export function useVoiceCall() {
           console.log('[useVoiceCall] Call terminated via polling:', details.type);
           cleanupCall();
         }
-      } catch (e) {
+      } catch {
         // Safe ignore polling error
+      } finally {
+        inFlight = false;
       }
-    }, 1000);
+    }, 500);
 
     return () => {
       isPolling = false;

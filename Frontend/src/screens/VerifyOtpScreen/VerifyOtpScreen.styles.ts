@@ -16,17 +16,6 @@ export const createStyles = (theme: Theme) =>
       paddingTop: theme.spacing.lg,
       paddingBottom: theme.spacing.xxl,
     },
-    demoHint: {
-      ...theme.typography.small,
-      color: theme.colors.primary,
-      backgroundColor: theme.isDark ? `${theme.colors.primary}20` : theme.colors.primaryLight,
-      paddingHorizontal: theme.spacing.md,
-      paddingVertical: theme.spacing.xs + 2,
-      borderRadius: theme.dimensions.borderRadius.sm,
-      textAlign: 'center',
-      marginBottom: theme.spacing.md,
-      overflow: 'hidden',
-    },
     nameAvatarWrapper: {
       alignItems: 'center',
       justifyContent: 'center',

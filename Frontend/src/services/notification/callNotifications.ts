@@ -1,0 +1,166 @@
+import { AndroidCategory, AndroidImportance, AndroidVisibility, notifee } from './notifeeWrapper';
+
+/**
+ * Incoming-call notifications (Android), shared by the headless FCM handler (app in background
+ * or killed) and the foreground FCM listener.
+ *
+ * Android notification channels cannot change their sound after creation. The previous "calls"
+ * channel used the short default notification sound, so incoming calls never rang like a phone.
+ * Calls now use a new channel with the bundled ringtone (res/raw/call_ringtone, packaged by the
+ * expo-notifications config plugin) and the notification loops it until answered, declined or
+ * cancelled. The old "calls" channel (short default sound) now only carries missed calls.
+ */
+export const INCOMING_CALL_CHANNEL_ID = 'incoming_calls_v2';
+/** Kept as "calls": the backend's missed-call notifications target this id. */
+export const MISSED_CALL_CHANNEL_ID = 'calls';
+const RINGTONE_RESOURCE = 'call_ringtone';
+
+/**
+ * How long the notification keeps ringing. Slightly longer than the server's ring window
+ * (CallTimeoutScheduler: 32 s + up to 5 s), whose call_cancelled push normally dismisses it first.
+ */
+const RING_TIMEOUT_MS = 40_000;
+
+/**
+ * Pushes older than this are not shown at all (delivered late after the device was offline).
+ * Matches the push TTL (45 s) so a phone clock running slightly fast does not drop real calls.
+ */
+const STALE_CALL_PUSH_MS = 45_000;
+
+let channelsReady: Promise<void> | null = null;
+
+/** Creates the call channels once per process (idempotent on the Android side as well). */
+export function ensureCallChannels(): Promise<void> {
+  if (!channelsReady) {
+    channelsReady = (async () => {
+      await notifee.createChannel({
+        id: INCOMING_CALL_CHANNEL_ID,
+        name: 'Incoming calls',
+        description: 'Rings for incoming voice and video calls',
+        importance: AndroidImportance.HIGH,
+        visibility: AndroidVisibility.PUBLIC,
+        sound: RINGTONE_RESOURCE,
+        vibration: true,
+        vibrationPattern: [1000, 1000, 1000, 1000],
+      });
+      await notifee.createChannel({
+        id: MISSED_CALL_CHANNEL_ID,
+        name: 'Missed calls', // renames the existing channel; its sound stays the default one
+        importance: AndroidImportance.HIGH,
+        sound: 'default',
+        vibration: true,
+      });
+    })().catch((err) => {
+      channelsReady = null; // retry next time
+      throw err;
+    });
+  }
+  return channelsReady;
+}
+
+/** Incoming-call push / notification payload (all values are strings, as in FCM data). */
+export interface IncomingCallData {
+  callId: string;
+  callerId: string;
+  callerName: string;
+  receiverId: string;
+  callType: 'VOICE' | 'VIDEO';
+  channelName: string;
+  agoraAppId: string;
+  agoraToken: string;
+  startedAt: string;
+}
+
+/** Parses FCM data of an `incoming_call` push. Returns null when it is invalid or stale. */
+export function parseIncomingCallPush(data: Record<string, unknown> | undefined): IncomingCallData | null {
+  if (!data || data.type !== 'incoming_call') return null;
+  const callId = String(data.callId || '');
+  if (!callId) return null;
+
+  const startedAt = String(data.startedAt || '');
+  if (startedAt) {
+    // Server sends an ISO instant; tolerate a missing zone suffix by treating it as UTC.
+    const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(startedAt) ? startedAt : `${startedAt}Z`;
+    const started = Date.parse(iso);
+    const age = Date.now() - started;
+    // Ignore clock-skewed values (negative or absurd) rather than dropping a real call.
+    if (!Number.isNaN(started) && age > STALE_CALL_PUSH_MS && age < 24 * 60 * 60 * 1000) {
+      return null;
+    }
+  }
+
+  const callerId = String(data.callerId || '');
+  return {
+    callId,
+    callerId,
+    callerName: String(data.callerName || callerId || 'Unknown caller'),
+    receiverId: String(data.receiverId || ''),
+    callType: String(data.callType || '').toUpperCase() === 'VIDEO' ? 'VIDEO' : 'VOICE',
+    channelName: String(data.channelName || ''),
+    agoraAppId: String(data.agoraAppId || ''),
+    agoraToken: String(data.agoraToken || ''),
+    startedAt: startedAt || new Date().toISOString(),
+  };
+}
+
+/**
+ * Shows the ringing incoming-call notification: full-screen on the lock screen, looping
+ * ringtone, Accept / Decline buttons.
+ */
+export async function displayIncomingCallNotification(call: IncomingCallData): Promise<void> {
+  await ensureCallChannels();
+  const isVideo = call.callType === 'VIDEO';
+
+  await notifee.displayNotification({
+    id: call.callId,
+    title: call.callerName,
+    body: isVideo ? 'Incoming video call' : 'Incoming voice call',
+    data: { type: 'incoming_call', ...call },
+    android: {
+      channelId: INCOMING_CALL_CHANNEL_ID,
+      category: AndroidCategory.CALL,
+      importance: AndroidImportance.HIGH,
+      visibility: AndroidVisibility.PUBLIC,
+      sound: RINGTONE_RESOURCE,
+      loopSound: true, // ring continuously, like a phone call
+      ongoing: true,
+      autoCancel: false,
+      timeoutAfter: RING_TIMEOUT_MS,
+      // Opens the full incoming-call screen over the lock screen / when the screen is off.
+      fullScreenAction: { id: 'open-call', launchActivity: 'default' },
+      pressAction: { id: 'open-call', launchActivity: 'default' },
+      actions: [
+        { title: 'Decline', pressAction: { id: 'decline-call' } },
+        { title: 'Accept', pressAction: { id: 'accept-call', launchActivity: 'default' } },
+      ],
+    },
+  });
+}
+
+export async function cancelIncomingCallNotification(callId: string | undefined): Promise<void> {
+  if (!callId) return;
+  await notifee.cancelNotification(callId).catch(() => {});
+}
+
+/* In-app delivery of call pushes that arrive while the app is open. */
+
+export type CallPushEvent =
+  | { kind: 'incoming'; call: IncomingCallData }
+  | { kind: 'cancelled'; callId: string };
+
+const callPushListeners = new Set<(event: CallPushEvent) => void>();
+
+export function onCallPush(listener: (event: CallPushEvent) => void): () => void {
+  callPushListeners.add(listener);
+  return () => {
+    callPushListeners.delete(listener);
+  };
+}
+
+export function emitCallPush(event: CallPushEvent): void {
+  callPushListeners.forEach((listener) => {
+    try {
+      listener(event);
+    } catch {}
+  });
+}

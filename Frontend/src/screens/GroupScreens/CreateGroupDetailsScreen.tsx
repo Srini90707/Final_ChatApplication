@@ -94,7 +94,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           activeOpacity={0.75}
         >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#2A2F4F" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>New Group Details</Text>
       </View>
@@ -113,7 +113,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
             {/* Avatar Header */}
             <View style={styles.avatarSection}>
               <View style={styles.avatarWrapper}>
-                <Ionicons name="people" size={44} color="#1D68FD" />
+                <Ionicons name="people" size={44} color="#5465F0" />
                 <View style={styles.avatarCameraBadge}>
                   <Ionicons name="camera" size={16} color="#FFFFFF" />
                 </View>
@@ -128,7 +128,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
                 <TextInput
                   style={styles.nameInput}
                   placeholder="Type group subject here..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor="#9AA0BD"
                   value={groupName}
                   onChangeText={setGroupName}
                   maxLength={100}
@@ -144,7 +144,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
               <TextInput
                 style={styles.descInput}
                 placeholder="What is this group about?"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor="#9AA0BD"
                 value={description}
                 onChangeText={setDescription}
                 maxLength={255}
@@ -200,7 +200,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
             activeOpacity={0.85}
           >
             <LinearGradient
-              colors={['#1D75FD', '#7A22FD']}
+              colors={['#5465F0', '#8B6CF0']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.createButtonGradient}

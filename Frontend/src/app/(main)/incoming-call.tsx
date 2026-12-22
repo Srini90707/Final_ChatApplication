@@ -13,6 +13,7 @@ import notifee from '@/services/notification/notifeeWrapper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCall } from '@/context/CallContext';
 import { callService } from '@/services/call/callService';
+import { callSounds } from '@/services/call/callSounds';
 
 export default function IncomingCallScreen() {
   const router = useRouter();
@@ -26,6 +27,7 @@ export default function IncomingCallScreen() {
     agoraAppId?: string;
     agoraToken?: string;
     startedAt?: string;
+    autoAnswer?: string;
   }>();
 
   const { callId, callerId, callerName, callType, channelName, agoraAppId, agoraToken } = params;
@@ -40,13 +42,13 @@ export default function IncomingCallScreen() {
   );
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
+  const shouldAutoAnswer = params.autoAnswer === '1';
 
-  // Auto-dismiss this screen if call connects in global CallModal
+  // "Accept" was pressed on the notification: never start ringing in-app for this call. Declared
+  // before the setIncomingCall effect below, so it runs first.
   useEffect(() => {
-    if (callState === 'CONNECTED') {
-      dismissAndClose();
-    }
-  }, [callState]);
+    if (shouldAutoAnswer) callSounds.markAnswering(callId);
+  }, [shouldAutoAnswer, callId]);
 
   // Sync call details with CallContext on entry
   useEffect(() => {
@@ -134,6 +136,13 @@ export default function IncomingCallScreen() {
     }
   };
 
+  // Auto-dismiss this screen if call connects in global CallModal
+  useEffect(() => {
+    if (callState === 'CONNECTED') {
+      dismissAndClose();
+    }
+  }, [callState]);
+
   // 1. 30-Second timeout guard
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -208,6 +217,16 @@ export default function IncomingCallScreen() {
     }
   };
 
+  // "Accept" pressed on the notification: answer immediately, like a phone call.
+  const autoAnsweredRef = useRef(false);
+  useEffect(() => {
+    if (!shouldAutoAnswer || autoAnsweredRef.current) return;
+    autoAnsweredRef.current = true;
+    handleAccept();
+    // Runs once on entry; handleAccept reads the params of this screen instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldAutoAnswer]);
+
   // Action: Decline Call
   const handleDecline = async () => {
     if (isProcessing || isEnded) return;
@@ -243,7 +262,7 @@ export default function IncomingCallScreen() {
           <Ionicons
             name={isVideo ? 'videocam' : 'call'}
             size={16}
-            color="#38BDF8"
+            color="#5CC8D8"
           />
           <Text style={styles.callTypePillText}>
             {isVideo ? 'Incoming Video Call' : 'Incoming Voice Call'}
@@ -341,21 +360,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(92, 200, 216, 0.12)',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: 'rgba(92, 200, 216, 0.3)',
     marginBottom: 12,
   },
   callTypePillText: {
-    color: '#38BDF8',
+    color: '#5CC8D8',
     fontSize: 14,
     fontWeight: '600',
   },
   statusText: {
-    color: '#94A3B8',
+    color: '#9AA0BD',
     fontSize: 16,
     fontWeight: '500',
   },
@@ -371,23 +390,23 @@ const styles = StyleSheet.create({
     borderRadius: 70,
   },
   pulseRingOuter: {
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    backgroundColor: 'rgba(92, 200, 216, 0.08)',
   },
   pulseRingInner: {
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    backgroundColor: 'rgba(92, 200, 216, 0.16)',
   },
   avatar: {
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#2A2F4F',
     borderWidth: 3,
-    borderColor: '#38BDF8',
+    borderColor: '#5CC8D8',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 20,
     elevation: 8,
-    shadowColor: '#38BDF8',
+    shadowColor: '#5CC8D8',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 10,
@@ -398,7 +417,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   callerName: {
-    color: '#F8FAFC',
+    color: '#F5F6FC',
     fontSize: 28,
     fontWeight: '700',
     textAlign: 'center',
@@ -406,7 +425,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   callerPhone: {
-    color: '#64748B',
+    color: '#646B8C',
     fontSize: 16,
     fontWeight: '500',
   },
@@ -441,11 +460,11 @@ const styles = StyleSheet.create({
     shadowColor: '#EF4444',
   },
   acceptBtn: {
-    backgroundColor: '#10B981',
-    shadowColor: '#10B981',
+    backgroundColor: '#14B8A6',
+    shadowColor: '#14B8A6',
   },
   btnLabel: {
-    color: '#E2E8F0',
+    color: '#E3E6F2',
     fontSize: 15,
     fontWeight: '600',
   },

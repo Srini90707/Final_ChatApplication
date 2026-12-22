@@ -5,7 +5,7 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#0B1120' : '#F8FAFF',
+      backgroundColor: theme.isDark ? '#0B1120' : '#F7F8FF',
     },
 
     /* Seamless Airy Header Section */
@@ -34,7 +34,7 @@ export const createStyles = (theme: Theme) =>
     headerLargeTitle: {
       fontSize: 28,
       fontWeight: '700',
-      color: theme.isDark ? '#F8FAFC' : '#0F172A',
+      color: theme.isDark ? '#F5F6FC' : '#1F2440',
       letterSpacing: -0.5,
     },
     headerTitleUnderline: {
@@ -43,17 +43,17 @@ export const createStyles = (theme: Theme) =>
       marginTop: 2,
     },
     headerCountBadge: {
-      backgroundColor: theme.isDark ? 'rgba(37, 117, 230, 0.2)' : 'rgba(37, 117, 230, 0.1)',
+      backgroundColor: theme.isDark ? 'rgba(84, 101, 240, 0.2)' : 'rgba(84, 101, 240, 0.1)',
       paddingHorizontal: 9,
       paddingVertical: 3,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: theme.isDark ? 'rgba(37, 117, 230, 0.35)' : 'rgba(37, 117, 230, 0.18)',
+      borderColor: theme.isDark ? 'rgba(84, 101, 240, 0.35)' : 'rgba(84, 101, 240, 0.18)',
     },
     headerCountText: {
       fontSize: 12,
       fontWeight: '700',
-      color: '#1D75FD',
+      color: '#5465F0',
     },
     headerSettingsButton: {
       width: 44,
@@ -61,7 +61,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 22,
       backgroundColor: theme.isDark ? '#192646' : '#FFFFFF',
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#F1F5F9',
+      borderColor: theme.isDark ? '#23355C' : '#EEF0F8',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000000',
@@ -98,12 +98,12 @@ export const createStyles = (theme: Theme) =>
     searchFeedbackText: {
       fontSize: 12.5,
       fontWeight: '600',
-      color: theme.isDark ? '#94A3B8' : '#64748B',
+      color: theme.isDark ? '#9AA0BD' : '#646B8C',
     },
     searchFeedbackClear: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: '#1D75FD',
+      color: '#5465F0',
     },
 
     /* Content Area */
@@ -141,13 +141,13 @@ export const createStyles = (theme: Theme) =>
     emptySearchTitle: {
       fontSize: 18,
       fontWeight: '800',
-      color: theme.isDark ? '#F8FAFC' : '#172033',
+      color: theme.isDark ? '#F5F6FC' : '#172033',
       textAlign: 'center',
       marginBottom: 6,
     },
     emptySearchSubtitle: {
       fontSize: 14,
-      color: theme.isDark ? '#94A3B8' : '#78869A',
+      color: theme.isDark ? '#9AA0BD' : '#7C82A0',
       textAlign: 'center',
       marginBottom: 20,
       lineHeight: 20,
@@ -158,7 +158,7 @@ export const createStyles = (theme: Theme) =>
       gap: 10,
     },
     clearSearchBtn: {
-      backgroundColor: theme.isDark ? '#192646' : '#EBF3FE',
+      backgroundColor: theme.isDark ? '#192646' : '#ECEFFD',
       paddingHorizontal: 16,
       paddingVertical: 10,
       borderRadius: 12,
@@ -168,10 +168,10 @@ export const createStyles = (theme: Theme) =>
     clearSearchBtnText: {
       fontSize: 13.5,
       fontWeight: '700',
-      color: '#1D75FD',
+      color: '#5465F0',
     },
     searchPeopleBtn: {
-      backgroundColor: '#1D75FD',
+      backgroundColor: '#5465F0',
       paddingHorizontal: 16,
       paddingVertical: 10,
       borderRadius: 12,
@@ -193,10 +193,10 @@ export const createStyles = (theme: Theme) =>
       width: 58,
       height: 58,
       borderRadius: 29,
-      backgroundColor: '#1D75FD',
+      backgroundColor: '#5465F0',
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: '#1D75FD',
+      shadowColor: '#5465F0',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.38,
       shadowRadius: 10,

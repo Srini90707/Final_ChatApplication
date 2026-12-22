@@ -80,7 +80,7 @@ export const MeetSafeLiveModal: React.FC = () => {
   const isEmergency = activeSession.status === 'EMERGENCY_ALERT';
   const isAwaiting = activeSession.status === 'AWAITING_CHECKIN';
 
-  const statusColor = isEmergency ? '#EF4444' : isAwaiting ? '#F59E0B' : '#10B981';
+  const statusColor = isEmergency ? '#EF4444' : isAwaiting ? '#F59E0B' : '#14B8A6';
   const statusLabel = isEmergency
     ? 'EMERGENCY ALERT'
     : isAwaiting
@@ -133,7 +133,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                 <View style={styles.noteBox}>
                   <Ionicons name="bookmark-outline" size={14} color={theme.colors.textSecondary} />
                   <Text style={[styles.noteText, { color: theme.colors.textPrimary }]}>
-                    "{activeSession.note}"
+                    {`"${activeSession.note}"`}
                   </Text>
                 </View>
               ) : null}
@@ -188,7 +188,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                 <>
                   <View style={styles.telemetryRow}>
                     <View style={styles.telemetryItem}>
-                      <Ionicons name="location" size={16} color="#3B82F6" />
+                      <Ionicons name="location" size={16} color="#6B7AF5" />
                       <Text style={[styles.telemetryValue, { color: theme.colors.textPrimary }]}>
                         {activeSession.lastLatitude.toFixed(5)}, {activeSession.lastLongitude.toFixed(5)}
                       </Text>
@@ -198,7 +198,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                         <Ionicons
                           name={activeSession.batteryLevel > 20 ? 'battery-charging' : 'battery-dead'}
                           size={16}
-                          color={activeSession.batteryLevel > 20 ? '#10B981' : '#EF4444'}
+                          color={activeSession.batteryLevel > 20 ? '#14B8A6' : '#EF4444'}
                         />
                         <Text style={[styles.telemetryValue, { color: theme.colors.textPrimary }]}>
                           {activeSession.batteryLevel}% Battery
@@ -208,7 +208,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                   </View>
 
                   <TouchableOpacity
-                    style={[styles.mapsButton, { backgroundColor: '#3B82F6' }]}
+                    style={[styles.mapsButton, { backgroundColor: '#6B7AF5' }]}
                     onPress={handleOpenMaps}
                     activeOpacity={0.8}
                   >
@@ -218,7 +218,7 @@ export const MeetSafeLiveModal: React.FC = () => {
                 </>
               ) : (
                 <View style={styles.pendingLocationBox}>
-                  <ActivityIndicator size="small" color="#3B82F6" />
+                  <ActivityIndicator size="small" color="#6B7AF5" />
                   <Text style={[styles.pendingLocationText, { color: theme.colors.textSecondary }]}>
                     Acquiring live satellite coordinates...
                   </Text>
@@ -231,12 +231,12 @@ export const MeetSafeLiveModal: React.FC = () => {
               {isInitiator ? (
                 <>
                   <TouchableOpacity
-                    style={[styles.actionBtn, { backgroundColor: '#10B981' }]}
+                    style={[styles.actionBtn, { backgroundColor: '#14B8A6' }]}
                     onPress={confirmSafe}
                     disabled={isLoading}
                   >
                     <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-                    <Text style={styles.actionBtnText}>Confirm I'm Safe</Text>
+                    <Text style={styles.actionBtnText}>{"Confirm I'm Safe"}</Text>
                   </TouchableOpacity>
 
                   <View style={styles.twoBtnRow}>
@@ -290,7 +290,7 @@ export const MeetSafeLiveModal: React.FC = () => {
               ) : (
                 <>
                   <TouchableOpacity
-                    style={[styles.actionBtn, { backgroundColor: '#2563EB' }]}
+                    style={[styles.actionBtn, { backgroundColor: '#4F5FE6' }]}
                     onPress={handleCallFriend}
                   >
                     <Ionicons name="call" size={20} color="#FFFFFF" />
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   youBadgeText: {
-    color: '#3B82F6',
+    color: '#6B7AF5',
     fontSize: 10,
     fontWeight: '800',
   },

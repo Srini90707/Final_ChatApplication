@@ -7,13 +7,16 @@ export default function VerifyOtpRoute() {
     mode?: string;
     mobileNumber?: string;
     name?: string;
+    cooldownSeconds?: string;
   }>();
+  const cooldown = Number(params.cooldownSeconds);
 
   return (
     <VerifyOtpScreen
       mode={(params.mode as 'login' | 'register') || 'login'}
       mobileNumber={params.mobileNumber || ''}
       name={params.name || ''}
+      cooldownSeconds={Number.isFinite(cooldown) && cooldown >= 0 ? cooldown : undefined}
     />
   );
 }

@@ -27,11 +27,31 @@ const COMPARED_FIELDS: (keyof Message)[] = [
   'attachmentUrl',
   'attachmentName',
   'attachmentSize',
+  'mediaKey',
+  'mediaMime',
   'isEdited',
   'isDeleted',
   'updatedAt',
   'deleteType',
+  'localUri',
+  'uploadProgress',
 ];
+
+/**
+ * Carries client-only fields of the previous copy of a message onto its server version, so the
+ * sender's bubble keeps playing the local file instead of re-downloading the upload.
+ */
+function withLocalFields(existing: Message | undefined, next: Message): Message {
+  if (!existing) return next;
+  const needsClientId = !!existing.clientMessageId && !next.clientMessageId;
+  const needsLocalUri = !!existing.localUri && !next.localUri && !next.isDeleted;
+  if (!needsClientId && !needsLocalUri) return next;
+  return {
+    ...next,
+    ...(needsClientId ? { clientMessageId: existing.clientMessageId } : null),
+    ...(needsLocalUri ? { localUri: existing.localUri } : null),
+  };
+}
 
 /** Field-level equality; null and undefined are treated as equal (REST vs WebSocket payloads). */
 export function isSameMessage(a: Message, b: Message): boolean {
@@ -109,10 +129,7 @@ export function reconcileServerMessages(prev: Message[], server: Message[]): Mes
       prevById.get(incoming.id) ??
       (incoming.clientMessageId ? prevByKey.get(incoming.clientMessageId) : undefined);
 
-    let next = incoming;
-    if (existing?.clientMessageId && !incoming.clientMessageId) {
-      next = { ...incoming, clientMessageId: existing.clientMessageId };
-    }
+    const next = withLocalFields(existing, incoming);
 
     serverIds.add(next.id);
     serverKeys.add(getMessageKey(next));
@@ -159,13 +176,16 @@ export function applyIncomingMessage(prev: Message[], msg: Message, currentUserI
   );
 
   if (idx === -1) {
+    // An edit or delete of a message this list does not hold (e.g. one removed by "Clear chat")
+    // must not bring it back.
+    if (msg.isEdited || msg.isDeleted || msg.deleteType || msg.status === 'deleted') {
+      return prev;
+    }
     return [...prev, msg];
   }
 
   const existing = prev[idx];
-  const next: Message = msg.clientMessageId || !existing.clientMessageId
-    ? msg
-    : { ...msg, clientMessageId: existing.clientMessageId };
+  const next = withLocalFields(existing, msg);
 
   if (isSameMessage(existing, next)) {
     return prev;

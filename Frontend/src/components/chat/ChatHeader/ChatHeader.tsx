@@ -128,7 +128,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                 onPress={openLiveTracking}
                 activeOpacity={0.7}
               >
-                <Ionicons name="shield-checkmark" size={10} color="#10B981" />
+                <Ionicons name="shield-checkmark" size={10} color="#14B8A6" />
                 <Text style={styles.meetSafeActiveChipText}>Meet Safe</Text>
               </TouchableOpacity>
             )}
@@ -159,7 +159,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Video Call"
           accessibilityRole="button"
         >
-          <Ionicons name="videocam" size={21} color={isBlocked ? '#9CA3AF' : '#2575E6'} />
+          <Ionicons name="videocam" size={21} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -184,7 +184,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           accessibilityLabel="Voice Call"
           accessibilityRole="button"
         >
-          <Ionicons name="call" size={19} color={isBlocked ? '#9CA3AF' : '#2575E6'} />
+          <Ionicons name="call" size={19} color={isBlocked ? '#9CA3AF' : '#5465F0'} />
         </TouchableOpacity>
 
         <TouchableOpacity

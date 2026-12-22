@@ -1,28 +1,51 @@
-import notifee, { AndroidImportance, EventType, Notification } from './notifeeWrapper';
+import notifee, { AndroidImportance, EventType } from './notifeeWrapper';
 import {
   getMessaging,
   onMessage,
   type RemoteMessage,
 } from './firebaseMessagingWrapper';
+import { AppState } from 'react-native';
 import { isChatActive } from './activeChatTracker';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
-import { ensureMessagesChannel } from './backgroundHandlers';
+import {
+  displayChatMessageNotification,
+  ensureMeetSafeChannels,
+  ensureMessagesChannel,
+} from './chatNotifications';
 import {
   declineCallOnServer,
   markChatAsReadOnServer,
   sendReplyToServer,
 } from './backgroundReply';
+import {
+  cancelIncomingCallNotification,
+  displayIncomingCallNotification,
+  emitCallPush,
+  parseIncomingCallPush,
+} from './callNotifications';
+
+/** Call data handed to the app when the user opens / accepts a call from its notification. */
+export type CallLaunchData = Record<string, unknown> & { autoAnswer?: boolean };
 
 let isForegroundConfigured = false;
 let navigationCallback: ((chatId: string) => void) | null = null;
-let callLaunchCallback: ((callData: any) => void) | null = null;
-const recentlyDisplayedMessageIds = new Set<string>();
+let callLaunchCallback: ((callData: CallLaunchData) => void) | null = null;
+/** Call notifications already acted on, so a warm-start re-check never opens a call twice. */
+const handledCallNotificationIds = new Set<string>();
+
+function markCallHandled(callId: string | undefined): boolean {
+  if (!callId) return true;
+  if (handledCallNotificationIds.has(callId)) return false;
+  handledCallNotificationIds.add(callId);
+  setTimeout(() => handledCallNotificationIds.delete(callId), 5 * 60 * 1000);
+  return true;
+}
 
 export const setNotificationNavigationHandler = (handler: (chatId: string) => void) => {
   navigationCallback = handler;
 };
 
-export const setNotificationCallHandler = (handler: (callData: any) => void) => {
+export const setNotificationCallHandler = (handler: (callData: CallLaunchData) => void) => {
   callLaunchCallback = handler;
 };
 
@@ -45,7 +68,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
  */
 export function setupNotifeeForeground(
   onNavigateToChat?: (chatId: string) => void,
-  onOpenCall?: (callData: any) => void
+  onOpenCall?: (callData: CallLaunchData) => void
 ): () => void {
   if (onNavigateToChat) {
     navigationCallback = onNavigateToChat;
@@ -53,6 +76,9 @@ export function setupNotifeeForeground(
   if (onOpenCall) {
     callLaunchCallback = onOpenCall;
   }
+  ensureMeetSafeChannels().catch((err) => {
+    console.warn('[NotifeeService] Failed to create Meet Safe channels:', err);
+  });
 
   if (isForegroundConfigured) {
     return () => { };
@@ -64,10 +90,24 @@ export function setupNotifeeForeground(
     const data = remoteMessage?.data;
     if (!data) return;
 
+    // Incoming call while the app is open: ring in-app (useVoiceCall). This covers the case where
+    // the WebSocket is not connected; when it is, the CALL_OFFER for the same call is de-duplicated.
+    if (data.type === 'incoming_call') {
+      const call = parseIncomingCallPush(data);
+      if (!call) return;
+      if (AppState.currentState === 'active') {
+        emitCallPush({ kind: 'incoming', call });
+      } else {
+        await displayIncomingCallNotification(call);
+      }
+      return;
+    }
+
     if (data.type === 'call_cancelled') {
       const callId = data.callId as string;
       if (callId) {
-        await notifee.cancelNotification(callId);
+        await cancelIncomingCallNotification(callId);
+        emitCallPush({ kind: 'cancelled', callId });
       }
       return;
     }
@@ -77,60 +117,18 @@ export function setupNotifeeForeground(
     }
 
     const chatId = (data.chatId as string) || (data.senderId as string);
-    const messageId = (data.messageId as string) || remoteMessage.messageId || `msg-${Date.now()}`;
-    const senderName = (data.senderName as string) || (data.senderId as string) || 'New Message';
-    const text = (data.text as string) || 'New message';
-
     if (!chatId) return;
 
-    // Suppress notification if user is actively in this conversation or if chat is muted
+    // Suppress notification if user is actively in this conversation or if chat is muted.
+    // chatId is the sender's number for direct chats and the group id for groups, which is
+    // exactly the id each kind of chat is muted under. Wait for the persisted mute list first,
+    // so a push right after start-up is not shown for a muted chat.
+    await chatMuteApi.ready();
     if (isChatActive(chatId) || chatMuteApi.isChatMutedLocally(chatId)) {
       return;
     }
 
-    // Deduplicate: prevent showing the same message notification twice
-    if (recentlyDisplayedMessageIds.has(messageId)) {
-      return;
-    }
-    recentlyDisplayedMessageIds.add(messageId);
-    setTimeout(() => recentlyDisplayedMessageIds.delete(messageId), 15000);
-
-    await ensureMessagesChannel();
-
-    await notifee.displayNotification({
-      id: chatId,
-      title: senderName,
-      body: text,
-      data: {
-        chatId,
-        messageId,
-        senderName,
-      },
-      android: {
-        channelId: 'messages',
-        importance: AndroidImportance.HIGH,
-        pressAction: {
-          id: 'default',
-        },
-        actions: [
-          {
-            title: 'Reply',
-            pressAction: {
-              id: 'reply',
-            },
-            input: {
-              placeholder: 'Reply...',
-            },
-          },
-          {
-            title: 'Mark as read',
-            pressAction: {
-              id: 'mark-read',
-            },
-          },
-        ],
-      },
-    });
+    await displayChatMessageNotification(data, remoteMessage.messageId);
   });
 
   // 2. Listen for foreground Notifee events (press body, inline reply, call actions)
@@ -144,21 +142,20 @@ export function setupNotifeeForeground(
 
       if (actionId === 'decline-call') {
         if (callId) {
+          await cancelIncomingCallNotification(callId);
+          emitCallPush({ kind: 'cancelled', callId });
           await declineCallOnServer(callId, 'DECLINED');
-          await notifee.cancelNotification(callId);
         }
         return;
       }
 
-      if (actionId === 'accept-call' || actionId === 'full-screen-call' || type === EventType.PRESS) {
-        if (callId) {
-          await notifee.cancelNotification(callId);
+      if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {
+        await cancelIncomingCallNotification(callId);
+        if (callLaunchCallback && markCallHandled(callId)) {
+          callLaunchCallback({ ...nData, autoAnswer: actionId === 'accept-call' });
         }
-        if (callLaunchCallback) {
-          callLaunchCallback(nData);
-        }
-        return;
       }
+      return;
     }
 
     // Handle Chat Notifications
@@ -233,18 +230,18 @@ export function setupNotifeeForeground(
  */
 export async function checkInitialNotification(
   onOpenChat: (chatId: string) => void,
-  onOpenCall?: (callData: any) => void
+  onOpenCall?: (callData: CallLaunchData) => void
 ): Promise<void> {
   try {
     const initialNotification = await notifee.getInitialNotification();
     if (initialNotification?.notification?.data) {
       const data = initialNotification.notification.data;
-      if (data.type === 'incoming_call' && onOpenCall) {
+      if (data.type === 'incoming_call') {
         const callId = (data.callId as string) || initialNotification.notification.id;
-        if (callId) {
-          await notifee.cancelNotification(callId);
+        await cancelIncomingCallNotification(callId);
+        if (onOpenCall && markCallHandled(callId)) {
+          onOpenCall({ ...data, autoAnswer: initialNotification.pressAction?.id === 'accept-call' });
         }
-        onOpenCall(data);
         return;
       }
       if (data.chatId) {

@@ -5,6 +5,14 @@ export interface ThemeColors {
   primaryLight: string;
   primaryPressed: string;
   primaryGradient: readonly [string, string, ...string[]];
+  /** Soft wash behind screen headers and empty states (decorative, never behind body text on its own). */
+  headerGradient: readonly [string, string, ...string[]];
+  /** Whole-screen background grading, top to bottom. */
+  backgroundGradient: readonly [string, string, ...string[]];
+  /** Sent message bubbles. */
+  sentBubbleGradient: readonly [string, string, ...string[]];
+  /** Secondary accent (online, success, Meet Safe safe state). */
+  accent: string;
 
   // Surfaces & Backgrounds
   background: string;
@@ -70,70 +78,74 @@ export interface ThemeColors {
 }
 
 export const lightColors: ThemeColors = {
-  // Primary Blue Brand & Gradient
-  primary: '#2575E6',
-  primaryDark: '#1558B5',
-  primaryLight: '#EFF6FF',
-  primaryPressed: '#175CD3',
-  primaryGradient: ['#2575E6', '#5B5BF0'] as const,
+  // "Morning mist": periwinkle -> lavender for actions, misty cool surfaces, indigo ink.
+  primary: '#5465F0',
+  primaryDark: '#4352D8',
+  primaryLight: '#EEF0FE',
+  primaryPressed: '#4352D8',
+  primaryGradient: ['#5465F0', '#8B6CF0'] as const,
+  headerGradient: ['#EAEDFF', '#F3EEFF', '#F5F6FC'] as const,
+  backgroundGradient: ['#F1F3FF', '#F7F5FF', '#F5F6FC'] as const,
+  sentBubbleGradient: ['#5C6DF2', '#8670F0'] as const,
+  accent: '#14B8A6',
 
-  // Clean White / Soft Cool-Gray Surfaces
-  background: '#F8FAFC',
+  // Surfaces
+  background: '#F5F6FC',
   surface: '#FFFFFF',
   surfaceElevated: '#FFFFFF',
-  surfaceVariant: '#F1F5F9',
+  surfaceVariant: '#EEF0F8',
   card: '#FFFFFF',
 
   // Chips & Tab Bar
-  chipBackground: '#F1F5F9',
-  chipActiveBackground: '#2575E6',
-  chipBorder: '#E2E8F0',
-  tabBarBackground: 'rgba(255, 255, 255, 0.92)',
-  tabBarBorder: 'rgba(226, 232, 240, 0.8)',
-  glowColor: 'rgba(37, 117, 230, 0.35)',
+  chipBackground: '#EEF0F8',
+  chipActiveBackground: '#5465F0',
+  chipBorder: '#E3E6F2',
+  tabBarBackground: 'rgba(255, 255, 255, 0.94)',
+  tabBarBorder: 'rgba(227, 230, 242, 0.9)',
+  glowColor: 'rgba(84, 101, 240, 0.28)',
 
-  // High-Contrast Modern Slate Typography
-  text: '#0F172A',
-  textPrimary: '#0F172A',
-  textSecondary: '#64748B',
-  textMuted: '#94A3B8',
-  textTertiary: '#94A3B8',
+  // Indigo ink typography
+  text: '#1F2440',
+  textPrimary: '#1F2440',
+  textSecondary: '#646B8C',
+  textMuted: '#9AA0BD',
+  textTertiary: '#9AA0BD',
 
-  // Crisp Form Controls & Borders
-  border: '#E2E8F0',
-  borderLight: '#F1F5F9',
-  inputBackground: '#F8FAFC',
-  placeholder: '#94A3B8',
+  // Form Controls & Borders
+  border: '#E3E6F2',
+  borderLight: '#EEF0F8',
+  inputBackground: '#F5F6FC',
+  placeholder: '#9AA0BD',
 
-  // Chat Colors: Brand Blue Sent / Soft Cool-Slate Received
-  messageSent: '#2575E6',
+  // Chat: periwinkle sent / white received on the misty chat background
+  messageSent: '#5C6DF2',
   messageSentText: '#FFFFFF',
-  messageReceived: '#F1F5F9',
-  messageReceivedText: '#0F172A',
-  incomingMessage: '#F1F5F9',
-  incomingMessageText: '#0F172A',
-  outgoingMessage: '#2575E6',
+  messageReceived: '#FFFFFF',
+  messageReceivedText: '#1F2440',
+  incomingMessage: '#FFFFFF',
+  incomingMessageText: '#1F2440',
+  outgoingMessage: '#5C6DF2',
   outgoingMessageText: '#FFFFFF',
-  timestampIncoming: '#64748B',
+  timestampIncoming: '#8A90AE',
   timestampOutgoing: 'rgba(255, 255, 255, 0.85)',
-  dateSeparatorBg: '#E2E8F0',
-  dateSeparatorText: '#475569',
+  dateSeparatorBg: '#E6E8F7',
+  dateSeparatorText: '#4A5175',
 
   // Status & Feedback
-  success: '#10B981',
-  danger: '#EF4444',
-  error: '#EF4444',
-  warning: '#F59E0B',
-  online: '#10B981',
-  offline: '#94A3B8',
-  typing: '#2575E6',
+  success: '#14B8A6',
+  danger: '#E5484D',
+  error: '#E5484D',
+  warning: '#F2A93B',
+  online: '#14B8A6',
+  offline: '#9AA0BD',
+  typing: '#5465F0',
 
   // Badges & Actions
-  badge: '#2575E6',
+  badge: '#5465F0',
   badgeText: '#FFFFFF',
-  icon: '#2575E6',
-  iconSecondary: '#64748B',
-  ripple: 'rgba(37, 117, 230, 0.12)',
+  icon: '#5465F0',
+  iconSecondary: '#646B8C',
+  ripple: 'rgba(84, 101, 240, 0.12)',
 
   // Invariants
   white: '#FFFFFF',
@@ -142,11 +154,15 @@ export const lightColors: ThemeColors = {
 
 export const darkColors: ThemeColors = {
   // Electric Royal Blue on Dark Navy & Gradient
-  primary: '#3B82F6',
-  primaryDark: '#1D4ED8',
+  primary: '#7B86F7',
+  primaryDark: '#4352D8',
   primaryLight: '#1E293B',
-  primaryPressed: '#1D4ED8',
-  primaryGradient: ['#2575E6', '#5B5BF0'] as const,
+  primaryPressed: '#4352D8',
+  primaryGradient: ['#5465F0', '#8B6CF0'] as const,
+  headerGradient: ['#141E3A', '#171C3A', '#0B1120'] as const,
+  backgroundGradient: ['#0E1630', '#0D1328', '#0B1120'] as const,
+  sentBubbleGradient: ['#5465F0', '#7A62E8'] as const,
+  accent: '#2DD4BF',
 
   // Deep Navy Charcoal Surfaces (NOT pitch black)
   background: '#0B1120',
@@ -157,11 +173,11 @@ export const darkColors: ThemeColors = {
 
   // Chips & Tab Bar
   chipBackground: '#192646',
-  chipActiveBackground: '#2575E6',
+  chipActiveBackground: '#5465F0',
   chipBorder: '#1E2D4A',
   tabBarBackground: 'rgba(17, 28, 53, 0.92)',
   tabBarBorder: 'rgba(30, 45, 74, 0.8)',
-  glowColor: 'rgba(91, 91, 240, 0.45)',
+  glowColor: 'rgba(139, 108, 240, 0.45)',
 
   // High-Contrast Clean White / Slate Typography
   text: '#F8FAFC',
@@ -177,13 +193,13 @@ export const darkColors: ThemeColors = {
   placeholder: '#64748B',
 
   // Chat Colors: Electric Blue Sent / Dark Navy Slate Received
-  messageSent: '#2575E6',
+  messageSent: '#5465F0',
   messageSentText: '#FFFFFF',
   messageReceived: '#192646',
   messageReceivedText: '#F8FAFC',
   incomingMessage: '#192646',
   incomingMessageText: '#F8FAFC',
-  outgoingMessage: '#2563EB',
+  outgoingMessage: '#5465F0',
   outgoingMessageText: '#FFFFFF',
   timestampIncoming: '#94A3B8',
   timestampOutgoing: 'rgba(255, 255, 255, 0.85)',
@@ -191,20 +207,20 @@ export const darkColors: ThemeColors = {
   dateSeparatorText: '#94A3B8',
 
   // Status & Feedback
-  success: '#10B981',
+  success: '#2DD4BF',
   danger: '#F87171',
   error: '#F87171',
   warning: '#FBBF24',
-  online: '#10B981',
+  online: '#2DD4BF',
   offline: '#64748B',
-  typing: '#3B82F6',
+  typing: '#7B86F7',
 
   // Badges & Actions
-  badge: '#2563EB',
+  badge: '#5465F0',
   badgeText: '#FFFFFF',
-  icon: '#3B82F6',
+  icon: '#7B86F7',
   iconSecondary: '#94A3B8',
-  ripple: 'rgba(37, 99, 235, 0.18)',
+  ripple: 'rgba(84, 101, 240, 0.2)',
 
   // Invariants
   white: '#FFFFFF',

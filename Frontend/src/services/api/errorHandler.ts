@@ -1,5 +1,18 @@
 import { ApiError } from './apiError';
 
+const OTP_ERROR_CODES = new Set([
+  'INVALID_PHONE',
+  'INVALID_OTP',
+  'OTP_EXPIRED',
+  'RESEND_COOLDOWN',
+  'SEND_LIMIT_REACHED',
+  'TOO_MANY_ATTEMPTS',
+  'RATE_LIMITED',
+  'VERIFICATION_REQUIRED',
+  'PROVIDER_UNAVAILABLE',
+  'NOT_CONFIGURED',
+]);
+
 /**
  * Converts any caught error into a clear, user-friendly message
  */
@@ -8,6 +21,10 @@ export function getErrorMessage(
   defaultMessage: string = 'An unexpected error occurred. Please try again.'
 ): string {
   if (ApiError.isApiError(error)) {
+    // Phone verification errors carry a message written for the user (wait time, attempts left).
+    if (error.code && OTP_ERROR_CODES.has(error.code) && error.message) {
+      return error.message;
+    }
     if (error.statusCode === 401) {
       return 'Your session has expired. Please log in again.';
     }

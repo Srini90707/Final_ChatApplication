@@ -45,7 +45,7 @@ export const AuthButton: React.FC<AuthButtonProps> = ({
         </View>
       ) : (
         <LinearGradient
-          colors={['#1D75FD', '#7A22FD']}
+          colors={['#5465F0', '#8B6CF0']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={styles.gradientInner}

@@ -66,7 +66,7 @@ export const CheckinPromptModal: React.FC = () => {
 
           {/* Primary Action: I'm Safe */}
           <TouchableOpacity
-            style={[styles.primaryButton, { backgroundColor: '#10B981' }]}
+            style={[styles.primaryButton, { backgroundColor: '#14B8A6' }]}
             onPress={confirmSafe}
             disabled={isLoading}
             activeOpacity={0.8}
@@ -76,7 +76,7 @@ export const CheckinPromptModal: React.FC = () => {
             ) : (
               <>
                 <Ionicons name="checkmark-circle" size={22} color="#FFFFFF" />
-                <Text style={styles.primaryButtonText}>I'm Safe</Text>
+                <Text style={styles.primaryButtonText}>{"I'm Safe"}</Text>
               </>
             )}
           </TouchableOpacity>

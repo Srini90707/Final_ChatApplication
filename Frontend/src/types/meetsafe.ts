@@ -9,10 +9,8 @@ export interface MeetSafeSession {
   id: string;
   userId: string;
   userName?: string;
-  userProfileImage?: string;
   trustedFriendId: string;
   trustedFriendName?: string;
-  trustedFriendProfileImage?: string;
   status: MeetSafeStatus;
   durationMinutes: number;
   note?: string;

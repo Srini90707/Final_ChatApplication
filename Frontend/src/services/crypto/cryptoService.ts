@@ -1,12 +1,27 @@
+import * as ExpoCrypto from 'expo-crypto';
 import nacl from 'tweetnacl';
 import { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } from 'tweetnacl-util';
 import { storageService } from '@/services/storage/storageService';
 import { userApi } from '@/services/user/userApi';
 
-const STORAGE_KEYS = {
+/** Pre-v2 device-wide keys, generated with the insecure Math.random PRNG. Read once to migrate. */
+const LEGACY_STORAGE_KEYS = {
   E2EE_PRIVATE_KEY: 'chat_e2ee_private_key',
   E2EE_PUBLIC_KEY: 'chat_e2ee_public_key',
 };
+
+/**
+ * v2 keys are per user (two accounts on one device must never share a private key) and were
+ * generated with a CSPRNG. SecureStore keys allow only [A-Za-z0-9._-], hence digits only.
+ */
+const keyStorage = (userDigits: string) => ({
+  privateKey: `chat_e2ee_sk_v2_${userDigits}`,
+  publicKey: `chat_e2ee_pk_v2_${userDigits}`,
+  /** Previous private keys of this user, kept only to read messages encrypted to them. */
+  retiredKeys: `chat_e2ee_retired_sk_v2_${userDigits}`,
+});
+
+const MAX_RETIRED_KEYS = 3;
 
 const E2EE_ASYM_PREFIX = 'ENC:v1:';
 const E2EE_SYM_PREFIX = 'ENC:sym:';
@@ -16,28 +31,42 @@ const E2EE_MEDIA_PREFIX = 'ENC:MEDIA:';
 const APP_SALT = 'MEETSAFE_SECURE_SALT_V1_2026';
 const GROUP_SALT = 'GROUP_CHAT_SECURE_SALT_V1_2026';
 
-// TweetNaCl PRNG configuration for React Native / Hermes
-if (typeof (nacl as any).setPRNG === 'function') {
-  (nacl as any).setPRNG((x: Uint8Array, n: number) => {
-    const g = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
-    if (g?.crypto?.getRandomValues) {
-      const bytes = new Uint8Array(n);
-      g.crypto.getRandomValues(bytes);
-      for (let i = 0; i < n; i++) x[i] = bytes[i];
-    } else {
-      for (let i = 0; i < n; i++) {
-        x[i] = Math.floor(Math.random() * 256);
-      }
-    }
-  });
-}
+/**
+ * TweetNaCl randomness. Hermes/React Native have no global crypto.getRandomValues, so keys and
+ * nonces MUST come from expo-crypto (Android SecureRandom / iOS SecRandomCopyBytes). There is
+ * deliberately no Math.random fallback: predictable randomness would expose private keys, so
+ * failing to encrypt is the only safe outcome.
+ */
+nacl.setPRNG((x: Uint8Array, n: number) => {
+  const bytes = new Uint8Array(n);
+  ExpoCrypto.getRandomValues(bytes);
+  for (let i = 0; i < n; i++) x[i] = bytes[i];
+  bytes.fill(0);
+});
+
+const digitsOf = (value?: string | null): string => (value || '').replace(/\D/g, '');
 
 const MAX_DECRYPT_CACHE_ENTRIES = 3000;
+/** How long a "recipient has no public key" result is reused before asking the server again. */
+const MISSING_KEY_TTL_MS = 2 * 60 * 1000;
+/**
+ * How long a fetched public key is trusted before it is looked up again. A contact who reinstalls
+ * gets a new keypair; without expiry we kept encrypting to their dead key until an app restart.
+ */
+const PUBLIC_KEY_TTL_MS = 10 * 60 * 1000;
+/** After a failed decrypt, re-check the sender's key at most this often. */
+const KEY_RECHECK_INTERVAL_MS = 30 * 1000;
 
 class CryptoService {
-  private keyCache: Map<string, string> = new Map();
+  private keyCache: Map<string, { key: string; fetchedAt: number }> = new Map();
+  private keyRecheckedAt: Map<string, number> = new Map();
   private myPublicKey: string | null = null;
   private myPrivateKey: string | null = null;
+  private retiredPrivateKeys: string[] = [];
+  /** Digits of the user the loaded keypair belongs to. */
+  private keyOwner: string | null = null;
+  /** Owner whose public key was uploaded by this process (once is enough). */
+  private publishedFor: string | null = null;
   private initPromise: Promise<string> | null = null;
 
   /**
@@ -87,48 +116,97 @@ class CryptoService {
     this.boxKeyCache.clear();
     this.symmetricKeyCache.clear();
     this.decryptCache.clear();
+    this.keyCache.clear();
+    this.keyRecheckedAt.clear();
+    this.missingKeyUntil.clear();
+    // Forget the signed-out user's keypair in memory (it stays in SecureStore for their next login).
+    this.myPrivateKey = null;
+    this.myPublicKey = null;
+    this.retiredPrivateKeys = [];
+    this.keyOwner = null;
+    this.publishedFor = null;
   }
 
   /**
-   * Initializes or loads the user's asymmetric keypair.
-   * Generates new X25519 Curve25519 keypair if missing, persists locally,
-   * and guarantees registration with the backend.
+   * Loads (or creates) the signed-in user's X25519 keypair and publishes the public key.
+   *
+   * Keys from before v2 were generated with Math.random and are replaced by a fresh CSPRNG
+   * keypair. The old private key is retired, not deleted, so messages already encrypted to it
+   * still decrypt.
    */
   async initKeys(currentUserNumber?: string): Promise<string> {
+    const pubKey = await this.loadKeys(currentUserNumber);
+    const owner = this.keyOwner;
+    if (pubKey && owner && this.publishedFor !== owner) {
+      if (await this.syncPublicKeyWithRetry(currentUserNumber || owner, pubKey)) {
+        this.publishedFor = owner;
+      }
+    }
+    return pubKey;
+  }
+
+  /**
+   * Loads the keypair without publishing it. Used for decrypting/encrypting, including from the
+   * headless push handler, which must not make a key upload request for every notification.
+   */
+  private async loadKeys(currentUserNumber?: string): Promise<string> {
     if (this.initPromise) {
       return this.initPromise;
     }
 
     this.initPromise = (async () => {
       try {
-        let privKey = await storageService.getItem(STORAGE_KEYS.E2EE_PRIVATE_KEY);
-        let pubKey = await storageService.getItem(STORAGE_KEYS.E2EE_PUBLIC_KEY);
+        let number = currentUserNumber;
+        if (!number) {
+          const session = await storageService.getAuthSession();
+          number = session?.user?.mobileNumber || session?.user?.id;
+        }
+        const owner = digitsOf(number);
+        if (!owner) {
+          return this.myPublicKey || '';
+        }
+
+        const keys = keyStorage(owner);
+        let [privKey, pubKey] = await Promise.all([
+          storageService.getItem(keys.privateKey),
+          storageService.getItem(keys.publicKey),
+        ]);
+        let retired = this.parseRetired(await storageService.getItem(keys.retiredKeys));
 
         if (!privKey || !pubKey) {
-          // Generate new X25519 Curve25519 keypair
+          // Migrate: retire a pre-v2 key (insecure PRNG) instead of reusing it.
+          const legacyPriv = await storageService.getItem(LEGACY_STORAGE_KEYS.E2EE_PRIVATE_KEY);
+          if (legacyPriv && !retired.includes(legacyPriv)) {
+            retired = [legacyPriv, ...retired].slice(0, MAX_RETIRED_KEYS);
+          }
+
           const pair = nacl.box.keyPair();
           privKey = encodeBase64(pair.secretKey);
           pubKey = encodeBase64(pair.publicKey);
+          pair.secretKey.fill(0);
 
-          // Store keypair securely
-          await storageService.setItem(STORAGE_KEYS.E2EE_PRIVATE_KEY, privKey);
-          await storageService.setItem(STORAGE_KEYS.E2EE_PUBLIC_KEY, pubKey);
+          await Promise.all([
+            storageService.setItem(keys.privateKey, privKey),
+            storageService.setItem(keys.publicKey, pubKey),
+            storageService.setItem(keys.retiredKeys, JSON.stringify(retired)),
+          ]);
+          if (legacyPriv) {
+            await Promise.all([
+              storageService.deleteItem(LEGACY_STORAGE_KEYS.E2EE_PRIVATE_KEY),
+              storageService.deleteItem(LEGACY_STORAGE_KEYS.E2EE_PUBLIC_KEY),
+            ]);
+          }
         }
 
+        if (this.keyOwner !== owner) {
+          // Another account's derived keys must not survive into this one.
+          this.boxKeyCache.clear();
+          this.decryptCache.clear();
+        }
         this.myPrivateKey = privKey;
         this.myPublicKey = pubKey;
-
-        // Determine phone number to sync with backend
-        let numberToSync = currentUserNumber;
-        if (!numberToSync) {
-          const session = await storageService.getAuthSession();
-          numberToSync = session?.user?.mobileNumber || session?.user?.id;
-        }
-
-        if (numberToSync && pubKey) {
-          await this.syncPublicKeyWithRetry(numberToSync, pubKey);
-        }
-
+        this.retiredPrivateKeys = retired;
+        this.keyOwner = owner;
         return pubKey;
       } catch (err) {
         console.warn('[CryptoService] Error initializing E2EE keys:', err);
@@ -141,17 +219,26 @@ class CryptoService {
     return this.initPromise;
   }
 
+  private parseRetired(raw: string | null): string[] {
+    if (!raw) return [];
+    try {
+      const list = JSON.parse(raw);
+      return Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * Syncs public key to backend with exponential retry
    */
-  private async syncPublicKeyWithRetry(number: string, pubKey: string, maxAttempts = 3): Promise<void> {
+  private async syncPublicKeyWithRetry(number: string, pubKey: string, maxAttempts = 3): Promise<boolean> {
     let delay = 300;
     for (let i = 0; i < maxAttempts; i++) {
       try {
         const success = await userApi.updatePublicKey(number, pubKey);
         if (success) {
-          console.log(`[CryptoService] Successfully registered public key for ${number}`);
-          return;
+          return true;
         }
       } catch {
         // Retry
@@ -159,33 +246,26 @@ class CryptoService {
       await new Promise((r) => setTimeout(r, delay));
       delay *= 2;
     }
+    return false;
   }
 
-  /**
-   * Returns current user's public key (base64). Auto-initializes if missing.
-   */
+  /** The signed-in user's public key (base64), loading the keypair if needed. */
   async getMyPublicKey(): Promise<string> {
     if (this.myPublicKey) return this.myPublicKey;
-    const stored = await storageService.getItem(STORAGE_KEYS.E2EE_PUBLIC_KEY);
-    if (stored) {
-      this.myPublicKey = stored;
-      return stored;
-    }
-    return this.initKeys();
+    return this.loadKeys();
   }
 
-  /**
-   * Returns current user's private key (base64). Auto-initializes if missing.
-   */
+  /** The signed-in user's private key (base64), loading the keypair if needed. */
   async getMyPrivateKey(): Promise<string> {
     if (this.myPrivateKey) return this.myPrivateKey;
-    const stored = await storageService.getItem(STORAGE_KEYS.E2EE_PRIVATE_KEY);
-    if (stored) {
-      this.myPrivateKey = stored;
-      return stored;
-    }
-    await this.initKeys();
+    await this.loadKeys();
     return this.myPrivateKey || '';
+  }
+
+  /** Current and retired private keys (base64), newest first: for opening keys sealed to me. */
+  async getMyPrivateKeys(): Promise<string[]> {
+    const current = await this.getMyPrivateKey();
+    return [current, ...this.retiredPrivateKeys].filter(Boolean);
   }
 
   /**
@@ -202,13 +282,26 @@ class CryptoService {
 
   /**
    * Retrieves recipient's public key, using in-memory cache to avoid repeated API requests.
+   *
+   * A missing key (recipient never registered one, or the lookup failed) is also remembered for
+   * MISSING_KEY_TTL_MS. Previously only hits were cached, so every message sent to such a contact
+   * paid a full extra network round trip before the message itself was posted.
    */
-  async getRecipientPublicKey(recipientNumber: string): Promise<string | null> {
+  async getRecipientPublicKey(recipientNumber: string, forceRefresh = false): Promise<string | null> {
     if (!recipientNumber) return null;
     const cleanNumber = recipientNumber.trim();
 
-    if (this.keyCache.has(cleanNumber)) {
-      return this.keyCache.get(cleanNumber)!;
+    const cached = this.keyCache.get(cleanNumber);
+    if (cached && !forceRefresh) {
+      if (Date.now() - cached.fetchedAt > PUBLIC_KEY_TTL_MS) {
+        // Serve the cached key now (no added latency) and re-validate in the background.
+        this.getRecipientPublicKey(cleanNumber, true).catch(() => {});
+      }
+      return cached.key;
+    }
+    const missingUntil = this.missingKeyUntil.get(cleanNumber);
+    if (!forceRefresh && missingUntil !== undefined && missingUntil > Date.now()) {
+      return null;
     }
 
     // Coalesce concurrent lookups: decrypting a history page calls this once per message, and
@@ -220,11 +313,17 @@ class CryptoService {
 
     const request = (async () => {
       try {
-        const fetchedKey = await userApi.getPublicKey(cleanNumber);
-        if (fetchedKey && fetchedKey.trim().length > 0) {
-          this.keyCache.set(cleanNumber, fetchedKey.trim());
-          return fetchedKey.trim();
+        const fetchedKey = (await userApi.getPublicKey(cleanNumber))?.trim();
+        if (fetchedKey) {
+          this.keyCache.set(cleanNumber, { key: fetchedKey, fetchedAt: Date.now() });
+          this.missingKeyUntil.delete(cleanNumber);
+          return fetchedKey;
         }
+        if (cached) {
+          // Lookup failed (offline) or the key vanished: keep using the last known key.
+          return cached.key;
+        }
+        this.missingKeyUntil.set(cleanNumber, Date.now() + MISSING_KEY_TTL_MS);
         return null;
       } finally {
         this.publicKeyRequests.delete(cleanNumber);
@@ -234,7 +333,18 @@ class CryptoService {
     return request;
   }
 
+  /**
+   * Warms the key caches for a conversation (call when a chat opens) so the first message sent
+   * is encrypted without waiting on the network.
+   */
+  prefetchConversationKeys(recipientNumber: string): void {
+    if (!recipientNumber) return;
+    Promise.all([this.getMyPrivateKey(), this.getRecipientPublicKey(recipientNumber)]).catch(() => {});
+  }
+
   private publicKeyRequests: Map<string, Promise<string | null>> = new Map();
+  /** Recipients known to have no public key, until the given epoch ms. */
+  private missingKeyUntil: Map<string, number> = new Map();
 
   /**
    * Derives a deterministic 32-byte symmetric key for direct conversations
@@ -429,21 +539,13 @@ class CryptoService {
       const jsonStr = rawContent.slice(E2EE_ASYM_PREFIX.length);
       const { n, c } = JSON.parse(jsonStr);
 
-      const senderPubKeyBase64 = await this.getRecipientPublicKey(partnerNumber);
-      const myPrivKeyBase64 = await this.getMyPrivateKey();
-
       const nonce = decodeBase64(n);
       const cipher = decodeBase64(c);
 
-      if (senderPubKeyBase64 && myPrivKeyBase64) {
-        // Identical to nacl.box.open(cipher, nonce, senderPub, myPriv), with the key agreement cached.
-        const sharedKey = this.getBoxSharedKey(senderPubKeyBase64, myPrivKeyBase64);
-        const decrypted = nacl.box.open.after(cipher, nonce, sharedKey);
-        if (decrypted) {
-          const plaintext = encodeUTF8(decrypted);
-          this.writeDecryptCache(cacheKey, plaintext);
-          return plaintext;
-        }
+      const opened = await this.openBox(cipher, nonce, partnerNumber);
+      if (opened) {
+        this.writeDecryptCache(cacheKey, opened);
+        return opened;
       }
 
       // Asymmetric key mismatch fallback: try symmetric decryption
@@ -459,6 +561,37 @@ class CryptoService {
     } catch {
       return rawContent;
     }
+  }
+
+  /**
+   * Opens an X25519/XSalsa20-Poly1305 box from `partnerNumber`. Tries, in order: the cached
+   * partner key with my current key, my retired keys (messages sent to my previous keypair),
+   * then a fresh lookup of the partner's key (they may have reinstalled and re-keyed).
+   */
+  private async openBox(cipher: Uint8Array, nonce: Uint8Array, partnerNumber: string): Promise<string | null> {
+    const myPriv = await this.getMyPrivateKey();
+    if (!myPriv) return null;
+    const privateKeys = [myPriv, ...this.retiredPrivateKeys];
+
+    const tryWith = (partnerPub: string | null): string | null => {
+      if (!partnerPub) return null;
+      for (const priv of privateKeys) {
+        const opened = nacl.box.open.after(cipher, nonce, this.getBoxSharedKey(partnerPub, priv));
+        if (opened) return encodeUTF8(opened);
+      }
+      return null;
+    };
+
+    const cachedPub = await this.getRecipientPublicKey(partnerNumber);
+    const first = tryWith(cachedPub);
+    if (first !== null) return first;
+
+    const clean = (partnerNumber || '').trim();
+    const lastCheck = this.keyRecheckedAt.get(clean) || 0;
+    if (Date.now() - lastCheck < KEY_RECHECK_INTERVAL_MS) return null;
+    this.keyRecheckedAt.set(clean, Date.now());
+    const freshPub = await this.getRecipientPublicKey(partnerNumber, true);
+    return freshPub && freshPub !== cachedPub ? tryWith(freshPub) : null;
   }
 
   /**

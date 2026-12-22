@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   GestureResponderEvent,
@@ -33,26 +33,35 @@ export const AudioMessagePlayer: React.FC<AudioMessagePlayerProps> = ({
   const styles = useThemedStyles(createStyles);
   const resolvedUrl = useMemo(() => getAttachmentUrl(sourceUrl), [sourceUrl]);
 
-  const player = useAudioPlayer(resolvedUrl);
+  // The player starts without a source and loads the file on the first tap. Creating it with the
+  // URL made every voice note in the visible list start downloading as soon as the chat opened.
+  const player = useAudioPlayer(null, { updateInterval: 250 });
   const status = useAudioPlayerStatus(player);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
-  const durationSec = status.duration || 0;
-  const currentSec = status.currentTime || 0;
+  const isSourceLoaded = loadedUrl === resolvedUrl;
+  const durationSec = isSourceLoaded ? status.duration || 0 : 0;
+  const currentSec = isSourceLoaded ? status.currentTime || 0 : 0;
   const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, currentSec / durationSec)) : 0;
+  const isLoading = !!loadedUrl && (!status.isLoaded || (status.isBuffering && !status.playing));
 
-  const togglePlay = () => {
-    if (!player) return;
+  const togglePlay = useCallback(() => {
+    if (!player || !resolvedUrl) return;
     if (status.playing) {
       player.pause();
-    } else {
-      // If at or near the end, restart from beginning
-      if (durationSec > 0 && currentSec >= durationSec - 0.2) {
-        player.seekTo(0);
-      }
-      player.play();
+      return;
     }
-  };
+    if (!isSourceLoaded) {
+      player.replace(resolvedUrl);
+      player.setPlaybackRate(playbackSpeed);
+      setLoadedUrl(resolvedUrl);
+    } else if (durationSec > 0 && currentSec >= durationSec - 0.2) {
+      // At or near the end: restart from the beginning
+      player.seekTo(0);
+    }
+    player.play();
+  }, [player, resolvedUrl, status.playing, isSourceLoaded, durationSec, currentSec, playbackSpeed]);
 
   const handleTrackPress = (e: GestureResponderEvent) => {
     if (!player || durationSec <= 0) return;
@@ -71,7 +80,7 @@ export const AudioMessagePlayer: React.FC<AudioMessagePlayerProps> = ({
     else nextSpeed = 1.0;
 
     setPlaybackSpeed(nextSpeed);
-    player.setPlaybackRate(nextSpeed);
+    if (isSourceLoaded) player.setPlaybackRate(nextSpeed);
   };
 
   const textColor = isCurrentUser ? 'rgba(255, 255, 255, 0.9)' : theme.colors.text;
@@ -90,7 +99,7 @@ export const AudioMessagePlayer: React.FC<AudioMessagePlayerProps> = ({
         onPress={togglePlay}
         activeOpacity={0.8}
       >
-        {status.isBuffering ? (
+        {isLoading ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
           <Ionicons

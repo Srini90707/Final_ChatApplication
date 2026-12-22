@@ -8,7 +8,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { Avatar } from '@/components/common';
-import { chatMuteApi } from '@/services/chat/chatMuteApi';
+import { chatMuteApi, muteTargetFor } from '@/services/chat/chatMuteApi';
 import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 import { formatPreviewTime } from '@/utils/dateUtils';
@@ -104,8 +104,8 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
                 style={[
                   styles.groupTag,
                   {
-                    backgroundColor: theme.isDark ? 'rgba(37, 117, 230, 0.2)' : '#EFF6FF',
-                    borderColor: theme.isDark ? '#2563EB' : '#DBEAFE',
+                    backgroundColor: theme.isDark ? 'rgba(84, 101, 240, 0.2)' : '#EEF0FE',
+                    borderColor: theme.isDark ? '#4F5FE6' : '#E2E6FC',
                   },
                 ]}
               >
@@ -115,7 +115,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            {(user.isMuted || chatMuteApi.isChatMutedLocally(user.mobileNumber || user.id || user.groupId)) && (
+            {(user.isMuted ?? chatMuteApi.isChatMutedLocally(muteTargetFor(user))) && (
               <Ionicons
                 name="notifications-off-outline"
                 size={13}
@@ -126,7 +126,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
               <Text
                 style={[
                   styles.time,
-                  { color: hasUnread ? '#2575E6' : theme.colors.textSecondary },
+                  { color: hasUnread ? '#5465F0' : theme.colors.textSecondary },
                   hasUnread && styles.timeUnread,
                 ]}
               >
@@ -142,7 +142,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
               <Ionicons
                 name="checkmark-done"
                 size={16}
-                color={hasUnread ? '#2575E6' : theme.colors.textSecondary}
+                color={hasUnread ? '#5465F0' : theme.colors.textSecondary}
                 style={styles.statusIcon}
               />
             )}
@@ -152,7 +152,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
                 styles.lastMessage,
                 { color: theme.colors.textSecondary },
                 hasUnread && [styles.lastMessageUnread, { color: theme.colors.textPrimary }],
-                user.isTyping && [styles.typingText, { color: '#2575E6' }],
+                user.isTyping && [styles.typingText, { color: '#5465F0' }],
                 !user.lastMessage && !user.isTyping && styles.emptyPromptText,
               ]}
               numberOfLines={1}
@@ -166,7 +166,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
           {/* Unread Pill Badge (Gradient) */}
           {hasUnread ? (
             <LinearGradient
-              colors={['#2575E6', '#5B5BF0']}
+              colors={['#5465F0', '#8B6CF0']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.unreadBadge}
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
   groupTagText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#2575E6',
+    color: '#5465F0',
   },
   time: {
     fontSize: 12,

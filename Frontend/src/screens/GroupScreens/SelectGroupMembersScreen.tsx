@@ -154,7 +154,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           activeOpacity={0.75}
         >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color="#2A2F4F" />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>
@@ -170,11 +170,11 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
 
       {/* Search Input */}
       <View style={styles.searchContainer}>
-        <Ionicons name="search" size={18} color="#94A3B8" style={styles.searchIcon} />
+        <Ionicons name="search" size={18} color="#9AA0BD" style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
           placeholder="Search contacts..."
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor="#9AA0BD"
           value={searchQuery}
           onChangeText={setSearchQuery}
           autoCorrect={false}
@@ -184,7 +184,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
             style={styles.clearSearch}
             onPress={() => setSearchQuery('')}
           >
-            <Ionicons name="close-circle" size={18} color="#94A3B8" />
+            <Ionicons name="close-circle" size={18} color="#9AA0BD" />
           </TouchableOpacity>
         )}
       </View>
@@ -231,12 +231,12 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
       {/* Main Contact List */}
       {loading ? (
         <View style={styles.emptyContainer}>
-          <ActivityIndicator size="large" color="#1D68FD" />
+          <ActivityIndicator size="large" color="#5465F0" />
         </View>
       ) : filteredFriends.length === 0 ? (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
-            <Ionicons name="people-outline" size={38} color="#1D68FD" />
+            <Ionicons name="people-outline" size={38} color="#5465F0" />
           </View>
           <Text style={styles.emptyTitle}>
             {friends.length === 0 ? 'No accepted contacts yet' : 'No contacts found'}
@@ -252,7 +252,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
               activeOpacity={0.8}
             >
               <LinearGradient
-                colors={['#1D75FD', '#7A22FD']}
+                colors={['#5465F0', '#8B6CF0']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.emptyActionButton}
@@ -313,7 +313,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
           activeOpacity={0.85}
         >
           <LinearGradient
-            colors={['#1D75FD', '#7A22FD']}
+            colors={['#5465F0', '#8B6CF0']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.fabGradient}

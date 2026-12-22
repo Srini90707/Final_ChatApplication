@@ -8,7 +8,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 26,
       overflow: 'hidden',
       width: '100%',
-      shadowColor: '#1D75FD',
+      shadowColor: '#5465F0',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3,
       shadowRadius: 10,
@@ -20,7 +20,7 @@ export const createStyles = (theme: Theme) =>
     },
     disabledInner: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#1E2D4A' : '#E2E8F0',
+      backgroundColor: theme.isDark ? '#1E2D4A' : '#E3E6F2',
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 26,

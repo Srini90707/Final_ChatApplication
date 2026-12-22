@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -21,7 +22,11 @@ import { requestCallPermissions } from '@/utils/callPermissions';
 import { requireOptionalNativeModule } from 'expo';
 
 import { useRouter } from 'expo-router';
-import { checkInitialNotification, setupNotifeeForeground } from '@/services/notification/notifeeService';
+import {
+  type CallLaunchData,
+  checkInitialNotification,
+  setupNotifeeForeground,
+} from '@/services/notification/notifeeService';
 
 function AppNavigation() {
   const { isDark } = useTheme();
@@ -50,26 +55,35 @@ function AppNavigation() {
       }
     };
 
-    const navigateToCall = (callData: any) => {
-      if (!callData?.callId) return;
+    const navigateToCall = (callData: CallLaunchData) => {
+      const param = (key: string) => (callData[key] == null ? '' : String(callData[key]));
+      if (!param('callId')) return;
       router.push({
         pathname: '/(main)/incoming-call',
         params: {
-          callId: callData.callId,
-          callerId: callData.callerId,
-          callerName: callData.callerName,
-          receiverId: callData.receiverId,
-          callType: callData.callType,
-          channelName: callData.channelName,
-          agoraAppId: callData.agoraAppId,
-          agoraToken: callData.agoraToken,
-          startedAt: callData.startedAt,
+          callId: param('callId'),
+          callerId: param('callerId'),
+          callerName: param('callerName'),
+          receiverId: param('receiverId'),
+          callType: param('callType'),
+          channelName: param('channelName'),
+          agoraAppId: param('agoraAppId'),
+          agoraToken: param('agoraToken'),
+          startedAt: param('startedAt'),
+          // "Accept" pressed on the notification: answer straight away, like a phone call.
+          autoAnswer: callData.autoAnswer ? '1' : '',
         },
       });
     };
 
     const cleanupNotifee = setupNotifeeForeground(navigateToChat, navigateToCall);
     checkInitialNotification(navigateToChat, navigateToCall);
+
+    // A notification that brings the app back from the background (e.g. "Accept" on an incoming
+    // call) is reported as the initial notification of that resume; handled calls are de-duplicated.
+    const appStateSub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') checkInitialNotification(navigateToChat, navigateToCall);
+    });
 
     // Sequence microphone permission request cleanly after initial screen render
     const timer = setTimeout(() => {
@@ -78,6 +92,7 @@ function AppNavigation() {
 
     return () => {
       clearTimeout(timer);
+      appStateSub.remove();
       cleanupNotifee();
     };
   }, []);

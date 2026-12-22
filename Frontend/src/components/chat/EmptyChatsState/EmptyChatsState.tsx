@@ -1,5 +1,12 @@
 import React, { useEffect } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  RefreshControlProps,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, {
@@ -25,11 +32,14 @@ import { useTheme } from '@/theme';
 export interface EmptyChatsStateProps {
   onStartNewChat?: () => void;
   onDiscoverPress?: () => void;
+  /** Optional pull-to-refresh for the screen hosting this empty state. */
+  refreshControl?: React.ReactElement<RefreshControlProps>;
 }
 
 export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
   onStartNewChat,
   onDiscoverPress,
+  refreshControl,
 }) => {
   const { theme } = useTheme();
   const handleAction = onDiscoverPress || onStartNewChat;
@@ -83,21 +93,14 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
     transform: [{ scale: badgeScale.value }],
   }));
 
-  const handleSyncContacts = () => {
-    Alert.alert(
-      'Sync Contacts',
-      'Contact syncing is active. Your friends who use ChatApp will appear automatically.',
-      [{ text: 'Got it' }]
-    );
-  };
-
   const isDark = theme.isDark;
 
   return (
     <ScrollView
       contentContainerStyle={styles.scrollContent}
+      refreshControl={refreshControl}
       showsVerticalScrollIndicator={false}
-      bounces={false}
+      bounces={Boolean(refreshControl)}
     >
       {/* Hero Illustration Graphic Area */}
       <View style={styles.illustrationArea}>
@@ -109,7 +112,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               <RadialGradient id="circleDiskGrad" cx="50%" cy="40%" rx="55%" ry="55%">
                 <Stop
                   offset="0%"
-                  stopColor={isDark ? '#192646' : '#EFF6FF'}
+                  stopColor={isDark ? '#192646' : '#EEF0FE'}
                   stopOpacity={1}
                 />
                 <Stop
@@ -128,7 +131,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               <RadialGradient id="outerHaloGrad" cx="50%" cy="50%" rx="50%" ry="50%">
                 <Stop
                   offset="65%"
-                  stopColor={isDark ? '#2575E6' : '#93C5FD'}
+                  stopColor={isDark ? '#5465F0' : '#93C5FD'}
                   stopOpacity={isDark ? 0.22 : 0.26}
                 />
                 <Stop
@@ -147,8 +150,8 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               cx={120}
               cy={120}
               r={96}
-              fill={isDark ? 'rgba(37, 117, 230, 0.2)' : 'url(#circleDiskGrad)'}
-              stroke={isDark ? '#1E2D4A' : '#EBF3FE'}
+              fill={isDark ? 'rgba(84, 101, 240, 0.2)' : 'url(#circleDiskGrad)'}
+              stroke={isDark ? '#1E2D4A' : '#ECEFFD'}
               strokeWidth="1.5"
             />
           </Svg>
@@ -162,7 +165,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               y1="34"
               x2="22"
               y2="18"
-              stroke="#38BDF8"
+              stroke="#5CC8D8"
               strokeWidth="3"
               strokeLinecap="round"
             />
@@ -171,7 +174,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               y1="40"
               x2="14"
               y2="32"
-              stroke="#38BDF8"
+              stroke="#5CC8D8"
               strokeWidth="3"
               strokeLinecap="round"
             />
@@ -180,7 +183,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
               y1="24"
               x2="34"
               y2="10"
-              stroke="#38BDF8"
+              stroke="#5CC8D8"
               strokeWidth="3"
               strokeLinecap="round"
             />
@@ -190,7 +193,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
         {/* Orbiting Green Badge Top-Right (Group) */}
         <Animated.View style={[styles.orbitBadgeTopRight, animatedBadgeStyle]}>
           <LinearGradient
-            colors={['#34D399', '#059669']}
+            colors={['#34D399', '#0F9488']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.badgeGradient}
@@ -202,7 +205,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
         {/* Orbiting Violet Badge Bottom-Left (Add Person) */}
         <Animated.View style={[styles.orbitBadgeBottomLeft, animatedBadgeStyle]}>
           <LinearGradient
-            colors={['#8B5CF6', '#6D28D9']}
+            colors={['#9B7CF3', '#6D28D9']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.badgeGradient}
@@ -217,15 +220,15 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
             <Defs>
               {/* Vibrant Diagonal Blue-to-Violet Bubble Gradient */}
               <SvgLinearGradient id="bubbleGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#2575FC" />
-                <Stop offset="100%" stopColor="#6A11CB" />
+                <Stop offset="0%" stopColor="#5465F0" />
+                <Stop offset="100%" stopColor="#8B6CF0" />
               </SvgLinearGradient>
 
               {/* Feathered Radial Ground Shadow */}
               <RadialGradient id="bubbleShadow" cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0%" stopColor="#2575FC" stopOpacity="0.32" />
-                <Stop offset="55%" stopColor="#6A11CB" stopOpacity="0.14" />
-                <Stop offset="100%" stopColor="#2575FC" stopOpacity="0" />
+                <Stop offset="0%" stopColor="#5465F0" stopOpacity="0.32" />
+                <Stop offset="55%" stopColor="#8B6CF0" stopOpacity="0.14" />
+                <Stop offset="100%" stopColor="#5465F0" stopOpacity="0" />
               </RadialGradient>
             </Defs>
 
@@ -258,10 +261,10 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
       </View>
 
       {/* Typography Hierarchy (Positioned with Clean Clearance Below the Graphic) */}
-      <Text style={[styles.title, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>
+      <Text style={[styles.title, { color: isDark ? '#F5F6FC' : '#1F2440' }]}>
         Your conversations start here
       </Text>
-      <Text style={[styles.subtitle, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+      <Text style={[styles.subtitle, { color: isDark ? '#9AA0BD' : '#646B8C' }]}>
         Connect with friends and colleagues to start{'\n'}chatting and calling securely.
       </Text>
 
@@ -272,7 +275,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
         style={styles.primaryButtonTouch}
       >
         <LinearGradient
-          colors={['#1D75FD', '#7A22FD']}
+          colors={['#5465F0', '#8B6CF0']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={styles.primaryButtonGradient}
@@ -293,23 +296,6 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
         </LinearGradient>
       </TouchableOpacity>
 
-      {/* Secondary Text Link with Sync Icon */}
-      <TouchableOpacity
-        onPress={handleSyncContacts}
-        style={styles.secondaryLink}
-        activeOpacity={0.7}
-        hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
-      >
-        <Ionicons
-          name="sync"
-          size={16}
-          color="#1D75FD"
-          style={styles.syncIcon}
-        />
-        <Text style={styles.secondaryLinkText}>
-          Sync contacts or invite friends
-        </Text>
-      </TouchableOpacity>
     </ScrollView>
   );
 };
@@ -357,7 +343,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 3.5,
     borderColor: '#FFFFFF',
-    shadowColor: '#10B981',
+    shadowColor: '#14B8A6',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
@@ -371,7 +357,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 3.5,
     borderColor: '#FFFFFF',
-    shadowColor: '#8B5CF6',
+    shadowColor: '#9B7CF3',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
@@ -412,7 +398,7 @@ const styles = StyleSheet.create({
   /* Primary Button */
   primaryButtonTouch: {
     borderRadius: 26,
-    shadowColor: '#6366F1',
+    shadowColor: '#6A66EE',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.38,
     shadowRadius: 16,
@@ -439,21 +425,5 @@ const styles = StyleSheet.create({
   },
   btnArrowIcon: {
     marginLeft: 10,
-  },
-
-  /* Secondary Link */
-  secondaryLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-  },
-  syncIcon: {
-    marginRight: 7,
-  },
-  secondaryLinkText: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: '#1D75FD',
   },
 });

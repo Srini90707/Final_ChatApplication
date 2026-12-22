@@ -76,8 +76,13 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
   React.useEffect(() => {
     const phone = currentUser?.mobileNumber || currentUser?.id;
     if (phone) {
-      import('@/services/notification/notifeeService').then(({ requestNotificationPermission }) => {
-        requestNotificationPermission();
+      import('@/services/notification/notifeeService').then(async ({ requestNotificationPermission }) => {
+        // Notification permission first, then (once per install) the background-restriction
+        // prompt that lets incoming calls ring while the app is closed.
+        if (await requestNotificationPermission()) {
+          const { promptForReliableCallsOnce } = await import('@/services/call/callReliability');
+          promptForReliableCallsOnce();
+        }
       });
       import('@/services/notification/notificationService').then(({ notificationService }) => {
         notificationService.registerForPushNotificationsAsync(phone);
@@ -115,6 +120,16 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     router.push('/(main)/profile');
   };
 
+  // Shared by the list and the empty state, so a failed or stale load can always be retried.
+  const refreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={refreshUsers}
+      tintColor={theme.colors.primary}
+      colors={[theme.colors.primary]}
+    />
+  );
+
   const hasConversations = users.length > 0;
   const isSearching = searchQuery.trim().length > 0;
   const isSearchEmpty = isSearching && filteredUsers.length === 0;
@@ -139,9 +154,9 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             <Svg width={60} height={8} viewBox="0 0 60 8" style={styles.headerTitleUnderline}>
               <Defs>
                 <SvgLinearGradient id="accentStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <Stop offset="0%" stopColor="#06B6D4" />
-                  <Stop offset="50%" stopColor="#3B82F6" />
-                  <Stop offset="100%" stopColor="#8B5CF6" />
+                  <Stop offset="0%" stopColor="#22B8C9" />
+                  <Stop offset="50%" stopColor="#6B7AF5" />
+                  <Stop offset="100%" stopColor="#9B7CF3" />
                 </SvgLinearGradient>
               </Defs>
               <Path
@@ -258,6 +273,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
         ) : (
           <EmptyChatsState
             onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+            refreshControl={refreshControl}
           />
         )
       ) : filteredUsers.length === 0 && !isSearching ? (
@@ -272,6 +288,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
         ) : (
           <EmptyChatsState
             onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
+            refreshControl={refreshControl}
           />
         )
       ) : (
@@ -288,14 +305,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={refreshUsers}
-                tintColor={theme.colors.primary}
-                colors={[theme.colors.primary]}
-              />
-            }
+            refreshControl={refreshControl}
           />
         </View>
       )}

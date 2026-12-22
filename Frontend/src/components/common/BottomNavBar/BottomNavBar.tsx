@@ -53,8 +53,8 @@ const TabButton: React.FC<TabButtonProps> = ({
     transform: [{ scale: scale.value }],
   }));
 
-  const activeColor = '#1D75FD';
-  const inactiveColor = theme.isDark ? '#94A3B8' : '#64748B';
+  const activeColor = '#5465F0';
+  const inactiveColor = theme.isDark ? '#9AA0BD' : '#646B8C';
 
   const renderIcon = () => {
     if (name === 'chats') {
@@ -149,7 +149,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           styles.floatingBar,
           {
             backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
-            borderColor: theme.isDark ? '#1E2D4A' : '#F1F5F9',
+            borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
           },
         ]}
       >
@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     borderWidth: 1,
     paddingHorizontal: 12,
-    shadowColor: '#0F172A',
+    shadowColor: '#1F2440',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.08,
     shadowRadius: 18,
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: '#1D75FD',
+    backgroundColor: '#5465F0',
     marginTop: 3,
   },
   inactiveIndicatorPlaceholder: {

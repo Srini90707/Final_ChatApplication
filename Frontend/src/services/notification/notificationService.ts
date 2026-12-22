@@ -80,7 +80,7 @@ class NotificationService {
           name: 'Chat Notifications',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#0284C7',
+          lightColor: '#4A8FD9',
           sound: 'default',
           enableVibrate: true,
           showBadge: true,
@@ -226,6 +226,13 @@ class NotificationService {
       return;
     }
 
+    // The endpoint saves the token for the signed-in user only. Before sign-in there is no
+    // session yet: login/register send the push token in their own request body instead.
+    const accessToken = await apiClient.getAccessToken();
+    if (!accessToken) {
+      return;
+    }
+
     try {
       console.log(`[NotificationService] Registering token with backend for user: ${phoneNumber}...`);
       await apiClient.post(
@@ -233,8 +240,7 @@ class NotificationService {
         {
           number: phoneNumber.trim(),
           fcmToken: fcmToken!.trim(),
-        },
-        { requiresAuth: false }
+        }
       );
       console.log(`[NotificationService] FCM token successfully saved in database for ${phoneNumber}!`);
     } catch (err) {
@@ -274,166 +280,6 @@ class NotificationService {
     }
   }
 
-  /**
-   * Triggers an instant high-priority push notification containing the OTP verification code.
-   */
-  async presentOtpNotification(otp: string): Promise<void> {
-    if (!Notifications) {
-      console.log(`[NotificationService] OTP received in Expo Go: ${otp}`);
-      return;
-    }
-    try {
-      await this.setupAndroidChannel();
-
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'Verification Code',
-          body: `Your verification code is: ${otp}. Do not share this code with anyone.`,
-          data: { type: 'otp', otp },
-          sound: 'default',
-          priority: Notifications.AndroidNotificationPriority.HIGH,
-        },
-        trigger: null,
-      });
-
-      console.log(`[NotificationService] Push notification presented with OTP: ${otp}`);
-    } catch (err) {
-      console.warn('[NotificationService] Error presenting OTP notification:', err);
-    }
-  }
-
-  /**
-   * Triggers a local chat message notification when a message arrives
-   */
-  async presentChatMessageNotification(
-    senderName: string,
-    messageText: string,
-    data: Record<string, unknown> = {}
-  ): Promise<void> {
-    if (!Notifications) {
-      return;
-    }
-    try {
-      await this.setupAndroidChannel();
-
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: senderName || 'New Message',
-          body: messageText || 'You received a new message',
-          data: { type: 'chat', ...data },
-          sound: 'default',
-          priority: Notifications.AndroidNotificationPriority.HIGH,
-        },
-        trigger: null,
-      });
-    } catch (err) {
-      console.warn('[NotificationService] Error presenting chat notification:', err);
-    }
-  }
-
-  /**
-   * Listen for user tapping the OTP push notification
-   */
-  addNotificationResponseListener(callback: (otp: string) => void): (() => void) | undefined {
-    if (!Notifications) {
-      return undefined;
-    }
-    try {
-      const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-        const otp = response.notification.request.content.data?.otp;
-        if (otp && typeof otp === 'string') {
-          callback(otp);
-        }
-      });
-
-      return () => {
-        subscription.remove();
-      };
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * Listen for incoming voice call push notifications (both when received in foreground and when tapped)
-   */
-  addCallNotificationListener(
-    callback: (callData: {
-      callId?: string;
-      callerId: string;
-      callerName?: string;
-      receiverId: string;
-      channelName: string;
-      agoraAppId: string;
-      agoraToken: string;
-      callType?: 'VOICE' | 'VIDEO';
-    }) => void
-  ): (() => void) | undefined {
-    if (!Notifications) {
-      return undefined;
-    }
-
-    const handleCallData = (data: Record<string, unknown> | undefined) => {
-      if (!data) return;
-      const type = data.type as string | undefined;
-      if (
-        type === 'VOICE_CALL' ||
-        type === 'VIDEO_CALL' ||
-        type === 'CALL_OFFER' ||
-        type === 'call' ||
-        type === 'incoming_call' ||
-        type === 'INCOMING_CALL'
-      ) {
-        const callId = (data.callId as string) || '';
-        const callerId = (data.callerId as string) || '';
-        const receiverId = (data.receiverId as string) || '';
-        const channelName = (data.channelName as string) || '';
-        const agoraAppId = (data.agoraAppId as string) || '';
-        const agoraToken = (data.agoraToken as string) || '';
-        const callerName = (data.callerName as string) || callerId;
-        const callType = (data.callType as 'VOICE' | 'VIDEO') || (type === 'VIDEO_CALL' ? 'VIDEO' : 'VOICE');
-
-        if (callId || channelName) {
-          callback({
-            callId,
-            callerId,
-            callerName,
-            receiverId,
-            channelName,
-            agoraAppId,
-            agoraToken,
-            callType,
-          });
-        }
-      }
-    };
-
-    try {
-      // 1. Trigger when incoming call push notification is received (foreground / background)
-      const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
-        handleCallData(notification.request.content.data);
-      });
-
-      // 2. Trigger when user taps the incoming call notification
-      const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-        handleCallData(response.notification.request.content.data);
-      });
-
-      // 3. Trigger if app was opened directly from an incoming call notification
-      Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
-        if (lastResponse) {
-          handleCallData(lastResponse.notification.request.content.data);
-        }
-      });
-
-      return () => {
-        receivedSub.remove();
-        responseSub.remove();
-      };
-    } catch {
-      return undefined;
-    }
-  }
 }
 
 export const notificationService = new NotificationService();

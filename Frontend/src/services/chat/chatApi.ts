@@ -1,26 +1,56 @@
+import { previewOfDecryptedText, withDecryptedText } from '@/services/media/mediaEnvelope';
 import { API_CONFIG, CHAT_ENDPOINTS, CONNECTION_ENDPOINTS, USER_ENDPOINTS } from '@/config/api';
 import { INITIAL_MESSAGES, INITIAL_USERS } from '@/data/mockChatData';
 import { apiClient } from '@/services/api/apiClient';
+import { ApiError } from '@/services/api/apiError';
 import { storageService } from '@/services/storage/storageService';
 import { BackendUserDto } from '@/types/auth';
-import { CreateChatResponse, Message, User } from '@/types/chat';
+import { Message, User } from '@/types/chat';
 import { getPreviewText } from '@/utils/messageUtils';
 
 import { connectionApi } from '@/services/connection/connectionApi';
 import { groupApi } from '@/services/group/groupApi';
 import { cryptoService } from '@/services/crypto/cryptoService';
+import { GROUP_UNREADABLE_TEXT, groupCrypto } from '@/services/crypto/groupCrypto';
+
+/** A group preview never holds up the chat list: past this it shows as encrypted and updates later. */
+const GROUP_PREVIEW_DECRYPT_TIMEOUT_MS = 1500;
+
+function decryptGroupPreview(raw: string, groupId: string): Promise<string> {
+  return Promise.race([
+    groupCrypto.decrypt(raw, groupId).catch(() => GROUP_UNREADABLE_TEXT),
+    new Promise<string>((resolve) => setTimeout(() => resolve(GROUP_UNREADABLE_TEXT), GROUP_PREVIEW_DECRYPT_TIMEOUT_MS)),
+  ]);
+}
 
 /**
  * ChatApi handles REST transport for conversations, chat creation and message persistence.
  */
+export interface ConversationsResult {
+  users: User[];
+  /** False when the groups request failed: previously known group rows should be kept. */
+  groupsLoaded: boolean;
+  /** False when the blocked-users request failed: previously known direct rows should be kept. */
+  blockedLoaded: boolean;
+}
+
 class ChatApi {
   private users: User[] = [...INITIAL_USERS];
   private messages: Record<string, Message[]> = { ...INITIAL_MESSAGES };
 
   async fetchUsers(): Promise<User[]> {
+    return (await this.fetchConversations()).users;
+  }
+
+  /**
+   * Builds the Chats list. `groupsLoaded` / `blockedLoaded` are false when that optional part could
+   * not be fetched, so the caller can keep those rows from its last known list instead of dropping
+   * them. Throws when the core part (accepted friends) fails or is invalid.
+   */
+  async fetchConversations(): Promise<ConversationsResult> {
     if (API_CONFIG.MOCK_AUTH) {
       await new Promise((resolve) => setTimeout(resolve, 80));
-      return [...this.users];
+      return { users: [...this.users], groupsLoaded: true, blockedLoaded: true };
     }
 
     const session = await storageService.getAuthSession();
@@ -70,8 +100,8 @@ class ChatApi {
       apiClient.get<BackendUserDto[]>(CONNECTION_ENDPOINTS.FRIENDS, {
         params: currentUserNumber ? { userId: currentUserNumber } : undefined,
       }),
-      groupApi.getUserGroups().catch(() => []),
-      connectionApi.getBlockedUsers().catch(() => []),
+      groupApi.getUserGroups(),
+      connectionApi.getBlockedUsers(),
       // Latest message of every 1:1 conversation in one request, so previews and recency order are
       // correct straight after login / reinstall. Optional: older servers without it return [].
       apiClient.get<Message[]>(CHAT_ENDPOINTS.CONVERSATION_PREVIEWS).catch(() => [] as Message[]),
@@ -83,6 +113,14 @@ class ChatApi {
     if (friendsRes.status === 'rejected') {
       throw friendsRes.reason;
     }
+    // A successful reply must be a list. Anything else (empty / garbled body) is a failed load,
+    // not "no friends": treating it as empty made the Chats tab show "Your conversations start
+    // here" and cached that empty list.
+    if (!Array.isArray(friendsRes.value)) {
+      throw new ApiError('Unable to load conversations. Please try again.', 0, 'INVALID_RESPONSE');
+    }
+    const groupsLoaded = groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value);
+    const blockedLoaded = blockedRes.status === 'fulfilled' && Array.isArray(blockedRes.value);
 
     const userMap = new Map<string, User>();
 
@@ -107,6 +145,15 @@ class ChatApi {
 
     // 2. Process Custom Multi-User Groups
     if (groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value)) {
+      // Group previews are decrypted in parallel (keys are cached on the device after first use).
+      const groupPreviews = new Map<string, string>();
+      await Promise.all(
+        groupsRes.value
+          .filter((g) => g?.id && g.lastMessage && cryptoService.isEncrypted(g.lastMessage))
+          .map(async (g) => {
+            groupPreviews.set(g.id, previewOfDecryptedText(await decryptGroupPreview(g.lastMessage as string, g.id)));
+          })
+      );
       groupsRes.value.forEach((g) => {
         if (!g || !g.id) return;
         userMap.set(`group-${g.id}`, {
@@ -123,9 +170,7 @@ class ChatApi {
           unreadCount: 0,
           memberCount: g.memberCount,
           lastMessage: g.lastMessage
-            ? (cryptoService.isEncrypted(g.lastMessage)
-                ? cryptoService.decryptGroupMessage(g.lastMessage, g.id)
-                : g.lastMessage)
+            ? (groupPreviews.get(g.id) ?? g.lastMessage)
             : undefined,
           lastMessageTime: g.lastMessageTime || g.updatedAt || g.createdAt,
         });
@@ -164,7 +209,9 @@ class ChatApi {
           let text = msg.text;
           if (text && cryptoService.isEncrypted(text)) {
             try {
-              text = await cryptoService.decryptTextMessage(text, partner || entry.id, currentUserNumber);
+              text = previewOfDecryptedText(
+                await cryptoService.decryptTextMessage(text, partner || entry.id, currentUserNumber)
+              );
             } catch {
               return; // Never show ciphertext as a preview
             }
@@ -178,7 +225,7 @@ class ChatApi {
       );
     }
 
-    return Array.from(userMap.values());
+    return { users: Array.from(userMap.values()), groupsLoaded, blockedLoaded };
   }
 
   async fetchUserById(userId: string): Promise<User | null> {
@@ -207,8 +254,9 @@ class ChatApi {
 
     // Resilient fallback: lookup user by phone in discover list
     try {
-      const discoverUsers = await connectionApi.getDiscoverUsers();
       const targetDigits = userId.replace(/\D/g, '');
+      // Server-side search for this one number (the whole user list is never downloaded).
+      const discoverUsers = (await connectionApi.getDiscoverPage({ query: targetDigits.slice(-10), size: 5 })).content;
       const matched = discoverUsers.find((du) => {
         const d = du.number.replace(/\D/g, '');
         return (
@@ -232,67 +280,6 @@ class ChatApi {
     } catch {}
 
     return null;
-  }
-
-  /**
-   * Create or retrieve existing 1-to-1 conversation
-   * Endpoint: POST /api/chats with body { userId }
-   */
-  async createOrGetChat(userId: string): Promise<CreateChatResponse> {
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-
-      let partner = this.users.find((u) => u.id === userId);
-      const isNew = !partner;
-
-      if (!partner) {
-        // If user is from INITIAL_USERS or mock data, register in active list
-        const template = INITIAL_USERS.find((u) => u.id === userId);
-        partner = {
-          id: userId,
-          name: template?.name || 'Contact',
-          mobileNumber: template?.mobileNumber,
-          avatar: template?.avatar,
-          isOnline: template?.isOnline ?? true,
-          isTyping: false,
-          lastMessage: '',
-          lastMessageTime: new Date().toISOString(),
-          unreadCount: 0,
-        };
-        this.users = [partner, ...this.users];
-      }
-
-      if (!this.messages[userId]) {
-        this.messages[userId] = [];
-      }
-
-      return {
-        chatId: `chat-${userId}`,
-        conversation: {
-          id: `chat-${userId}`,
-          partner,
-          unreadCount: partner.unreadCount || 0,
-        },
-        isNew,
-      };
-    }
-
-    try {
-      return await apiClient.post<CreateChatResponse>(CHAT_ENDPOINTS.CHATS, { userId });
-    } catch {
-      const partner = await this.fetchUserById(userId);
-      return {
-        chatId: `chat-${userId}`,
-        conversation: partner
-          ? {
-              id: `chat-${userId}`,
-              partner,
-              unreadCount: 0,
-            }
-          : undefined,
-        isNew: true,
-      };
-    }
   }
 
   async fetchMessages(userId: string): Promise<Message[]> {
@@ -351,14 +338,13 @@ class ChatApi {
           : raw;
         if (msg.text && cryptoService.isEncrypted(msg.text)) {
           if (msg.groupId) {
-            const decrypted = cryptoService.decryptGroupMessage(msg.text, msg.groupId);
-            return { ...msg, text: decrypted };
+            return withDecryptedText(msg, await groupCrypto.decrypt(msg.text, msg.groupId));
           }
           const partnerNumber = isMe(msg.senderId)
             ? (msg.receiverId || cleanUserId)
             : (msg.senderId || cleanUserId);
           const decrypted = await cryptoService.decryptTextMessage(msg.text, partnerNumber, currentNumber);
-          return { ...msg, text: decrypted };
+          return withDecryptedText(msg, decrypted);
         }
         return msg;
       })
@@ -369,7 +355,7 @@ class ChatApi {
     let payload = message;
     if (message.text && !cryptoService.isEncrypted(message.text)) {
       if (message.groupId) {
-        payload = { ...message, text: cryptoService.encryptGroupMessage(message.text, message.groupId) };
+        payload = { ...message, text: await groupCrypto.encrypt(message.text, message.groupId) };
       } else if (message.receiverId) {
         const encrypted = await cryptoService.encryptTextMessage(message.text, message.receiverId, message.senderId);
         payload = { ...message, text: encrypted };
@@ -497,7 +483,7 @@ class ChatApi {
       return;
     }
 
-    await apiClient.delete(`${CHAT_ENDPOINTS.MESSAGES}/${userId}`);
+    await apiClient.delete(CHAT_ENDPOINTS.CLEAR_CONVERSATION(userId));
   }
 
   // Local helper for simulated replies

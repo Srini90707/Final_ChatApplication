@@ -51,9 +51,9 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
 
   const animatedContainerStyle = useAnimatedStyle(() => {
     return {
-      borderColor: focusAnim.value === 1 ? '#1D75FD' : theme.isDark ? '#1E2D4A' : '#E8EEF5',
+      borderColor: focusAnim.value === 1 ? '#5465F0' : theme.isDark ? '#1E2D4A' : '#ECEEF7',
       backgroundColor: theme.isDark ? '#16233B' : '#F6F8FB',
-      shadowColor: '#1D75FD',
+      shadowColor: '#5465F0',
       shadowOpacity: focusAnim.value * 0.14,
       shadowRadius: focusAnim.value * 8,
       elevation: focusAnim.value * 2,
@@ -71,7 +71,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
           <Ionicons
             name="search-outline"
             size={19}
-            color={isFocused ? '#1D75FD' : theme.isDark ? '#64748B' : '#94A3B8'}
+            color={isFocused ? '#5465F0' : theme.isDark ? '#646B8C' : '#9AA0BD'}
             style={styles.searchIcon}
           />
           <TextInput
@@ -83,7 +83,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
               },
             ]}
             placeholder={placeholder}
-            placeholderTextColor={theme.isDark ? '#64748B' : '#94A3B8'}
+            placeholderTextColor={theme.isDark ? '#646B8C' : '#9AA0BD'}
             value={value}
             onChangeText={onChangeText}
             onFocus={handleFocus}
@@ -105,7 +105,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
               <Ionicons
                 name="close-circle"
                 size={18}
-                color={theme.isDark ? '#94A3B8' : '#64748B'}
+                color={theme.isDark ? '#9AA0BD' : '#646B8C'}
               />
             </TouchableOpacity>
           )}
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     paddingHorizontal: 16,
     borderWidth: 1,
-    shadowColor: '#0F172A',
+    shadowColor: '#1F2440',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
     shadowRadius: 4,

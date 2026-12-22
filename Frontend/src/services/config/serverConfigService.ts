@@ -201,10 +201,9 @@ class ServerConfigService {
 
     // Candidate health check endpoints in order of lightness
     const probeEndpoints = [
+      // Any HTTP status proves the server answers, so only cheap paths: never one that loads data.
       '/health',
       '/actuator/health',
-      '/v3/api-docs',
-      '/user/all',
       '/',
     ];
 

@@ -1,490 +1,154 @@
 import { API_CONFIG } from '@/config/api';
 import { ApiError } from '@/services/api/apiError';
+import { notificationService } from '@/services/notification/notificationService';
 import { storageService } from '@/services/storage/storageService';
 import { websocketService } from '@/services/websocket/websocketService';
-import {
-  AuthResponse,
-  SendOtpResponse,
-  VerifyLoginOtpRequest,
-  VerifyRegisterOtpRequest,
-} from '@/types/auth';
-import { User } from '@/types/user';
-import {
-  validateName,
-  validateOtp,
-  validatePhone,
-} from '@/utils/validation';
-import { notificationService } from '@/services/notification/notificationService';
+import { AuthResponse, SendOtpResponse } from '@/types/auth';
+import { validateName, validateOtp, validatePhone } from '@/utils/validation';
 import { authApi } from './authApi';
 
-// Mock storage for registered users in demo mode
-interface MockUserEntry {
-  id: string;
-  name: string;
+/** Longest wait for a push token before signing in without one (it is synced later anyway). */
+const PUSH_TOKEN_WAIT_MS = 2500;
+
+/**
+ * Proof that a number passed SMS verification, kept only in memory between the code step and the
+ * name step of a new account. Single use on the server, and short-lived.
+ */
+interface PendingVerification {
   mobileNumber: string;
-  avatar?: string;
+  token: string;
+  expiresAt: number;
 }
 
-const mockRegisteredUsers: Map<string, MockUserEntry> = new Map([
-  [
-    '+919876543210',
-    {
-      id: 'user-me',
-      name: 'Alex Johnson',
-      mobileNumber: '+919876543210',
-      avatar:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    },
-  ],
-]);
-
-// Track OTP verification attempts per phone number
-const mockAttempts: Map<string, number> = new Map();
-// Track OTP expiration timestamps
-const mockOtpExpiry: Map<string, number> = new Map();
+function verificationRequired(): ApiError {
+  return new ApiError(
+    'Your verification has expired. Please request a new code.',
+    401,
+    'VERIFICATION_REQUIRED'
+  );
+}
 
 class AuthService {
+  private pending: PendingVerification | null = null;
+
+  /**
+   * Asks the server to text a verification code (sent by 2Factor). Nothing about the code comes
+   * back: the user types it from the SMS, or Android/iOS fill it in from the SMS.
+   */
   async sendOtp(rawMobile: string): Promise<SendOtpResponse> {
     const phoneCheck = validatePhone(rawMobile);
     if (!phoneCheck.isValid) {
       throw new ApiError(phoneCheck.error || 'Please enter a valid mobile number.', 400, 'INVALID_PHONE');
     }
-
     const mobileNumber = phoneCheck.value;
 
-    // 1. Ensure push notification permissions & obtain token (non-blocking with strict timeout)
-    let fcmToken: string | null = null;
-    try {
-      fcmToken = await Promise.race([
-        notificationService.registerForPushNotificationsAsync(mobileNumber),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-      ]);
-    } catch {
-      // Continue even if initial registration encounters warning
-    }
+    // Warm up the push token while the SMS travels, so sign-in can attach it without waiting.
+    notificationService.registerForPushNotificationsAsync(mobileNumber).catch(() => undefined);
 
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      mockAttempts.set(mobileNumber, 0);
-      mockOtpExpiry.set(mobileNumber, Date.now() + 5 * 60 * 1000);
-
-      // Present instant push notification on the device with demo OTP
-      await notificationService.presentOtpNotification(API_CONFIG.MOCK_OTP_CODE);
-
-      return {
-        success: true,
-        message: 'OTP sent successfully via push notification.',
-        mobileNumber,
-        cooldownSeconds: API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
-      };
-    }
-
-    const otpRes = await authApi.generateOtp(mobileNumber, fcmToken);
-
-    // Present instant push notification on the device with generated OTP
-    if (otpRes?.otp) {
-      await notificationService.presentOtpNotification(otpRes.otp);
-    }
-
+    this.pending = null;
+    const res = await authApi.sendOtp(mobileNumber);
     return {
-      success: true,
-      message: 'OTP sent successfully via push notification.',
-      mobileNumber,
-      cooldownSeconds: API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
+      success: res.success,
+      message: res.message,
+      mobileNumber: res.number || mobileNumber,
+      cooldownSeconds: res.cooldownSeconds ?? API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
+      expiresInSeconds: res.expiresInSeconds,
     };
   }
 
+  resendOtp(rawMobile: string): Promise<SendOtpResponse> {
+    return this.sendOtp(rawMobile);
+  }
+
+  /**
+   * Checks the code. An existing account is signed in straight away; a new number returns
+   * isNewUser and keeps the verification for {@link completeRegistration}.
+   */
   async verifyOtp(
     rawMobile: string,
     rawOtp: string
   ): Promise<{ isNewUser: boolean; authResponse?: AuthResponse }> {
-    const phoneCheck = validatePhone(rawMobile);
-    const mobileNumber = phoneCheck.value;
-
+    const mobileNumber = validatePhone(rawMobile).value;
     const otpCheck = validateOtp(rawOtp);
     if (!otpCheck.isValid) {
-      throw new ApiError(otpCheck.error || 'Please enter the 6-digit OTP.', 400, 'INVALID_OTP');
+      throw new ApiError(otpCheck.error || 'Please enter the 6-digit code.', 400, 'INVALID_OTP');
     }
 
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+    const verified = await authApi.verifyOtp(mobileNumber, otpCheck.value);
+    if (!verified?.verified || !verified.verificationToken) {
+      throw new ApiError('Incorrect code. Please check and try again.', 400, 'INVALID_OTP');
+    }
 
-      this.validateMockOtp(mobileNumber, otpCheck.value);
-
-      const existingUser = mockRegisteredUsers.get(mobileNumber);
-      if (existingUser) {
-        const user: User = {
-          id: existingUser.id,
-          name: existingUser.name,
-          avatar: existingUser.avatar,
-          isOnline: true,
-          unreadCount: 0,
-        };
-
-        const authResponse: AuthResponse = {
-          accessToken: `mock_jwt_token_${Date.now()}`,
-          refreshToken: `mock_refresh_token_${Date.now()}`,
-          user,
-        };
-
-        await storageService.saveAuthSession(
-          authResponse.accessToken,
-          authResponse.user,
-          authResponse.refreshToken
-        );
-
-        return { isNewUser: false, authResponse };
-      }
-
+    if (!verified.userExists) {
+      this.pending = {
+        mobileNumber,
+        token: verified.verificationToken,
+        // A little under the server's lifetime, so the app never sends a token the server just dropped.
+        expiresAt: Date.now() + Math.max(0, verified.expiresInSeconds - 15) * 1000,
+      };
       return { isNewUser: true };
     }
 
-    try {
-      const isValid = await authApi.verifyOtp(mobileNumber, otpCheck.value);
-      if (!isValid) {
-        throw new ApiError('Invalid or expired OTP. Please check and try again.', 400, 'INVALID_OTP');
-      }
-
-      const exists = await authApi.checkUserExists(mobileNumber);
-      if (exists) {
-        let pushToken: string | null = null;
-        try {
-          pushToken = await Promise.race([
-            notificationService.getOrFetchToken(mobileNumber),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-          ]);
-        } catch {
-          // Continue even if token fetch encounters warning
-        }
-        const response = await authApi.loginUser(mobileNumber, pushToken);
-        await storageService.saveAuthSession(
-          response.accessToken,
-          response.user,
-          response.refreshToken
-        );
-        return { isNewUser: false, authResponse: response };
-      }
-
-      return { isNewUser: true };
-    } catch (err: unknown) {
-      if (ApiError.isApiError(err) && (err.statusCode === 404 || err.code === 'USER_NOT_FOUND')) {
-        return { isNewUser: true };
-      }
-      throw err;
-    }
+    const pushToken = await this.pushTokenFor(mobileNumber);
+    const response = await authApi.loginUser(mobileNumber, verified.verificationToken, pushToken);
+    await storageService.saveAuthSession(response.accessToken, response.user, response.refreshToken);
+    return { isNewUser: false, authResponse: response };
   }
 
+  /** Creates the account for the number verified by {@link verifyOtp}. */
   async completeRegistration(name: string, rawMobile: string): Promise<AuthResponse> {
     const nameCheck = validateName(name);
     if (!nameCheck.isValid) {
       throw new ApiError(nameCheck.error || 'Please enter your full name.', 400, 'VALIDATION_ERROR');
     }
+    const mobileNumber = validatePhone(rawMobile).value;
 
-    const phoneCheck = validatePhone(rawMobile);
-    const mobileNumber = phoneCheck.value;
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
-      const newUserId = `user-${Date.now()}`;
-      const newUser: User = {
-        id: newUserId,
-        name: nameCheck.value,
-        isOnline: true,
-        unreadCount: 0,
-      };
-
-      mockRegisteredUsers.set(mobileNumber, {
-        id: newUserId,
-        name: nameCheck.value,
-        mobileNumber,
-      });
-
-      const authResponse: AuthResponse = {
-        accessToken: `mock_jwt_token_${Date.now()}`,
-        refreshToken: `mock_refresh_token_${Date.now()}`,
-        user: newUser,
-      };
-
-      await storageService.saveAuthSession(
-        authResponse.accessToken,
-        authResponse.user,
-        authResponse.refreshToken
-      );
-
-      return authResponse;
+    const pending = this.pending;
+    if (!pending || pending.mobileNumber !== mobileNumber || Date.now() >= pending.expiresAt) {
+      this.pending = null;
+      throw verificationRequired();
     }
 
-    const response = await authApi.registerUser(mobileNumber, nameCheck.value);
-    await storageService.saveAuthSession(
-      response.accessToken,
-      response.user,
-      response.refreshToken
-    );
-    return response;
-  }
-
-  async sendRegisterOtp(name: string, rawMobile: string): Promise<SendOtpResponse> {
-    const nameCheck = validateName(name);
-    if (!nameCheck.isValid) {
-      throw new ApiError(nameCheck.error || 'Invalid name.', 400, 'VALIDATION_ERROR');
-    }
-
-    const phoneCheck = validatePhone(rawMobile);
-    if (!phoneCheck.isValid) {
-      throw new ApiError(phoneCheck.error || 'Invalid phone number.', 400, 'INVALID_PHONE');
-    }
-
-    const mobileNumber = phoneCheck.value;
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // Reset attempts and set expiration (5 minutes from now)
-      mockAttempts.set(mobileNumber, 0);
-      mockOtpExpiry.set(mobileNumber, Date.now() + 5 * 60 * 1000);
-
-      return {
-        success: true,
-        message: 'OTP sent successfully to your mobile number.',
-        mobileNumber,
-        cooldownSeconds: API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
-      };
-    }
-
-    return authApi.sendRegisterOtp({ name: nameCheck.value, mobileNumber });
-  }
-
-  /**
-   * Verify registration OTP and create user account
-   */
-  async verifyRegisterOtp(data: VerifyRegisterOtpRequest): Promise<AuthResponse> {
-    const phoneCheck = validatePhone(data.mobileNumber);
-    const mobileNumber = phoneCheck.value;
-    const trimmedName = data.name.trim();
-
-    const otpCheck = validateOtp(data.otp);
-    if (!otpCheck.isValid) {
-      throw new ApiError(otpCheck.error || 'Invalid OTP.', 400, 'INVALID_OTP');
-    }
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
-      this.validateMockOtp(mobileNumber, otpCheck.value);
-
-      const newUserId = `user-${Date.now()}`;
-      const newUser: User = {
-        id: newUserId,
-        name: trimmedName,
-        isOnline: true,
-        unreadCount: 0,
-      };
-
-      mockRegisteredUsers.set(mobileNumber, {
-        id: newUserId,
-        name: trimmedName,
-        mobileNumber,
-      });
-
-      const authResponse: AuthResponse = {
-        accessToken: `mock_jwt_token_${Date.now()}`,
-        refreshToken: `mock_refresh_token_${Date.now()}`,
-        user: newUser,
-      };
-
-      await storageService.saveAuthSession(
-        authResponse.accessToken,
-        authResponse.user,
-        authResponse.refreshToken
-      );
-
-      return authResponse;
-    }
-
-    const response = await authApi.verifyRegisterOtp({
-      name: trimmedName,
-      mobileNumber,
-      otp: otpCheck.value,
-    });
-
-    await storageService.saveAuthSession(
-      response.accessToken,
-      response.user,
-      response.refreshToken
-    );
-
-    return response;
-  }
-
-  /**
-   * Request OTP for existing user login
-   */
-  async sendLoginOtp(rawMobile: string): Promise<SendOtpResponse> {
-    const phoneCheck = validatePhone(rawMobile);
-    if (!phoneCheck.isValid) {
-      throw new ApiError(phoneCheck.error || 'Invalid phone number.', 400, 'INVALID_PHONE');
-    }
-
-    const mobileNumber = phoneCheck.value;
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      mockAttempts.set(mobileNumber, 0);
-      mockOtpExpiry.set(mobileNumber, Date.now() + 5 * 60 * 1000);
-
-      return {
-        success: true,
-        message: 'OTP sent successfully to your mobile number.',
-        mobileNumber,
-        cooldownSeconds: API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
-      };
-    }
-
-    return authApi.sendLoginOtp({ mobileNumber });
-  }
-
-  /**
-   * Verify login OTP and authenticate user
-   */
-  async verifyLoginOtp(data: VerifyLoginOtpRequest): Promise<AuthResponse> {
-    const phoneCheck = validatePhone(data.mobileNumber);
-    const mobileNumber = phoneCheck.value;
-
-    const otpCheck = validateOtp(data.otp);
-    if (!otpCheck.isValid) {
-      throw new ApiError(otpCheck.error || 'Invalid OTP.', 400, 'INVALID_OTP');
-    }
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
-      this.validateMockOtp(mobileNumber, otpCheck.value);
-
-      const entry = mockRegisteredUsers.get(mobileNumber) || {
-        id: 'user-me',
-        name: 'Alex Johnson',
-        mobileNumber,
-      };
-
-      const user: User = {
-        id: entry.id,
-        name: entry.name,
-        avatar: entry.avatar,
-        isOnline: true,
-        unreadCount: 0,
-      };
-
-      const authResponse: AuthResponse = {
-        accessToken: `mock_jwt_token_${Date.now()}`,
-        refreshToken: `mock_refresh_token_${Date.now()}`,
-        user,
-      };
-
-      await storageService.saveAuthSession(
-        authResponse.accessToken,
-        authResponse.user,
-        authResponse.refreshToken
-      );
-
-      return authResponse;
-    }
-
-    let pushToken: string | null = null;
     try {
-      pushToken = await Promise.race([
-        notificationService.getOrFetchToken(mobileNumber),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-      ]);
-    } catch {
-      // Continue even if token fetch encounters warning
+      const pushToken = await this.pushTokenFor(mobileNumber);
+      const response = await authApi.registerUser(mobileNumber, nameCheck.value, pending.token, pushToken);
+      this.pending = null;
+      await storageService.saveAuthSession(response.accessToken, response.user, response.refreshToken);
+      return response;
+    } catch (err: unknown) {
+      if (ApiError.isApiError(err) && err.code === 'VERIFICATION_REQUIRED') {
+        this.pending = null;
+        throw verificationRequired();
+      }
+      throw err;
     }
-    const response = await authApi.verifyLoginOtp({
-      mobileNumber,
-      otp: otpCheck.value,
-      fcmToken: pushToken,
-    });
-
-    await storageService.saveAuthSession(
-      response.accessToken,
-      response.user,
-      response.refreshToken
-    );
-
-    return response;
   }
 
-  /**
-   * Resend OTP for either registration or login
-   */
-  async resendOtp(rawMobile: string): Promise<SendOtpResponse> {
-    const phoneCheck = validatePhone(rawMobile);
-    const mobileNumber = phoneCheck.value;
-
-    if (API_CONFIG.MOCK_AUTH) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      mockAttempts.set(mobileNumber, 0);
-      mockOtpExpiry.set(mobileNumber, Date.now() + 5 * 60 * 1000);
-
-      return {
-        success: true,
-        message: 'A new 6-digit OTP has been sent.',
-        mobileNumber,
-        cooldownSeconds: API_CONFIG.OTP_RESEND_COOLDOWN_SECONDS,
-      };
-    }
-
-    return authApi.resendOtp(mobileNumber);
-  }
-
-  /**
-   * Terminate active session and disconnect real-time services
-   */
+  /** Terminates the session locally and on the server, and disconnects real-time services. */
   async logout(): Promise<void> {
+    this.pending = null;
     try {
       websocketService.disconnect();
+      const session = await storageService.getAuthSession();
       await storageService.clearAuthSession();
-      if (!API_CONFIG.MOCK_AUTH) {
-        await authApi.logout();
+      if (session?.refreshToken) {
+        // Revoke on the server too, so a copy of the refresh token can no longer be used.
+        await authApi.logout(session.refreshToken);
       }
     } catch {
       // Ensure local state clears regardless of API failure
     }
   }
 
-  private validateMockOtp(mobileNumber: string, otp: string): void {
-    const attempts = mockAttempts.get(mobileNumber) || 0;
-    if (attempts >= API_CONFIG.MAX_OTP_ATTEMPTS) {
-      throw new ApiError(
-        'Too many failed attempts. Please request a new OTP.',
-        429,
-        'TOO_MANY_ATTEMPTS'
-      );
+  private async pushTokenFor(mobileNumber: string): Promise<string | null> {
+    try {
+      return await Promise.race([
+        notificationService.getOrFetchToken(mobileNumber),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), PUSH_TOKEN_WAIT_MS)),
+      ]);
+    } catch {
+      return null;
     }
-
-    const expiry = mockOtpExpiry.get(mobileNumber);
-    if (expiry && Date.now() > expiry) {
-      throw new ApiError(
-        'The OTP has expired. Please request a new OTP.',
-        400,
-        'OTP_EXPIRED'
-      );
-    }
-
-    if (otp !== API_CONFIG.MOCK_OTP_CODE) {
-      mockAttempts.set(mobileNumber, attempts + 1);
-      const remaining = API_CONFIG.MAX_OTP_ATTEMPTS - (attempts + 1);
-      throw new ApiError(
-        `Invalid OTP. (Demo OTP is ${API_CONFIG.MOCK_OTP_CODE}). ${remaining} attempt(s) remaining.`,
-        400,
-        'INVALID_OTP'
-      );
-    }
-
-    mockAttempts.delete(mobileNumber);
-    mockOtpExpiry.delete(mobileNumber);
   }
 }
 

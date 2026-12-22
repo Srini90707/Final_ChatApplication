@@ -19,6 +19,7 @@ import {
   getErrorMessage,
   isNetworkOrServerConnectivityError,
 } from '@/services/api/errorHandler';
+import { ApiError } from '@/services/api/apiError';
 import { authService } from '@/services/auth/authService';
 import { useThemedStyles } from '@/theme';
 import { validatePhone } from '@/utils/validation';
@@ -44,17 +45,26 @@ export const RegisterScreen: React.FC = () => {
       return;
     }
 
-    setLoading(true);
-    try {
-      await authService.sendOtp(validation.value);
-
+    const goToVerify = (cooldownSeconds: number) =>
       router.push({
         pathname: '/(auth)/verify-otp',
         params: {
           mobileNumber: validation.value,
+          cooldownSeconds: String(cooldownSeconds),
         },
       });
+
+    setLoading(true);
+    try {
+      const res = await authService.sendOtp(validation.value);
+      goToVerify(res.cooldownSeconds);
     } catch (err: unknown) {
+      if (ApiError.isApiError(err) && err.code === 'RESEND_COOLDOWN') {
+        // A code was sent moments ago (e.g. the user came back from the code screen): it is still
+        // valid, so go and enter it instead of blocking on the cooldown.
+        goToVerify(err.numberDetail('retryAfterSeconds') ?? 0);
+        return;
+      }
       const isConn = isNetworkOrServerConnectivityError(err);
       setIsConnectivityError(isConn);
       setError(getErrorMessage(err, 'Unable to send OTP. Please try again.'));
@@ -84,13 +94,14 @@ export const RegisterScreen: React.FC = () => {
               showLogo
               title="Welcome to Chat"
               subtitle="Enter your mobile number to get started"
-              onLogoLongPress={() => setShowServerConfig(true)}
+              // Pointing the app at another server is a development tool only.
+              onLogoLongPress={__DEV__ ? () => setShowServerConfig(true) : undefined}
             />
 
             <AuthError
               message={error}
-              actionLabel={isConnectivityError ? 'Tap to change Server IP / URL' : undefined}
-              onAction={isConnectivityError ? () => setShowServerConfig(true) : undefined}
+              actionLabel={__DEV__ && isConnectivityError ? 'Tap to change Server IP / URL' : undefined}
+              onAction={__DEV__ && isConnectivityError ? () => setShowServerConfig(true) : undefined}
             />
 
             <View style={styles.inputWrapper}>
