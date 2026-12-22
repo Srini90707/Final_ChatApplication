@@ -3,6 +3,8 @@ package com.chatapp.security.config;
 import com.chatapp.security.jwt.filter.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.http.HttpStatus;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -33,14 +35,25 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Missing / expired token -> 401 (not Spring's default 403), so clients refresh their
+                // access token and retry instead of failing until the user signs in again.
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/otp/**").permitAll()
-                        .requestMatchers("/user/register", "/user/login", "/user/retrive/**", "/user/search/**", "/user/check/**", "/user/public-key/**", "/user/public-key").permitAll()
-                        .requestMatchers("/jwt/refresh", "/jwt/**").permitAll()
-                        .requestMatchers("/api/admin/auth/login", "/api/admin/auth/reset-password").permitAll()
-                        .requestMatchers("/call/**", "/api/calls/**", "/api/v1/call/**").permitAll()
-                        .requestMatchers("/api/chats/**", "/chats/**").permitAll()
-                        .requestMatchers("/api/ai/**").permitAll()
+                        // Public-key reads/writes need a token: writes are bound to the caller, and reads are only
+                        // useful to signed-in users who are about to message someone.
+                        // Sign-in only. Profile lookups (/user/retrive) need a token: public, they let anyone
+                        // enumerate which numbers are registered and read names and photos.
+                        .requestMatchers("/user/register", "/user/login").permitAll()
+                        .requestMatchers("/jwt/refresh", "/jwt/logout").permitAll()
+                        .requestMatchers("/api/admin/auth/login", "/api/admin/auth/forgot-password",
+                                "/api/admin/auth/reset-password", "/api/admin/auth/logout").permitAll()
+                        // Everything else of the admin panel needs an ADMIN token: an app user's token is
+                        // not enough (it could send push broadcasts to every user).
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // Calls, mutes, chats and AI act for the signed-in user: they require a valid token.
+                        // (Previously public: anyone could accept/decline/end calls or read call tokens
+                        // with ?userId=, list users, or spend the AI quota.)
 
                         .requestMatchers("/media/**", "/uploads/**").permitAll()
                         .requestMatchers("/ws/**", "/ws", "/ws-sockjs/**", "/ws-sockjs").permitAll()
@@ -56,10 +69,22 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Browser origins allowed to call the API (the admin panel). The mobile app is not a browser
+     * and is unaffected. Was "*" with credentials, which let any website call the API from a
+     * signed-in admin's browser. Patterns such as https://*.vercel.app are accepted.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins:}")
+    private String allowedOrigins;
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
+        List<String> origins = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(o -> !o.isEmpty())
+                .toList();
+        configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Accept", "X-Requested-With"));
         configuration.setExposedHeaders(List.of("Authorization"));

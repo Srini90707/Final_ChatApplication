@@ -20,6 +20,7 @@ import java.util.Collections;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final com.chatapp.admin.security.AdminCredentialStore adminCredentialStore;
 
     @Override
     protected void doFilterInternal(
@@ -32,16 +33,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
-            if (jwtService.validateToken(token)) {
-                String number = jwtService.getNumberFromToken(token);
+            // Only ACCESS tokens authenticate requests: a refresh token (longer lived, meant only
+            // for /jwt/refresh) must never be usable as a bearer token.
+            jwtService.getNumberFromAccessToken(token).ifPresent(number -> {
+                // Admin panel tokens carry role=ADMIN, which alone opens /api/admin/**. One issued
+                // before the admin's last password change is refused (reset signs out every session).
+                java.util.List<org.springframework.security.core.GrantedAuthority> authorities = Collections.emptyList();
+                java.util.Optional<java.time.Instant> adminIssuedAt = jwtService.getAdminTokenIssuedAt(token);
+                if (adminIssuedAt.isPresent()) {
+                    if (!adminCredentialStore.isSessionCurrent(number.trim().toLowerCase(), adminIssuedAt.get())) {
+                        return;
+                    }
+                    authorities = java.util.List.of(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"));
+                }
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         number,
                         null,
-                        Collections.emptyList()
+                        authorities
                 );
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
-            }
+            });
         }
 
         filterChain.doFilter(request, response);

@@ -3,6 +3,7 @@ package com.chatapp.user.service.impl;
 import com.chatapp.notification.service.PushNotificationService;
 import com.chatapp.user.dto.BlockStatusDto;
 import com.chatapp.user.dto.ConnectionDto;
+import com.chatapp.user.dto.DiscoverPageDto;
 import com.chatapp.user.dto.DiscoverUserDto;
 import com.chatapp.user.dto.UserDto;
 import com.chatapp.user.entity.User;
@@ -229,6 +230,23 @@ public class ConnectionServiceImpl implements ConnectionService {
      * lookup for numbers stored in a different format. Previously this issued one (non-indexed)
      * query per number.
      */
+    /**
+     * Number -> user for the Requests / Pending lists in ONE query for exactly-stored numbers
+     * (previously one query per request), with the format-tolerant lookup only for the rest.
+     */
+    private Map<String, User> loadUsersByNumber(Collection<String> numbers) {
+        Map<String, User> byNumber = new HashMap<>();
+        for (User u : userRepository.findAllById(new HashSet<>(numbers))) {
+            byNumber.put(u.getNumber(), u);
+        }
+        for (String num : numbers) {
+            if (num != null && !byNumber.containsKey(num)) {
+                userRepository.findByPhoneNormalized(num).ifPresent(u -> byNumber.put(num, u));
+            }
+        }
+        return byNumber;
+    }
+
     private List<User> resolveUsersInOrder(Collection<String> numbers) {
         Map<String, User> exactMatches = new HashMap<>();
         for (User u : userRepository.findAllById(numbers)) {
@@ -261,11 +279,9 @@ public class ConnectionServiceImpl implements ConnectionService {
             return Collections.emptyList();
         }
 
+        Map<String, User> senders = loadUsersByNumber(incoming.stream().map(UserConnection::getSenderId).toList());
         return incoming.stream()
-                .map(c -> {
-                    User sender = userRepository.findByPhoneNormalized(c.getSenderId()).orElse(null);
-                    return connectionHelper.toDto(c, sender, currentUser);
-                })
+                .map(c -> connectionHelper.toDto(c, senders.get(c.getSenderId()), currentUser))
                 .collect(Collectors.toList());
     }
 
@@ -281,11 +297,9 @@ public class ConnectionServiceImpl implements ConnectionService {
             return Collections.emptyList();
         }
 
+        Map<String, User> receivers = loadUsersByNumber(outgoing.stream().map(UserConnection::getReceiverId).toList());
         return outgoing.stream()
-                .map(c -> {
-                    User receiver = userRepository.findByPhoneNormalized(c.getReceiverId()).orElse(null);
-                    return connectionHelper.toDto(c, currentUser, receiver);
-                })
+                .map(c -> connectionHelper.toDto(c, currentUser, receivers.get(c.getReceiverId())))
                 .collect(Collectors.toList());
     }
 
@@ -296,117 +310,85 @@ public class ConnectionServiceImpl implements ConnectionService {
         return connectionRepository.countByReceiverIdAndStatus(currentUser.getNumber(), ConnectionStatus.PENDING);
     }
 
+    /** Legacy (unpaged) Discover for older app versions: capped so it can never load every user. */
+    static final int LEGACY_DISCOVER_LIMIT = 100;
+    static final int MAX_DISCOVER_PAGE_SIZE = 50;
+
     @Override
     @Transactional(readOnly = true)
     public List<DiscoverUserDto> getDiscoverUsers(String currentUserId) {
+        return getDiscoverPage(currentUserId, null, 0, LEGACY_DISCOVER_LIMIT).getContent();
+    }
+
+    private static String last10Digits(String value) {
+        String digits = value == null ? "" : value.replaceAll("\\D", "");
+        return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+    }
+
+    /**
+     * Discover People one page at a time, filtered and searched by the database. It used to load
+     * every user (with profile photos) into memory and send them all on each screen open: with
+     * thousands of users that is hundreds of MB per request.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public DiscoverPageDto getDiscoverPage(String currentUserId, String query, int page, int size) {
         User currentUser = connectionHelper.findUserOrThrow(currentUserId);
-        List<User> allOtherUsers = userRepository.findByNumberNot(currentUser.getNumber());
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), Math.max(MAX_DISCOVER_PAGE_SIZE, LEGACY_DISCOVER_LIMIT));
 
-        if (allOtherUsers.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<UserConnection> allConnections = connectionRepository.findAllForUser(currentUser.getNumber());
-        Map<String, UserConnection> connectionMap = new HashMap<>();
-        // Every key (raw / digits / last-10) of a counterpart with a BLOCKED or ACCEPTED connection.
-        // Replaces two database queries per listed user (isBlockedBetween + areConnected), which made
-        // this endpoint O(users) round trips. allConnections already holds every connection of the
-        // current user, in any number format, so the answer is the same.
-        Set<String> excludedCounterpartKeys = new HashSet<>();
-        for (UserConnection c : allConnections) {
-            String otherNumber = connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())
-                    ? c.getReceiverId()
-                    : c.getSenderId();
-            connectionMap.put(otherNumber, c);
-            boolean excluded = c.getStatus() == ConnectionStatus.BLOCKED || c.getStatus() == ConnectionStatus.ACCEPTED;
-            if (excluded) {
-                excludedCounterpartKeys.add(otherNumber);
-            }
-            String digits = otherNumber.replaceAll("\\D", "");
-            if (!digits.isEmpty()) {
-                connectionMap.put(digits, c);
-                if (excluded) {
-                    excludedCounterpartKeys.add(digits);
-                }
-                if (digits.length() >= 10) {
-                    String last10 = digits.substring(digits.length() - 10);
-                    connectionMap.put(last10, c);
-                    if (excluded) {
-                        excludedCounterpartKeys.add(last10);
-                    }
-                }
+        // The user's own connections (bounded by their contact count): statuses and exclusions.
+        Map<String, UserConnection> connectionByLast10 = new HashMap<>();
+        Set<String> excluded = new HashSet<>();
+        String me = last10Digits(currentUser.getNumber());
+        excluded.add(me);
+        for (UserConnection c : connectionRepository.findAllForUser(currentUser.getNumber())) {
+            String other = connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())
+                    ? c.getReceiverId() : c.getSenderId();
+            String key = last10Digits(other);
+            connectionByLast10.put(key, c);
+            if (c.getStatus() == ConnectionStatus.BLOCKED || c.getStatus() == ConnectionStatus.ACCEPTED) {
+                excluded.add(key);
             }
         }
 
-        return allOtherUsers.stream()
-                .filter(u -> {
-                    // 1 + 2. Blocked users and already-accepted friends never appear in Discover People
-                    String uDigits = u.getNumber().replaceAll("\\D", "");
-                    if (excludedCounterpartKeys.contains(u.getNumber())
-                            || (!uDigits.isEmpty() && excludedCounterpartKeys.contains(uDigits))
-                            || (uDigits.length() >= 10
-                                && excludedCounterpartKeys.contains(uDigits.substring(uDigits.length() - 10)))) {
-                        return false;
-                    }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String digits = q.replaceAll("\\D", "");
+        org.springframework.data.domain.Slice<User> slice = userRepository.findDiscoverPage(
+                excluded,
+                q.isEmpty(),
+                "%" + q.replace("%", "").replace("_", "") + "%",
+                digits.isEmpty() ? "" : "%" + digits + "%",
+                org.springframework.data.domain.PageRequest.of(safePage, safeSize));
 
-                    // 3. Check connection from user's active connections map
-                    UserConnection c = connectionMap.get(u.getNumber());
-                    if (c == null) {
-                        String digits = u.getNumber().replaceAll("\\D", "");
-                        if (!digits.isEmpty()) {
-                            c = connectionMap.get(digits);
-                            if (c == null && digits.length() >= 10) {
-                                c = connectionMap.get(digits.substring(digits.length() - 10));
-                            }
-                        }
-                    }
-
-                    // Exclude blocked or accepted connections completely from Discover People
-                    if (c != null) {
-                        if (c.getStatus() == ConnectionStatus.BLOCKED || c.getStatus() == ConnectionStatus.ACCEPTED) {
-                            return false;
-                        }
-                    }
-                    return true;
-                })
-                .map(u -> {
-                    UserConnection c = connectionMap.get(u.getNumber());
-                    if (c == null) {
-                        String digits = u.getNumber().replaceAll("\\D", "");
-                        if (!digits.isEmpty()) {
-                            c = connectionMap.get(digits);
-                            if (c == null && digits.length() >= 10) {
-                                c = connectionMap.get(digits.substring(digits.length() - 10));
-                            }
-                        }
-                    }
-                    String status = "NONE";
-                    String connectionId = null;
-
-                    if (c != null) {
-                        connectionId = c.getId();
-                        if (c.getStatus() == ConnectionStatus.ACCEPTED) {
-                            status = "ACCEPTED";
-                        } else if (c.getStatus() == ConnectionStatus.PENDING) {
-                            if (connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())) {
-                                status = "PENDING_SENT";
-                            } else {
-                                status = "PENDING_RECEIVED";
-                            }
-                        } else if (c.getStatus() == ConnectionStatus.REJECTED) {
-                            status = "NONE";
-                        }
-                    }
-
-                    return DiscoverUserDto.builder()
-                            .number(u.getNumber())
-                            .name(u.getName())
-                            .profileImage(u.getProfileImage())
-                            .connectionStatus(status)
-                            .connectionId(connectionId)
-                            .build();
-                })
-                .collect(Collectors.toList());
+        List<DiscoverUserDto> content = new ArrayList<>();
+        for (User u : slice.getContent()) {
+            String key = last10Digits(u.getNumber());
+            if (excluded.contains(key)) continue; // numbers shorter than 10 digits
+            UserConnection c = connectionByLast10.get(key);
+            String status = "NONE";
+            String connectionId = null;
+            if (c != null) {
+                connectionId = c.getId();
+                if (c.getStatus() == ConnectionStatus.PENDING) {
+                    status = connectionHelper.isSamePhoneNumber(c.getSenderId(), currentUser.getNumber())
+                            ? "PENDING_SENT" : "PENDING_RECEIVED";
+                }
+            }
+            content.add(DiscoverUserDto.builder()
+                    .number(u.getNumber())
+                    .name(u.getName())
+                    .profileImage(u.getProfileImage())
+                    .connectionStatus(status)
+                    .connectionId(connectionId)
+                    .build());
+        }
+        return DiscoverPageDto.builder()
+                .content(content)
+                .page(safePage)
+                .size(safeSize)
+                .hasMore(slice.hasNext())
+                .build();
     }
 
     @Override
@@ -530,6 +512,13 @@ public class ConnectionServiceImpl implements ConnectionService {
         return connectionRepository.isBlockedBetween(uA.get().getNumber(), uB.get().getNumber());
     }
 
+    /** "+" optional, then digits only, at least 10: matched exactly by findBetweenUsersFlexible. */
+    private static final java.util.regex.Pattern CANONICAL_PHONE = java.util.regex.Pattern.compile("\\+?\\d{10,}");
+
+    private static boolean isCanonicalPhone(String number) {
+        return number != null && CANONICAL_PHONE.matcher(number).matches();
+    }
+
     @Override
     @Transactional(readOnly = true)
     public BlockStatusDto getBlockStatus(String currentUserId, String targetNumber) {
@@ -559,7 +548,13 @@ public class ConnectionServiceImpl implements ConnectionService {
                     .build();
         }
 
-        // 2. Resilient check across user's connections (handling phone formatting/prefix variants)
+        // 2. Resilient check across user's connections, for numbers the indexed pair query above
+        //    cannot match exactly (shorter than 10 digits, or containing spaces/dashes). For normal
+        //    numbers step 1 is already exhaustive, and this scan of every connection the user has
+        //    used to run on every chat open and every connection event for no result.
+        if (isCanonicalPhone(numA) && isCanonicalPhone(numB)) {
+            return BlockStatusDto.builder().blocked(false).blockedByMe(false).blockedByThem(false).build();
+        }
         List<UserConnection> allConns = connectionRepository.findAllForUser(numA);
         for (UserConnection c : allConns) {
             if (c.getStatus() == ConnectionStatus.BLOCKED) {

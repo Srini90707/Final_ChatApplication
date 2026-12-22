@@ -114,6 +114,23 @@ public class ConnectionController {
         return ResponseEntity.ok(connectionService.getDiscoverUsers(currentUserId));
     }
 
+    /**
+     * GET /connection/discover/page?page=0&size=30&q=...
+     * Discover People one page at a time, with server-side search by name or number.
+     */
+    @GetMapping("/discover/page")
+    public ResponseEntity<com.chatapp.user.dto.DiscoverPageDto> getDiscoverPage(
+            Principal principal,
+            @RequestParam(value = "userId", required = false) String userId,
+            @RequestParam(value = "q", required = false) String query,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "30") int size
+    ) {
+        String currentUserId = connectionHelper.resolveUserId(principal, userId);
+        return ResponseEntity.ok(connectionService.getDiscoverPage(currentUserId, query,
+                page, Math.min(size, 50)));
+    }
+
     @PostMapping(value = {"/block/{targetNumber}", "/block"})
     public ResponseEntity<ConnectionDto> blockUser(
             @PathVariable(value = "targetNumber", required = false) String pathTarget,

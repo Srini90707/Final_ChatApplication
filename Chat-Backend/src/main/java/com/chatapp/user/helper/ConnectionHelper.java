@@ -1,5 +1,6 @@
 package com.chatapp.user.helper;
 
+import com.chatapp.common.AfterCommit;
 import com.chatapp.user.dto.ConnectionDto;
 import com.chatapp.user.entity.User;
 import com.chatapp.user.entity.UserConnection;
@@ -28,11 +29,15 @@ public class ConnectionHelper {
      * falling back to the explicitly provided ID (for dev/testing).
      */
     public String resolveUserId(Principal principal, String fallbackId) {
+        // The signed-in user always wins: a userId sent by the client is only a fallback for
+        // unauthenticated calls (these endpoints require a token, so normally never). Preferring the
+        // parameter let any user act as anyone else by passing another number.
+        if (principal != null && principal.getName() != null && !principal.getName().isBlank()
+                && !"anonymousUser".equalsIgnoreCase(principal.getName())) {
+            return principal.getName().trim();
+        }
         if (fallbackId != null && !fallbackId.isBlank()) {
             return fallbackId.trim();
-        }
-        if (principal != null && !"anonymousUser".equalsIgnoreCase(principal.getName()) && !principal.getName().isBlank()) {
-            return principal.getName().trim();
         }
         throw new IllegalArgumentException("User identification is required");
     }
@@ -120,11 +125,15 @@ public class ConnectionHelper {
     public void notifyUser(String recipientNumber, ConnectionDto dto) {
         if (recipientNumber == null || recipientNumber.isBlank()) return;
 
-        messagingTemplate.convertAndSendToUser(recipientNumber, "/queue/connections", dto);
-        if (recipientNumber.startsWith("+")) {
-            messagingTemplate.convertAndSendToUser(recipientNumber.substring(1), "/queue/connections", dto);
-        } else {
-            messagingTemplate.convertAndSendToUser("+" + recipientNumber, "/queue/connections", dto);
-        }
+        // Sent only after the change is committed: clients re-read connection/block state when
+        // they receive this event, and must see the new state, not the pre-commit one.
+        AfterCommit.run(() -> {
+            messagingTemplate.convertAndSendToUser(recipientNumber, "/queue/connections", dto);
+            if (recipientNumber.startsWith("+")) {
+                messagingTemplate.convertAndSendToUser(recipientNumber.substring(1), "/queue/connections", dto);
+            } else {
+                messagingTemplate.convertAndSendToUser("+" + recipientNumber, "/queue/connections", dto);
+            }
+        });
     }
 }

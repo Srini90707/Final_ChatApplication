@@ -22,15 +22,20 @@ public class MessageController {
 
     private final MessageService messageService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final com.chatapp.websocket.service.PresenceService presenceService;
+    private final com.chatapp.user.repository.UserConnectionRepository connectionRepository;
 
     /**
      * WEBSOCKET: Receives live messages sent to /app/chat.send
      */
     @MessageMapping("/chat.send")
     public void handleIncomingMessage(@Payload ChatMessageDto messageDto, Principal principal) {
-        if (principal != null && (messageDto.getSenderId() == null || messageDto.getSenderId().isBlank())) {
-            messageDto.setSenderId(principal.getName());
+        // The authenticated session is the sender; a senderId in the payload must never let one user
+        // post as another (or into a group they are not a member of).
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return;
         }
+        messageDto.setSenderId(principal.getName());
 
         messageService.sendMessage(messageDto);
     }
@@ -41,16 +46,23 @@ public class MessageController {
      */
     @MessageMapping("/chat.typing")
     public void handleTypingIndicator(@Payload Map<String, Object> payload, Principal principal) {
-        String receiverId = (String) payload.get("receiverId");
-        Boolean isTyping = (Boolean) payload.get("isTyping");
-        String senderId = (principal != null) ? principal.getName() : (String) payload.get("senderId");
-
-        if (receiverId != null && senderId != null) {
-            messagingTemplate.convertAndSendToUser(
-                    receiverId,
-                    "/queue/typing",
-                    Map.of("userId", senderId, "isTyping", isTyping != null && isTyping)
-            );
+        Object rawReceiver = payload.get("receiverId");
+        String receiverId = rawReceiver instanceof String r ? r : null;
+        boolean isTyping = Boolean.TRUE.equals(payload.get("isTyping"));
+        // The session is the sender: a senderId in the payload is never trusted.
+        String senderId = (principal != null) ? principal.getName() : null;
+        if (receiverId == null || receiverId.isBlank() || senderId == null) {
+            return;
+        }
+        // Every live session of the receiver, whatever number format it signed in with ("+91...",
+        // 10 digits); offline receivers cost nothing. Blocked pairs never see each other typing.
+        java.util.Set<String> sessions = presenceService.onlinePrincipals(receiverId);
+        if (sessions.isEmpty() || connectionRepository.isBlockedBetween(senderId, receiverId)) {
+            return;
+        }
+        Map<String, Object> event = Map.of("userId", senderId, "isTyping", isTyping);
+        for (String principalName : sessions) {
+            messagingTemplate.convertAndSendToUser(principalName, "/queue/typing", event);
         }
     }
 
@@ -115,9 +127,12 @@ public class MessageController {
             @RequestBody ChatMessageDto messageDto,
             Principal principal
     ) {
-        if (principal != null && (messageDto.getSenderId() == null || messageDto.getSenderId().isBlank())) {
-            messageDto.setSenderId(principal.getName());
+        // The signed-in user is always the sender (as on /app/chat.send): a senderId in the body let
+        // any user post messages as someone else.
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
+        messageDto.setSenderId(principal.getName());
 
         ChatMessageDto savedMessage = messageService.sendMessage(messageDto);
         return ResponseEntity.ok(savedMessage);
@@ -164,7 +179,27 @@ public class MessageController {
         messageService.updateMessage(messageDto.getId(), messageDto.getText(), senderId);
     }
 
-    
+    /**
+     * REST API: "Clear chat" for the caller only. Hides every message currently in the 1:1
+     * conversation from the authenticated user; the contact's copy is untouched.
+     * DELETE /messages/conversations/{contactNumber}
+     *
+     * Uses the authenticated user, never a request parameter, so nobody can clear someone else's
+     * chat. (Previously the app called DELETE /messages/{contactNumber}, which the single-message
+     * delete below treated as a message id and rejected with 404, so nothing was ever cleared.)
+     */
+    @DeleteMapping("/messages/conversations/{contactNumber}")
+    public ResponseEntity<Map<String, Object>> clearConversation(
+            @PathVariable("contactNumber") String contactNumber,
+            Principal principal
+    ) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+        }
+        int hidden = messageService.clearChatForUser(principal.getName(), contactNumber);
+        return ResponseEntity.ok(Map.of("status", "success", "clearedCount", hidden));
+    }
+
     @DeleteMapping("/messages/{messageId}")
     public ResponseEntity<ChatMessageDto> deleteMessage(
             @PathVariable("messageId") String messageId,

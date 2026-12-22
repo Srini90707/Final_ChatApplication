@@ -52,6 +52,7 @@ public class GroupServiceImpl implements GroupService {
     private final GroupMemberRepository groupMemberRepository;
     private final ChatMessageRepository messageRepository;
     private final UserRepository userRepository;
+    private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
     private final ConnectionService connectionService;
     private final GroupMapper groupMapper;
     private final ChatMessageMapper chatMessageMapper;
@@ -126,7 +127,7 @@ public class GroupServiceImpl implements GroupService {
         // Batch: latest message of every group in ONE query (was one query per group).
         List<String> groupIds = groups.stream().map(ChatGroup::getId).collect(Collectors.toList());
         Map<String, ChatMessage> latestByGroup = new HashMap<>();
-        for (ChatMessage m : messageRepository.findLatestMessagesForGroups(groupIds)) {
+        for (ChatMessage m : messageRepository.findLatestMessagesForGroups(groupIds, actorId)) {
             latestByGroup.put(m.getGroupId(), m);
         }
 
@@ -158,7 +159,8 @@ public class GroupServiceImpl implements GroupService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Group not found"));
 
         GroupDto dto = groupMapper.toDto(group);
-        messageRepository.findFirstByGroupIdOrderByCreatedAtDesc(groupId)
+        messageRepository.findLatestMessagesForGroups(List.of(groupId), actorId).stream()
+                .findFirst()
                 .ifPresent(latestMsg -> {
                     dto.setLastMessage(latestMsg.getContent());
                     dto.setLastMessageTime(latestMsg.getCreatedAt());
@@ -215,6 +217,8 @@ public class GroupServiceImpl implements GroupService {
         }
 
         ChatGroup updated = groupRepository.save(group);
+        // New members must get the group key, and must not get keys of earlier messages.
+        groupKeyService.onMembershipChanged(groupId);
         log.info("Added {} new members to group [{}] by admin {}", toAdd.size(), groupId, actorId);
 
         return enrichGroupDto(groupMapper.toDto(updated), updated);
@@ -243,6 +247,8 @@ public class GroupServiceImpl implements GroupService {
         }
 
         groupMemberRepository.deleteByGroupIdAndUserId(groupId, targetId);
+        // The departed member still holds the current key: messages after this need a new one.
+        groupKeyService.onMembershipChanged(groupId);
         log.info("User {} {} group [{}]", targetId, isSelfExit ? "left" : "was removed from", groupId);
 
         List<String> remainingMembers = groupMemberRepository.findUserIdsByGroupId(groupId);
@@ -317,8 +323,25 @@ public class GroupServiceImpl implements GroupService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }
 
-        Page<ChatMessage> messages = messageRepository.findGroupChatHistory(groupId, PageRequest.of(page, size));
+        Page<ChatMessage> messages = messageRepository.findGroupChatHistory(groupId, actorId,
+                // Bounded: a client must not be able to request an entire history in one go.
+                PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100)));
         return messages.map(chatMessageMapper::toDto);
+    }
+
+    @Override
+    @Transactional
+    public int clearGroupChatForUser(String groupId, String currentUserId) {
+        String actorId = UserIdNormaliser.normalise(currentUserId);
+        if (actorId == null || actorId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User is not authenticated");
+        }
+        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
+        }
+        int hidden = messageRepository.hideGroupConversationForUser(actorId, groupId);
+        log.info("Group chat [{}] cleared for user [{}]: {} messages hidden", groupId, actorId, hidden);
+        return hidden;
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.chatapp.websocket.service;
 
 import com.chatapp.chat.util.UserIdNormaliser;
+import com.chatapp.common.AfterCommit;
 import com.chatapp.websocket.dto.ChatHistoryResponse;
 import com.chatapp.websocket.dto.ChatMessageDto;
 import com.chatapp.websocket.entity.ChatMessage;
@@ -39,12 +40,13 @@ public class MessageServiceImpl implements MessageService {
 
     private final ChatMessageRepository messageRepository;
     private final SimpMessagingTemplate messagingTemplate;
-    private final com.chatapp.notification.service.PushNotificationService pushNotificationService;
     private final ChatMessageMapper chatMessageMapper;
     private final GroupMemberRepository groupMemberRepository;
     private final ChatGroupRepository groupRepository;
     private final com.chatapp.user.repository.UserConnectionRepository connectionRepository;
-    private final com.chatapp.chat.service.ChatMuteService chatMuteService;
+    private final MessageNotificationDispatcher notificationDispatcher;
+    private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
+    private final PresenceService presenceService;
 
     @Override
     @Transactional
@@ -87,6 +89,11 @@ public class MessageServiceImpl implements MessageService {
                         .timestamp(exTime.format(DateTimeFormatter.ISO_DATE_TIME))
                         .build();
             }
+        }
+
+        if (groupId != null && !groupId.isBlank()) {
+            // Members only, and only text encrypted with the group's current key (end-to-end).
+            groupKeyService.validateOutgoing(groupId, normalisedSenderId, content);
         }
 
         // Block check runs once per send. For 1-to-1 messages a blocked pair is rejected here, so the
@@ -133,51 +140,31 @@ public class MessageServiceImpl implements MessageService {
                 .build();
 
         if (saved.getGroupId() != null && !saved.getGroupId().isBlank()) {
-            String groupTopic = "/topic/group." + saved.getGroupId();
-            messagingTemplate.convertAndSend(groupTopic, responseDto);
-            log.info("Broadcasted group message [{}] to {}", saved.getId(), groupTopic);
+            String savedGroupId = saved.getGroupId();
+            List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(savedGroupId);
 
             try {
-                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(saved.getGroupId());
-                for (String memberId : memberUserIds) {
-                    if (memberId != null && !memberId.equals(saved.getSenderId())) {
-                        messagingTemplate.convertAndSendToUser(memberId, "/queue/messages", responseDto);
-                        if (memberId.startsWith("+")) {
-                            messagingTemplate.convertAndSendToUser(memberId.substring(1), "/queue/messages", responseDto);
-                        } else {
-                            messagingTemplate.convertAndSendToUser("+" + memberId, "/queue/messages", responseDto);
-                        }
-
-                        try {
-                            if (!chatMuteService.isMuted(memberId, saved.getGroupId())) {
-                                pushNotificationService.sendChatNotification(
-                                        saved.getSenderId(),
-                                        memberId,
-                                        saved.getContent(),
-                                        saved.getMessageType(),
-                                        saved.getId(),
-                                        saved.getGroupId()
-                                );
-                            } else {
-                                log.debug("Push notification suppressed for member {}: group {} is muted", memberId, saved.getGroupId());
-                            }
-                        } catch (Exception e) {
-                            log.debug("Push notification skipped for member {}: {}", memberId, e.getMessage());
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Failed to dispatch group message to individual member queues: {}", e.getMessage());
-            }
-
-            try {
-                groupRepository.findById(saved.getGroupId()).ifPresent(group -> {
+                groupRepository.findById(savedGroupId).ifPresent(group -> {
                     group.setUpdatedAt(now);
                     groupRepository.save(group);
                 });
             } catch (Exception e) {
                 log.debug("Failed to update group timestamp: {}", e.getMessage());
             }
+
+            // Deliver only once the row is committed: a recipient that reacts to the frame by
+            // fetching history must find the message, and a rolled-back send is never delivered.
+            AfterCommit.run(() -> {
+                messagingTemplate.convertAndSend("/topic/group." + savedGroupId, responseDto);
+                for (String memberId : memberUserIds) {
+                    if (memberId != null && !memberId.equals(responseDto.getSenderId())) {
+                        dispatchToUserQueues(memberId, responseDto);
+                    }
+                }
+                notificationDispatcher.notifyGroupMembers(responseDto, memberUserIds);
+                log.debug("Group message [{}] dispatched to {} members", responseDto.getId(), memberUserIds.size());
+            });
+            return responseDto;
         }
 
         String receiver = saved.getReceiverId() != null ? saved.getReceiverId().trim() : "";
@@ -190,48 +177,20 @@ public class MessageServiceImpl implements MessageService {
                 return responseDto;
             }
 
-            messagingTemplate.convertAndSendToUser(
-                    receiver,
-                    "/queue/messages",
-                    responseDto
-            );
-
-            if (receiver.startsWith("+")) {
-                messagingTemplate.convertAndSendToUser(receiver.substring(1), "/queue/messages", responseDto);
-            } else {
-                messagingTemplate.convertAndSendToUser("+" + receiver, "/queue/messages", responseDto);
-            }
-
             String roomId = getRoomId(saved.getSenderId(), saved.getReceiverId());
-            messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
-
             String room10 = getRoomId10(saved.getSenderId(), saved.getReceiverId());
-            if (!room10.equals(roomId)) {
-                messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
-            }
-        }
-
-        log.info("Message [{}] successfully saved and dispatched", saved.getId());
-
-        if (!receiver.isEmpty()) {
-            try {
-                if (!chatMuteService.isMuted(saved.getReceiverId(), saved.getSenderId())) {
-                    pushNotificationService.sendChatNotification(
-                            saved.getSenderId(),
-                            saved.getReceiverId(),
-                            saved.getContent(),
-                            saved.getMessageType(),
-                            saved.getId(),
-                            saved.getGroupId()
-                    );
-                } else {
-                    log.info("Push notification suppressed: conversation between {} and {} is muted by recipient", saved.getSenderId(), saved.getReceiverId());
+            AfterCommit.run(() -> {
+                dispatchToUserQueues(receiver, responseDto);
+                messagingTemplate.convertAndSend("/topic/chat." + roomId, responseDto);
+                if (!room10.equals(roomId)) {
+                    messagingTemplate.convertAndSend("/topic/chat." + room10, responseDto);
                 }
-            } catch (Exception e) {
-                log.warn("Push notification dispatch failed: {}", e.getMessage());
-            }
+                // Mute check + FCM run on the async executor: the sender never waits for them.
+                notificationDispatcher.notifyDirectRecipient(responseDto);
+            });
         }
 
+        log.debug("Message [{}] saved", saved.getId());
         return responseDto;
     }
 
@@ -271,6 +230,22 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
+    @Transactional // write transaction: the class default is readOnly
+    public int clearChatForUser(String currentUserId, String contactNumber) {
+        String me = UserIdNormaliser.normalise(currentUserId);
+        String partner = UserIdNormaliser.normalise(contactNumber);
+        if (me == null || me.isBlank()) {
+            throw new AccessDeniedException("User is not authenticated");
+        }
+        if (partner == null || partner.isBlank() || partner.equals(me)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid contact number is required");
+        }
+        int hidden = messageRepository.hideDirectConversationForUser(me, partner);
+        log.info("Chat between [{}] and [{}] cleared for [{}]: {} messages hidden", me, partner, me, hidden);
+        return hidden;
+    }
+
+    @Override
     public ChatHistoryResponse getChatHistory(String otherUserId, int page, int size) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
@@ -291,7 +266,9 @@ public class MessageServiceImpl implements MessageService {
         String user1 = UserIdNormaliser.normalise(currentUserId);
         String user2 = UserIdNormaliser.normalise(otherUserId);
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        // Bounded: a client must not be able to request an entire history in one go.
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100),
+                Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<ChatMessage> messagePage = messageRepository.findChatHistory(user1, user2, pageable);
 
         List<ChatMessage> entities = new ArrayList<>(messagePage.getContent());
@@ -369,6 +346,10 @@ public class MessageServiceImpl implements MessageService {
             log.warn("Unauthorized edit attempt for message [{}] by user [{}] (actual sender: [{}])",
                     messageId, senderId, message.getSenderId());
             throw new AccessDeniedException("You are not authorized to edit this message");
+        }
+
+        if (message.getGroupId() != null && !message.getGroupId().isBlank()) {
+            groupKeyService.validateOutgoing(message.getGroupId(), normalisedEditor, newContent.trim());
         }
 
         message.setContent(newContent.trim());
@@ -541,11 +522,12 @@ public class MessageServiceImpl implements MessageService {
 
     private void dispatchToUserQueues(String userId, ChatMessageDto dto) {
         if (userId == null || userId.isBlank()) return;
-        messagingTemplate.convertAndSendToUser(userId, "/queue/messages", dto);
-        if (userId.startsWith("+")) {
-            messagingTemplate.convertAndSendToUser(userId.substring(1), "/queue/messages", dto);
-        } else {
-            messagingTemplate.convertAndSendToUser("+" + userId, "/queue/messages", dto);
+        // Every live session of this user, whatever number format it signed in with (stored ids
+        // are 10 digits, session names are the registered number: guessing "+id"/"id" missed
+        // "+91..." users entirely). Offline users are skipped: each send serialises the message,
+        // and they get the push notification and fetch history on open.
+        for (String principal : presenceService.onlinePrincipals(userId)) {
+            messagingTemplate.convertAndSendToUser(principal, "/queue/messages", dto);
         }
     }
 

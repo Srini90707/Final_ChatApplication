@@ -17,9 +17,7 @@ public interface MeetSafeMapper {
 
     @Mapping(target = "secondsRemaining", source = "entity", qualifiedByName = "calculateSecondsRemaining")
     @Mapping(target = "userName", ignore = true)
-    @Mapping(target = "userProfileImage", ignore = true)
     @Mapping(target = "trustedFriendName", ignore = true)
-    @Mapping(target = "trustedFriendProfileImage", ignore = true)
     @Mapping(target = "isInitiator", ignore = true)
     MeetSafeSessionDto toDto(MeetSafeSession entity);
 

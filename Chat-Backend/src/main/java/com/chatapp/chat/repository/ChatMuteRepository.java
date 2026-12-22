@@ -22,6 +22,12 @@ public interface ChatMuteRepository extends JpaRepository<ChatMute, String> {
     @Query("SELECT COUNT(cm) > 0 FROM ChatMute cm WHERE cm.userId = :userId AND cm.targetId = :targetId AND (cm.mutedUntil IS NULL OR cm.mutedUntil > :now)")
     boolean isMuted(@Param("userId") String userId, @Param("targetId") String targetId, @Param("now") LocalDateTime now);
 
+    /** Which of the given users currently have this conversation muted (one query per group message). */
+    @Query("SELECT cm.userId FROM ChatMute cm WHERE cm.targetId = :targetId AND cm.userId IN :userIds AND (cm.mutedUntil IS NULL OR cm.mutedUntil > :now)")
+    List<String> findMutedUserIds(@Param("targetId") String targetId,
+                                  @Param("userIds") java.util.Collection<String> userIds,
+                                  @Param("now") LocalDateTime now);
+
     @Modifying
     @Query("DELETE FROM ChatMute cm WHERE cm.userId = :userId AND cm.targetId = :targetId")
     void deleteByUserIdAndTargetId(@Param("userId") String userId, @Param("targetId") String targetId);

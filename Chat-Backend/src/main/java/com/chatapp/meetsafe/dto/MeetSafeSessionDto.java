@@ -18,13 +18,9 @@ public class MeetSafeSessionDto {
 
     private String userName;
 
-    private byte[] userProfileImage;
-
     private String trustedFriendId;
 
     private String trustedFriendName;
-
-    private byte[] trustedFriendProfileImage;
 
     private MeetSafeStatus status;
 

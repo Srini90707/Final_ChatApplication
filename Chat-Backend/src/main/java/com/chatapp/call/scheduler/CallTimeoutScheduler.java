@@ -1,5 +1,6 @@
 package com.chatapp.call.scheduler;
 
+import com.chatapp.common.AfterCommit;
 import com.chatapp.call.dto.CallSignalDto;
 import com.chatapp.call.entity.CallRecord;
 import com.chatapp.call.entity.CallStatus;
@@ -65,17 +66,21 @@ public class CallTimeoutScheduler {
                     .reason("TIMEOUT")
                     .build();
 
-            // Notify caller that call timed out
-            callSignalDispatcher.relaySignalToUser(call.getCallerId(), timeoutSignal);
+            AfterCommit.run(() -> {
+                // Notify caller that call timed out
+                callSignalDispatcher.relaySignalToUser(call.getCallerId(), timeoutSignal);
+                // Stop the callee's in-app ringing screen (the push below only covers the notification)
+                callSignalDispatcher.relaySignalToUser(call.getReceiverId(), timeoutSignal);
 
-            // Dismiss callee ringing UI and trigger missed call notification
-            pushNotificationService.sendCallCancelledPush(call.getReceiverId(), call.getId(), "TIMEOUT");
-            pushNotificationService.sendMissedCallNotification(
-                    call.getReceiverId(),
-                    call.getCallerName(),
-                    call.getCallType(),
-                    call.getId()
-            );
+                // Dismiss callee ringing notification and show the missed call notification
+                pushNotificationService.sendCallCancelledPush(call.getReceiverId(), call.getId(), "TIMEOUT");
+                pushNotificationService.sendMissedCallNotification(
+                        call.getReceiverId(),
+                        call.getCallerName(),
+                        call.getCallType(),
+                        call.getId()
+                );
+            });
         }
     }
 }

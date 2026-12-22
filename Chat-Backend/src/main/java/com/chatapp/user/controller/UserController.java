@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.security.Principal;
 
 @RestController
 @RequestMapping("/user")
@@ -35,19 +38,45 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    /** The signed-in user's number; 401 when the request carries no valid access token. */
+    private static String requireUser(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return principal.getName().trim();
+    }
+
+    private static String digits(String value) {
+        return value == null ? "" : value.replaceAll("\\D", "");
+    }
+
+    /** True when both numbers name the same phone, ignoring formatting and a country-code prefix. */
+    private static boolean sameNumber(String a, String b) {
+        String da = digits(a);
+        String db = digits(b);
+        if (da.isEmpty() || db.isEmpty()) {
+            return false;
+        }
+        String ta = da.length() > 10 ? da.substring(da.length() - 10) : da;
+        String tb = db.length() > 10 ? db.substring(db.length() - 10) : db;
+        return ta.equals(tb);
+    }
+
     @PutMapping("/update/{number}")
-    public ResponseEntity<UserDto> updateUser(@PathVariable("number") String number, @RequestBody UserDto userDto) {
-        UserDto updatedUser = userService.updateUser(number, userDto);
+    public ResponseEntity<UserDto> updateUser(@PathVariable("number") String number, @RequestBody UserDto userDto,
+                                              Principal principal) {
+        // A user may only edit their own profile.
+        String me = requireUser(principal);
+        if (!sameNumber(me, number)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only update your own profile");
+        }
+        UserDto updatedUser = userService.updateUser(me, userDto);
         return ResponseEntity.ok(updatedUser);
     }
 
     @PutMapping("/update")
-    public ResponseEntity<UserDto> updateCurrentUser(@RequestBody UserDto userDto, java.security.Principal principal) {
-        String number = userDto.getNumber();
-        if ((number == null || number.isBlank()) && principal != null) {
-            number = principal.getName();
-        }
-        UserDto updatedUser = userService.updateUser(number, userDto);
+    public ResponseEntity<UserDto> updateCurrentUser(@RequestBody UserDto userDto, Principal principal) {
+        UserDto updatedUser = userService.updateUser(requireUser(principal), userDto);
         return ResponseEntity.ok(updatedUser);
     }
 
@@ -57,40 +86,20 @@ public class UserController {
         return ResponseEntity.ok(user);
     }
 
-    @GetMapping("/search")
-    public ResponseEntity<UserDto> searchUser(@RequestParam("mobile") String mobile) {
-        UserDto user = userService.getUserByNumber(mobile);
-        return ResponseEntity.ok(user);
-    }
-
-    @GetMapping("/all")
-    public ResponseEntity<java.util.List<UserDto>> getAllUsers(
-            @RequestParam(value = "excludeNumber", required = false) String excludeNumber,
-            java.security.Principal principal
-    ) {
-        String currentNumber = excludeNumber;
-        if ((currentNumber == null || currentNumber.trim().isEmpty()) && principal != null) {
-            currentNumber = principal.getName();
-        }
-        java.util.List<UserDto> users = userService.getAllUsersExcept(currentNumber);
-        return ResponseEntity.ok(users);
-    }
-
     @PostMapping("/fcm-token")
     public ResponseEntity<java.util.Map<String, String>> updateFcmToken(
             @RequestBody java.util.Map<String, String> payload,
             java.security.Principal principal
     ) {
-        String number = payload.get("number");
-        if ((number == null || number.isBlank()) && principal != null) {
-            number = principal.getName();
-        }
+        // The token's owner is the signed-in user only. Taking "number" from the body let anyone
+        // point another user's pushes (messages, calls) at their own device.
+        String number = requireUser(principal);
         String token = payload.get("fcmToken");
-        if (number != null && token != null) {
+        if (token != null && !token.isBlank()) {
             userService.updateFcmToken(number, token);
             return ResponseEntity.ok(java.util.Map.of("status", "success", "message", "FCM token updated"));
         }
-        return ResponseEntity.badRequest().body(java.util.Map.of("status", "error", "message", "number and fcmToken required"));
+        return ResponseEntity.badRequest().body(java.util.Map.of("status", "error", "message", "fcmToken required"));
     }
 
     /**
@@ -102,12 +111,11 @@ public class UserController {
             @RequestBody java.util.Map<String, String> payload,
             java.security.Principal principal
     ) {
-        String number = payload.get("number");
-        if ((number == null || number.isBlank()) && principal != null) {
-            number = principal.getName();
-        }
+        // Only the signed-in user may publish their own E2EE key. Accepting any "number" let anyone
+        // swap in their own key and read that user's new messages (man-in-the-middle).
+        String number = requireUser(principal);
         String publicKey = payload.get("publicKey");
-        if (number != null && publicKey != null && !publicKey.isBlank()) {
+        if (publicKey != null && !publicKey.isBlank()) {
             userService.updatePublicKey(number, publicKey);
             return ResponseEntity.ok(java.util.Map.of(
                     "success", true,
@@ -117,7 +125,7 @@ public class UserController {
         }
         return ResponseEntity.badRequest().body(java.util.Map.of(
                 "success", false,
-                "message", "number and publicKey are required"
+                "message", "publicKey is required"
         ));
     }
 

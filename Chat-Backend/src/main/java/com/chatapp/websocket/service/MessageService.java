@@ -31,4 +31,12 @@ public interface MessageService {
    
     ChatMessageDto deleteMessage(String messageId);
     int markChatAsRead(String currentUserId, String contactNumber);
+
+    /**
+     * Clears a 1:1 chat for the current user only ("Clear chat"): every message currently in the
+     * conversation is hidden from them; the contact keeps their history.
+     *
+     * @return number of messages hidden
+     */
+    int clearChatForUser(String currentUserId, String contactNumber);
 }

@@ -14,6 +14,10 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
+    # Off: with it on, every HTTP request held a database connection until its response was fully
+    # written (including slow mobile uploads/downloads), so a pool of 30 capped the whole server at
+    # 30 concurrent requests. All lazy data is read inside @Transactional services.
+    open-in-view: false
     properties:
       hibernate:
         # Initialise lazy collections/proxies in batches (one IN query per batch) instead of one
@@ -27,6 +31,28 @@ spring:
     multipart:
       max-file-size: 100MB
       max-request-size: 110MB
+  # @Async executor: push notifications and their mute checks run here, off the send request.
+  # A bounded queue lets the pool grow to max-size under bursts (e.g. messages to large groups).
+  task:
+    execution:
+      thread-name-prefix: chat-async-
+      pool:
+        core-size: 8
+        max-size: 32
+        queue-capacity: 2000
+        keep-alive: 60s
+  # SMTP for admin password-reset emails (any provider: Gmail app password, SES, SendGrid, Brevo...).
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   ai:
     openai:
       api-key: ${OPENAI_API_KEY}
@@ -37,6 +63,18 @@ spring:
 
 server:
   port: ${PORT:8085}
+  # Behind nginx / a load balancer, take the client IP from X-Forwarded-For (Tomcat trusts it only
+  # from private-network proxies by default), so per-IP limits such as OTP sends see real clients.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  tomcat:
+    # Every open WebSocket counts as a connection: Tomcat's default cap (8192) would refuse users
+    # beyond ~8K online. Also raise the OS open-file limit (ulimit -n) above this on the host.
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:20000}
+    accept-count: ${TOMCAT_ACCEPT_COUNT:500}
+    connection-timeout: 20s
+    threads:
+      max: ${TOMCAT_MAX_THREADS:400}
+      min-spare: 25
   compression:
     enabled: true
     mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json
@@ -47,17 +85,46 @@ app:
     app-certificate: ${AGORA_APP_CERTIFICATE}
   jwt:
     secret: ${JWT_SECRET}
-    access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:86400000}
-    refresh-token-expiration-ms: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:604800000}
+    # Short-lived access token; the app refreshes it silently with a single-use, rotating refresh token.
+    access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:900000}
+    # Sliding session: every refresh issues a new refresh token valid for this long again.
+    refresh-token-expiration-ms: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:2592000000}
+    # Admin panel has no refresh flow; its access token lasts the whole admin session.
+    admin-access-token-expiration-ms: ${JWT_ADMIN_ACCESS_TOKEN_EXPIRATION_MS:86400000}
+  websocket:
+    # Threads that process incoming chat frames (sends do their DB work here) and outgoing frames.
+    inbound-threads: ${WS_INBOUND_THREADS:32}
+    outbound-threads: ${WS_OUTBOUND_THREADS:16}
+  admin:
+    # Sender of reset emails, e.g. "Chat Admin <no-reply@yourdomain.com>". Blank disables email reset.
+    mail-from: ${MAIL_FROM:}
+    app-name: ${ADMIN_APP_NAME:Chat Admin}
+    reset-code-minutes: ${ADMIN_RESET_CODE_MINUTES:15}
+    # Brute-force protection: failures before an email (or an IP) is locked, and for how long.
+    login-max-failures: ${ADMIN_LOGIN_MAX_FAILURES:5}
+    login-max-failures-per-ip: ${ADMIN_LOGIN_MAX_FAILURES_PER_IP:20}
+    login-lock-minutes: ${ADMIN_LOGIN_LOCK_MINUTES:15}
   otp:
-    length: 6
-    expiration-minutes: 5
-    max-attempts: 5
-    cooldown-seconds: 45
+    # Codes are generated, sent by SMS and checked by 2Factor.in; the server keeps only the session id.
+    expiration-minutes: ${OTP_EXPIRATION_MINUTES:5}
+    max-attempts: ${OTP_MAX_ATTEMPTS:5}
+    cooldown-seconds: ${OTP_COOLDOWN_SECONDS:45}
+    max-sends-per-hour: ${OTP_MAX_SENDS_PER_HOUR:5}
+    verification-token-minutes: ${OTP_VERIFICATION_TOKEN_MINUTES:10}
+    ip-max-sends-per-hour: ${OTP_IP_MAX_SENDS_PER_HOUR:20}
+    ip-max-verifies-per-hour: ${OTP_IP_MAX_VERIFIES_PER_HOUR:60}
+    two-factor:
+      base-url: ${TWO_FACTOR_BASE_URL:https://2factor.in/API/V1}
+      api-key: ${TWO_FACTOR_API_KEY:}
+      # Name of a DLT-approved OTP template in the 2Factor dashboard; blank uses the account default.
+      template: ${TWO_FACTOR_OTP_TEMPLATE:}
+      connect-timeout-ms: 5000
+      request-timeout-ms: 10000
   storage:
     upload-dir: "./uploads"
   cors:
-    allowed-origins: "http://localhost:8081,http://localhost:19006,exp://*"
+    # Comma-separated; set CORS_ALLOWED_ORIGINS to the admin panel's live URL in production.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,http://localhost:8081,http://localhost:19006}
     allowed-methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
     allowed-headers: "*"
     allow-credentials: true

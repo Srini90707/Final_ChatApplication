@@ -15,7 +15,6 @@ public interface UserService {
 
     UserDto getUserByNumber(String number);
 
-    List<UserDto> getAllUsersExcept(String currentNumber);
 
     void updateFcmToken(String number, String token);
 

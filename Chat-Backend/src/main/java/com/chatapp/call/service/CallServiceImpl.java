@@ -7,6 +7,7 @@ import com.chatapp.call.entity.CallStatus;
 import com.chatapp.call.helper.CallSignalDispatcher;
 import com.chatapp.call.repository.CallRecordRepository;
 import com.chatapp.chat.util.UserIdNormaliser;
+import com.chatapp.common.AfterCommit;
 import com.chatapp.notification.service.PushNotificationService;
 import com.chatapp.user.entity.User;
 import com.chatapp.user.repository.UserRepository;
@@ -125,21 +126,26 @@ public class CallServiceImpl implements CallService {
                 .startedAt(isoTimestamp)
                 .build();
 
-        // 1. Dispatch WebSocket signal across all phone variations (+91, without +, 10-digit)
-        callSignalDispatcher.relaySignalToUser(resolvedReceiverNumber, incomingCallSignal);
+        // Ring the callee only once the call record is committed: otherwise a fast "Accept" (or the
+        // caller's status polling) can reach the server before the call exists and fail with 404.
+        String agoraAppId = agoraTokenService.getAppId();
+        AfterCommit.run(() -> {
+            // 1. WebSocket signal across all phone variations (+91, without +, 10-digit): in-app ringing
+            callSignalDispatcher.relaySignalToUser(resolvedReceiverNumber, incomingCallSignal);
 
-        // 2. Dispatch FCM data-only push with 45s TTL
-        pushNotificationService.sendIncomingCallPush(
-                callId,
-                resolvedCallerNumber,
-                callerName,
-                resolvedReceiverNumber,
-                callType,
-                channelName,
-                agoraTokenService.getAppId(),
-                receiverToken,
-                isoTimestamp
-        );
+            // 2. FCM data-only high-priority push (45 s TTL): rings when the app is in background or killed
+            pushNotificationService.sendIncomingCallPush(
+                    callId,
+                    resolvedCallerNumber,
+                    callerName,
+                    resolvedReceiverNumber,
+                    callType,
+                    channelName,
+                    agoraAppId,
+                    receiverToken,
+                    isoTimestamp
+            );
+        });
 
         return CallSignalDto.builder()
                 .type("CALL_INITIATED")
@@ -178,7 +184,7 @@ public class CallServiceImpl implements CallService {
                     .startedAt(call.getStartedAt() != null ? call.getStartedAt().format(DateTimeFormatter.ISO_DATE_TIME) : null)
                     .build();
 
-            callSignalDispatcher.relaySignalToUser(call.getCallerId(), answerSignal);
+            AfterCommit.run(() -> callSignalDispatcher.relaySignalToUser(call.getCallerId(), answerSignal));
             return answerSignal;
         }
 
@@ -209,7 +215,7 @@ public class CallServiceImpl implements CallService {
                 .startedAt(call.getStartedAt() != null ? call.getStartedAt().format(DateTimeFormatter.ISO_DATE_TIME) : null)
                 .build();
 
-        callSignalDispatcher.relaySignalToUser(call.getCallerId(), answerSignal);
+        AfterCommit.run(() -> callSignalDispatcher.relaySignalToUser(call.getCallerId(), answerSignal));
         return answerSignal;
     }
 
@@ -234,8 +240,11 @@ public class CallServiceImpl implements CallService {
                 .reason(reason != null ? reason : "DECLINED")
                 .build();
 
-        callSignalDispatcher.relaySignalToUser(call.getCallerId(), rejectSignal);
-        pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, reason);
+        AfterCommit.run(() -> {
+            callSignalDispatcher.relaySignalToUser(call.getCallerId(), rejectSignal);
+            // Stops the ringing notification on the callee's other devices
+            pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, reason);
+        });
 
         return rejectSignal;
     }
@@ -261,8 +270,10 @@ public class CallServiceImpl implements CallService {
                 .reason("CANCELLED")
                 .build();
 
-        callSignalDispatcher.relaySignalToUser(call.getReceiverId(), cancelSignal);
-        pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, "CANCELLED");
+        AfterCommit.run(() -> {
+            callSignalDispatcher.relaySignalToUser(call.getReceiverId(), cancelSignal);
+            pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, "CANCELLED");
+        });
 
         return cancelSignal;
     }
@@ -286,8 +297,10 @@ public class CallServiceImpl implements CallService {
                 .reason("ENDED")
                 .build();
 
-        callSignalDispatcher.relaySignalToUser(call.getCallerId(), endSignal);
-        callSignalDispatcher.relaySignalToUser(call.getReceiverId(), endSignal);
+        AfterCommit.run(() -> {
+            callSignalDispatcher.relaySignalToUser(call.getCallerId(), endSignal);
+            callSignalDispatcher.relaySignalToUser(call.getReceiverId(), endSignal);
+        });
 
         return endSignal;
     }

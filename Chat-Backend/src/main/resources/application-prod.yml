@@ -5,8 +5,9 @@ spring:
     password: ${DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD}}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 30
-      minimum-idle: 10
+      # Size against the database's max_connections (Postgres default 100) across all instances.
+      maximum-pool-size: ${DB_POOL_MAX:40}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
       idle-timeout: 300000
       max-lifetime: 900000
       connection-timeout: 20000
@@ -27,4 +28,16 @@ spring:
 logging:
   level:
     root: WARN
-    com.chatapp.backend: INFO
+    com.chatapp: ${LOG_LEVEL_APP:WARN}
+
+# API docs list every endpoint and its parameters: off in production unless explicitly enabled.
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+
+app:
+  cors:
+    # No default in production: only the origins you list (e.g. https://admin.example.com).
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}

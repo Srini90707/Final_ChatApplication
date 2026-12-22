@@ -60,6 +60,9 @@ public class DatabaseIndexInitializer {
             new IndexDefinition("idx_users_number_right10",
                     "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_number_right10 "
                             + "ON users ((right(number, 10)))"),
+            // Push token ownership: UPDATE users ... WHERE fcm_token = ? (on every sign-in)
+            new IndexDefinition("idx_users_fcm_token",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_fcm_token ON users (fcm_token)"),
             // Incoming request lists / counts: WHERE receiver_id=? AND status=?
             new IndexDefinition("idx_user_connections_receiver_status",
                     "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_receiver_status "

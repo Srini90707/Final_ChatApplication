@@ -1,5 +1,6 @@
 package com.chatapp.user.helper;
 
+import com.chatapp.common.AfterCommit;
 import com.chatapp.user.dto.ConnectionDto;
 import com.chatapp.user.dto.QrClaimResponseDto;
 import com.chatapp.user.entity.QrInviteToken;
@@ -93,11 +94,14 @@ public class QrInviteHelper {
     public void notifyUser(String recipientNumber, ConnectionDto dto) {
         if (recipientNumber == null || recipientNumber.isBlank()) return;
 
-        messagingTemplate.convertAndSendToUser(recipientNumber, "/queue/connections", dto);
-        if (recipientNumber.startsWith("+")) {
-            messagingTemplate.convertAndSendToUser(recipientNumber.substring(1), "/queue/connections", dto);
-        } else {
-            messagingTemplate.convertAndSendToUser("+" + recipientNumber, "/queue/connections", dto);
-        }
+        // After commit: recipients re-read their connections when this event arrives.
+        AfterCommit.run(() -> {
+            messagingTemplate.convertAndSendToUser(recipientNumber, "/queue/connections", dto);
+            if (recipientNumber.startsWith("+")) {
+                messagingTemplate.convertAndSendToUser(recipientNumber.substring(1), "/queue/connections", dto);
+            } else {
+                messagingTemplate.convertAndSendToUser("+" + recipientNumber, "/queue/connections", dto);
+            }
+        });
     }
 }

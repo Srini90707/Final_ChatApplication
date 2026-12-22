@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/** Request body of {@code POST /otp/send} ({@code number}) and {@code POST /otp/verify} (both). */
 @Getter
 @Setter
 @NoArgsConstructor

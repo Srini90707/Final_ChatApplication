@@ -6,6 +6,10 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.AndroidNotification;
 import com.google.firebase.messaging.FirebaseMessaging;
+import java.util.Map;
+import com.google.firebase.messaging.SendResponse;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.MulticastMessage;
@@ -29,8 +33,38 @@ public class PushNotificationService {
 
     private final UserRepository userRepository;
 
+    /**
+     * FCM data payloads are limited to 4 KB in total. The ciphertext is only attached when it fits
+     * with room to spare for the other fields; longer messages fall back to a generic preview.
+     */
+    static final int MAX_PUSH_CIPHERTEXT_CHARS = 3000;
+
     private boolean isValidFcmToken(String token) {
         return token != null && !token.isBlank() && !token.startsWith("fcm_dev_") && token.length() > 20;
+    }
+
+    /**
+     * Sends one message. When FCM reports the token as dead (app uninstalled, data cleared, token
+     * rotated) it is removed, so later pushes are not wasted on it.
+     */
+    private boolean deliver(Message message, String fcmToken, String receiver, String label) {
+        try {
+            FirebaseMessaging.getInstance().send(message);
+            log.debug("FCM {} push sent to {}", label, receiver);
+            return true;
+        } catch (FirebaseMessagingException e) {
+            MessagingErrorCode code = e.getMessagingErrorCode();
+            if (code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.SENDER_ID_MISMATCH) {
+                int cleared = userRepository.clearFcmToken(fcmToken);
+                log.info("FCM token for {} is no longer valid ({}); cleared {} row(s)", receiver, code, cleared);
+            } else {
+                log.warn("FCM {} push to {} failed: {} {}", label, receiver, code, e.getMessage());
+            }
+            return false;
+        } catch (Exception e) {
+            log.warn("FCM {} push to {} failed: {}", label, receiver, e.getMessage());
+            return false;
+        }
     }
 
     /**
@@ -47,6 +81,16 @@ public class PushNotificationService {
      */
     @Async
     public void sendChatNotification(String senderNumber, String receiverNumber, String messageText, String messageType, String messageId, String groupId) {
+        sendChatNotification(senderNumber, receiverNumber, messageText, messageType, messageId, groupId, null, null);
+    }
+
+    /**
+     * @param senderName resolved once by the caller for group fan-out (null = look it up here)
+     * @param groupName  group display name, shown as the conversation title on the device
+     */
+    @Async
+    public void sendChatNotification(String senderNumber, String receiverNumber, String messageText, String messageType,
+                                     String messageId, String groupId, String senderName, String groupName) {
         if (receiverNumber == null || receiverNumber.isBlank()) {
             return;
         }
@@ -60,16 +104,99 @@ public class PushNotificationService {
         User recipient = recipientOpt.get();
         String fcmToken = recipient.getFcmToken();
         if (!isValidFcmToken(fcmToken)) {
-            log.warn("Push notification skipped: recipient {} has no valid FCM token (token: {})", receiverNumber, fcmToken);
+            log.debug("Push notification skipped: recipient {} has no valid FCM token", receiverNumber);
             return;
         }
 
-        String senderTitle = senderNumber;
-        Optional<User> senderOpt = userRepository.findByPhoneNormalized(senderNumber);
-        if (senderOpt.isPresent() && senderOpt.get().getName() != null && !senderOpt.get().getName().isBlank()) {
-            senderTitle = senderOpt.get().getName();
+        String senderTitle = senderName;
+        if (senderTitle == null || senderTitle.isBlank()) {
+            senderTitle = senderNumber;
+            Optional<User> senderOpt = userRepository.findByPhoneNormalized(senderNumber);
+            if (senderOpt.isPresent() && senderOpt.get().getName() != null && !senderOpt.get().getName().isBlank()) {
+                senderTitle = senderOpt.get().getName();
+            }
         }
 
+        String notificationBody = previewBody(messageText, messageType);
+
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Push notification (DATA-ONLY) to: {}: [{}] - {}",
+                    receiverNumber, senderTitle, notificationBody);
+            return;
+        }
+
+        try {
+            Message message = buildChatMessage(fcmToken, senderNumber, receiverNumber, messageText, messageType,
+                    messageId, groupId, senderTitle, groupName, notificationBody);
+            deliver(message, fcmToken, receiverNumber, "chat_message");
+        } catch (Exception e) {
+            log.error("Failed to send FCM push notification to {}: {}", receiverNumber, e.getMessage());
+        }
+    }
+
+    /** FCM accepts at most 500 messages per batch request. */
+    static final int FCM_BATCH_SIZE = 500;
+
+    /**
+     * Group fan-out: one batched FCM request per 500 recipients instead of one blocking HTTPS call
+     * per member (a 200-member group took ~20 s of one worker thread per message before, so a few
+     * busy groups could saturate the async pool). Dead tokens are cleared as in the single path.
+     *
+     * @param recipients number -> FCM token, already filtered (sender, muted members, no token removed)
+     */
+    public void sendGroupChatNotifications(String senderNumber, Map<String, String> recipients, String messageText,
+                                           String messageType, String messageId, String groupId,
+                                           String senderName, String groupName) {
+        if (recipients == null || recipients.isEmpty()) {
+            return;
+        }
+        String title = (senderName == null || senderName.isBlank()) ? senderNumber : senderName;
+        String body = previewBody(messageText, messageType);
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.info("[FCM DEV SIMULATION] Group push to {} members of {}: [{}] - {}", recipients.size(), groupId, title, body);
+            return;
+        }
+
+        List<String> tokens = new java.util.ArrayList<>();
+        List<Message> batch = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> entry : recipients.entrySet()) {
+            if (!isValidFcmToken(entry.getValue())) continue;
+            batch.add(buildChatMessage(entry.getValue(), senderNumber, entry.getKey(), messageText, messageType,
+                    messageId, groupId, title, groupName, body));
+            tokens.add(entry.getValue());
+            if (batch.size() == FCM_BATCH_SIZE) {
+                sendBatch(batch, tokens);
+                batch = new java.util.ArrayList<>();
+                tokens = new java.util.ArrayList<>();
+            }
+        }
+        if (!batch.isEmpty()) {
+            sendBatch(batch, tokens);
+        }
+    }
+
+    private void sendBatch(List<Message> batch, List<String> tokens) {
+        try {
+            BatchResponse response = FirebaseMessaging.getInstance().sendEach(batch);
+            if (response.getFailureCount() == 0) return;
+            List<SendResponse> results = response.getResponses();
+            for (int i = 0; i < results.size(); i++) {
+                FirebaseMessagingException e = results.get(i).getException();
+                if (e == null) continue;
+                MessagingErrorCode code = e.getMessagingErrorCode();
+                if (code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.SENDER_ID_MISMATCH) {
+                    userRepository.clearFcmToken(tokens.get(i));
+                } else {
+                    log.debug("FCM group push failed: {} {}", code, e.getMessage());
+                }
+            }
+            log.debug("FCM group push: {} sent, {} failed", response.getSuccessCount(), response.getFailureCount());
+        } catch (Exception e) {
+            log.warn("FCM group push batch of {} failed: {}", batch.size(), e.getMessage());
+        }
+    }
+
+    private static String previewBody(String messageText, String messageType) {
         boolean isEncrypted = messageText != null && messageText.startsWith("ENC:");
         String notificationBody;
         if ("image".equalsIgnoreCase(messageType)) {
@@ -93,14 +220,15 @@ public class PushNotificationService {
                     ? messageText 
                     : "New message";
         }
+        return notificationBody;
+    }
 
-        if (FirebaseApp.getApps().isEmpty()) {
-            log.info("[FCM DEV SIMULATION] Push notification (DATA-ONLY) to: {} (Token: {}): [{}] - {}",
-                    receiverNumber, fcmToken, senderTitle, notificationBody);
-            return;
-        }
-
-        try {
+    private static Message buildChatMessage(String fcmToken, String senderNumber, String receiverNumber,
+                                            String messageText, String messageType, String messageId,
+                                            String groupId, String senderTitle, String groupName,
+                                            String notificationBody) {
+        boolean isEncrypted = messageText != null && messageText.startsWith("ENC:");
+        {
             AndroidConfig androidConfig = AndroidConfig.builder()
                     .setPriority(AndroidConfig.Priority.HIGH)
                     .build();
@@ -108,7 +236,7 @@ public class PushNotificationService {
             String finalChatId = (groupId != null && !groupId.isBlank()) ? groupId : senderNumber;
             String finalMessageId = (messageId != null && !messageId.isBlank()) ? messageId : java.util.UUID.randomUUID().toString();
 
-            Message msg = Message.builder()
+            Message.Builder msg = Message.builder()
                     .setToken(fcmToken)
                     .setAndroidConfig(androidConfig)
                     .putData("type", "chat_message")
@@ -120,76 +248,14 @@ public class PushNotificationService {
                     .putData("receiverId", receiverNumber)
                     .putData("messageType", messageType != null ? messageType : "text")
                     .putData("groupId", groupId != null ? groupId : "")
-                    .build();
-
-            String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("FCM data-only push notification sent to {} successfully: {}", receiverNumber, response);
-
-        } catch (Exception e) {
-            log.error("Failed to send FCM push notification to {}: {}", receiverNumber, e.getMessage());
-        }
-    }
-
-    /**
-     * Send OTP push notification to the user's device.
-     */
-    public void sendOtpNotification(String phoneNumber, String otp, String clientFcmToken) {
-        if (phoneNumber == null || phoneNumber.isBlank() || otp == null || otp.isBlank()) {
-            return;
-        }
-
-        String targetToken = (clientFcmToken != null && !clientFcmToken.isBlank()) ? clientFcmToken : null;
-        if (targetToken == null) {
-            Optional<User> userOpt = userRepository.findByPhoneNormalized(phoneNumber);
-            if (userOpt.isPresent() && userOpt.get().getFcmToken() != null && !userOpt.get().getFcmToken().isBlank()) {
-                targetToken = userOpt.get().getFcmToken();
+                    .putData("groupName", groupName != null ? groupName : "")
+                    .putData("sentAt", String.valueOf(System.currentTimeMillis()));
+            // End-to-end encrypted text: the server cannot read it, so hand the ciphertext to the
+            // recipient's device, which decrypts it locally to show the real message.
+            if (isEncrypted && messageText.length() <= MAX_PUSH_CIPHERTEXT_CHARS) {
+                msg.putData("ciphertext", messageText);
             }
-        }
-
-        String title = "💬 Verification Code";
-        String body = "Your verification code is: " + otp + ". Valid for 5 minutes.";
-
-        if (!isValidFcmToken(targetToken)) {
-            log.info("[OTP NOTIFICATION] No valid FCM token available for {}. Console OTP: {}", phoneNumber, otp);
-            return;
-        }
-
-        if (FirebaseApp.getApps().isEmpty()) {
-            log.info("[FCM DEV SIMULATION] Push notification to: {} (Token: {}): [{}] - {}",
-                    phoneNumber, targetToken, title, body);
-            return;
-        }
-
-        try {
-            Notification notification = Notification.builder()
-                    .setTitle(title)
-                    .setBody(body)
-                    .build();
-
-            AndroidConfig androidConfig = AndroidConfig.builder()
-                    .setPriority(AndroidConfig.Priority.HIGH)
-                    .setNotification(AndroidNotification.builder()
-                            .setChannelId("default")
-                            .setPriority(AndroidNotification.Priority.MAX)
-                            .setDefaultSound(true)
-                            .setDefaultVibrateTimings(true)
-                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
-                            .build())
-                    .build();
-
-            Message msg = Message.builder()
-                    .setToken(targetToken)
-                    .setNotification(notification)
-                    .setAndroidConfig(androidConfig)
-                    .putData("type", "otp")
-                    .putData("otp", otp)
-                    .putData("phoneNumber", phoneNumber)
-                    .build();
-
-            String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("FCM OTP push notification sent to {} successfully: {}", phoneNumber, response);
-        } catch (Exception e) {
-            log.error("Failed to send FCM OTP notification to {}: {}", phoneNumber, e.getMessage());
+            return msg.build();
         }
     }
 
@@ -255,11 +321,10 @@ public class PushNotificationService {
                     .putData("channelName", channelName != null ? channelName : "")
                     .putData("agoraAppId", agoraAppId != null ? agoraAppId : "")
                     .putData("agoraToken", receiverToken != null ? receiverToken : "")
-                    .putData("startedAt", startedAt != null ? startedAt : java.time.LocalDateTime.now().toString())
+                    .putData("startedAt", startedAt != null ? startedAt : java.time.Instant.now().toString())
                     .build();
 
-            String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("FCM incoming_call data push sent to {} successfully: {}", receiverPhone, response);
+            deliver(msg, fcmToken, receiverPhone, "incoming_call");
         } catch (Exception e) {
             log.error("Failed to send FCM incoming_call push to {}: {}", receiverPhone, e.getMessage());
         }
@@ -527,11 +592,10 @@ public class PushNotificationService {
                     .build();
         }
 
-        List<User> allUsers = userRepository.findAll();
-        int totalUsers = allUsers.size();
+        // Tokens only: loading every User row also loaded every avatar into memory.
+        int totalUsers = (int) userRepository.count();
 
-        List<String> validTokens = allUsers.stream()
-                .map(User::getFcmToken)
+        List<String> validTokens = userRepository.findAllFcmTokens().stream()
                 .filter(this::isValidFcmToken)
                 .distinct()
                 .collect(Collectors.toList());
@@ -586,29 +650,34 @@ public class PushNotificationService {
                         .build())
                 .build();
 
-        validTokens.parallelStream().forEach(token -> {
+        // One FCM call per 500 devices (the multicast limit) instead of one call per device on the
+        // shared ForkJoin pool: 10K users is 20 requests, and the common pool stays free.
+        java.util.List<String> tokens = new java.util.ArrayList<>(validTokens);
+        String timestamp = LocalDateTime.now().toString();
+        for (int from = 0; from < tokens.size(); from += 500) {
+            java.util.List<String> batch = tokens.subList(from, Math.min(from + 500, tokens.size()));
             try {
-                Message.Builder builder = Message.builder()
-                        .setToken(token)
-                        .setNotification(notification)
-                        .setAndroidConfig(androidConfig)
-                        .putData("type", "ADMIN_BROADCAST")
-                        .putData("title", request.getTitle())
-                        .putData("body", request.getBody())
-                        .putData("timestamp", LocalDateTime.now().toString());
-
+                com.google.firebase.messaging.MulticastMessage.Builder builder =
+                        com.google.firebase.messaging.MulticastMessage.builder()
+                                .addAllTokens(batch)
+                                .setNotification(notification)
+                                .setAndroidConfig(androidConfig)
+                                .putData("type", "ADMIN_BROADCAST")
+                                .putData("title", request.getTitle())
+                                .putData("body", request.getBody())
+                                .putData("timestamp", timestamp);
                 if (request.getData() != null && !request.getData().isEmpty()) {
                     builder.putAllData(request.getData());
                 }
-
-                String response = FirebaseMessaging.getInstance().send(builder.build());
-                log.debug("Broadcast notification delivered to token: {}", response);
-                totalSuccess.incrementAndGet();
+                com.google.firebase.messaging.BatchResponse response =
+                        FirebaseMessaging.getInstance().sendEachForMulticast(builder.build());
+                totalSuccess.addAndGet(response.getSuccessCount());
+                totalFailure.addAndGet(response.getFailureCount());
             } catch (Exception e) {
-                log.warn("Failed to dispatch broadcast to token {}: {}", token, e.getMessage());
-                totalFailure.incrementAndGet();
+                log.warn("Failed to dispatch a broadcast batch of {}: {}", batch.size(), e.getMessage());
+                totalFailure.addAndGet(batch.size());
             }
-        });
+        }
 
         int successCount = totalSuccess.get();
         int failureCount = totalFailure.get();

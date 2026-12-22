@@ -24,6 +24,8 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final UserMapper userMapper;
     private final JwtService jwtService;
+    private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
+    private final com.chatapp.security.otp.service.OtpService otpService;
 
     @Override
     public AuthResponseDto registerUser(UserDto userDto) {
@@ -31,8 +33,11 @@ public class UserServiceImpl implements UserService {
             throw new IllegalArgumentException("User phone number cannot be null or empty");
         }
 
-        String normalizedNumber = userDto.getNumber().trim();
-        if (userRepository.existsByNumber(normalizedNumber)) {
+        // Tokens only for a number proven by SMS code. Consumed inside this transaction, so a
+        // registration that fails below gives the verification back.
+        String normalizedNumber = otpService.canonicalNumber(userDto.getNumber());
+        otpService.consumeVerification(normalizedNumber, userDto.getVerificationToken());
+        if (userRepository.findByPhoneNormalized(normalizedNumber).isPresent()) {
             throw new UserAlreadyExistsException("User already exists with number: " + normalizedNumber);
         }
 
@@ -43,6 +48,9 @@ public class UserServiceImpl implements UserService {
         }
         if (userDto.getPublicKey() != null && !userDto.getPublicKey().isBlank()) {
             user.setPublicKey(userDto.getPublicKey().trim());
+        }
+        if (user.getFcmToken() != null) {
+            userRepository.detachFcmTokenFromOtherUsers(user.getFcmToken(), normalizedNumber);
         }
         User savedUser = userRepository.save(user);
 
@@ -63,16 +71,22 @@ public class UserServiceImpl implements UserService {
             throw new IllegalArgumentException("User phone number cannot be null or empty");
         }
 
-        String normalizedNumber = userDto.getNumber().trim();
-        User user = userRepository.findByNumber(normalizedNumber)
+        String normalizedNumber = otpService.canonicalNumber(userDto.getNumber());
+        otpService.consumeVerification(normalizedNumber, userDto.getVerificationToken());
+        // Format tolerant, so accounts stored before numbers were canonicalised still sign in.
+        User user = userRepository.findByPhoneNormalized(normalizedNumber)
                 .orElseThrow(() -> new UserNotFoundException("User not found with number: " + normalizedNumber));
 
         boolean updated = false;
         if (userDto.getFcmToken() != null && !userDto.getFcmToken().isBlank()) {
             user.setFcmToken(userDto.getFcmToken().trim());
+            userRepository.detachFcmTokenFromOtherUsers(user.getFcmToken(), user.getNumber());
             updated = true;
         }
         if (userDto.getPublicKey() != null && !userDto.getPublicKey().isBlank()) {
+            if (!userDto.getPublicKey().trim().equals(user.getPublicKey())) {
+                groupKeyService.onMemberKeyChanged(user.getNumber());
+            }
             user.setPublicKey(userDto.getPublicKey().trim());
             updated = true;
         }
@@ -81,7 +95,8 @@ public class UserServiceImpl implements UserService {
         }
 
         UserDto userResponse = userMapper.toDto(user);
-        JwtResponseDto tokens = jwtService.createTokens(normalizedNumber);
+        // The stored id, so the token subject (and WebSocket principal) names this exact account.
+        JwtResponseDto tokens = jwtService.createTokens(user.getNumber());
 
         return AuthResponseDto.builder()
                 .user(userResponse)
@@ -135,18 +150,6 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public java.util.List<UserDto> getAllUsersExcept(String currentNumber) {
-        java.util.List<User> users;
-        if (currentNumber != null && !currentNumber.trim().isEmpty()) {
-            users = userRepository.findByNumberNot(currentNumber.trim());
-        } else {
-            users = userRepository.findAll();
-        }
-        return userMapper.toDtoList(users);
-    }
-
-    @Override
     public void updateFcmToken(String number, String token) {
         if (number == null || number.trim().isEmpty() || token == null || token.trim().isEmpty()) {
             return;
@@ -163,7 +166,9 @@ public class UserServiceImpl implements UserService {
             }
         }
         userOpt.ifPresent(user -> {
-            user.setFcmToken(token.trim());
+            String cleanToken = token.trim();
+            userRepository.detachFcmTokenFromOtherUsers(cleanToken, user.getNumber());
+            user.setFcmToken(cleanToken);
             userRepository.save(user);
         });
     }
@@ -184,9 +189,17 @@ public class UserServiceImpl implements UserService {
                 users = userRepository.findAllByPhoneNormalized(digits.substring(digits.length() - 10));
             }
         }
+        boolean changed = false;
         for (User user : users) {
+            if (!publicKey.trim().equals(user.getPublicKey())) {
+                changed = true;
+            }
             user.setPublicKey(publicKey.trim());
             userRepository.save(user);
+        }
+        if (changed) {
+            // New device key: each of the user's groups needs a key sealed to it.
+            groupKeyService.onMemberKeyChanged(cleanNumber);
         }
     }
 

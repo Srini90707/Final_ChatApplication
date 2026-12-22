@@ -1,10 +1,10 @@
 package com.chatapp.media.controller;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpRange;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
@@ -12,24 +12,22 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.RandomAccessFile;
-import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
 @RestController
 public class MediaController {
+
+    /** Uploaded files are immutable (random UUID names), so clients may cache them for a year. */
+    private static final Duration MEDIA_CACHE_MAX_AGE = Duration.ofDays(365);
 
     private final Path uploadLocation = Paths.get("./uploads").toAbsolutePath().normalize();
 
@@ -103,7 +101,9 @@ public class MediaController {
             String uniqueFileName = UUID.randomUUID() + fileExtension;
 
             Path targetPath = this.uploadLocation.resolve(uniqueFileName);
-            Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+            // transferTo moves the multipart temp file when possible instead of copying it byte by
+            // byte through the JVM, which matters for large videos.
+            file.transferTo(targetPath);
 
             String fileUrl = "/uploads/" + uniqueFileName;
 
@@ -125,84 +125,34 @@ public class MediaController {
     }
 
     /**
-     * Serve uploaded images, videos, audio, and documents with Range request support for streaming.
+     * Serves uploaded media.
+     *
+     * Returning a {@link Resource} lets Spring MVC handle single and multi-part Range requests
+     * (206 Partial Content), which audio/video players use to start playback and seek without
+     * downloading the whole file. Upload names are random UUIDs and files are never modified, so
+     * responses are cacheable forever: players and image caches re-use the local copy instead of
+     * downloading the same media every time a chat is opened. The ETag lets clients revalidate
+     * with a 304 instead of a full download.
      * GET /uploads/{fileName}
      */
     @GetMapping("/uploads/{fileName}")
-    public ResponseEntity<StreamingResponseBody> serveFile(
-            @PathVariable("fileName") String fileName,
-            @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader) {
-        try {
-            Path filePath = this.uploadLocation.resolve(fileName).normalize();
-            Resource resource = new UrlResource(filePath.toUri());
-
-            if (!resource.exists() || !resource.isReadable()) {
-                return ResponseEntity.notFound().build();
-            }
-
-            MediaType mediaType = MediaTypeFactory.getMediaType(resource)
-                    .orElseGet(() -> resolveFallbackMediaType(fileName));
-
-            long contentLength = resource.contentLength();
-
-            if (rangeHeader == null || rangeHeader.isBlank()) {
-                StreamingResponseBody responseBody = outputStream -> {
-                    try (InputStream is = Files.newInputStream(filePath)) {
-                        byte[] buffer = new byte[16384];
-                        int bytesRead;
-                        while ((bytesRead = is.read(buffer)) != -1) {
-                            outputStream.write(buffer, 0, bytesRead);
-                        }
-                        outputStream.flush();
-                    }
-                };
-
-                return ResponseEntity.ok()
-                        .contentType(mediaType)
-                        .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                        .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
-                        .contentLength(contentLength)
-                        .body(responseBody);
-            }
-
-            List<HttpRange> ranges = HttpRange.parseRanges(rangeHeader);
-            if (ranges.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
-                        .build();
-            }
-
-            HttpRange range = ranges.get(0);
-            long start = range.getRangeStart(contentLength);
-            long end = range.getRangeEnd(contentLength);
-            long rangeLength = end - start + 1;
-
-            StreamingResponseBody responseBody = outputStream -> {
-                try (RandomAccessFile raf = new RandomAccessFile(filePath.toFile(), "r")) {
-                    raf.seek(start);
-                    byte[] buffer = new byte[16384];
-                    long bytesRemaining = rangeLength;
-                    int bytesRead;
-                    while (bytesRemaining > 0 && (bytesRead = raf.read(buffer, 0, (int) Math.min(buffer.length, bytesRemaining))) != -1) {
-                        outputStream.write(buffer, 0, bytesRead);
-                        bytesRemaining -= bytesRead;
-                    }
-                    outputStream.flush();
-                }
-            };
-
-            return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
-                    .contentType(mediaType)
-                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                    .header(HttpHeaders.CONTENT_RANGE, String.format("bytes %d-%d/%d", start, end, contentLength))
-                    .contentLength(rangeLength)
-                    .body(responseBody);
-
-        } catch (MalformedURLException e) {
-            return ResponseEntity.badRequest().build();
-        } catch (IOException e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+    public ResponseEntity<Resource> serveFile(@PathVariable("fileName") String fileName) {
+        Path filePath = this.uploadLocation.resolve(fileName).normalize();
+        if (!filePath.startsWith(this.uploadLocation) || !Files.isRegularFile(filePath) || !Files.isReadable(filePath)) {
+            return ResponseEntity.notFound().build();
         }
+
+        Resource resource = new FileSystemResource(filePath);
+        MediaType mediaType = MediaTypeFactory.getMediaType(resource)
+                .orElseGet(() -> resolveFallbackMediaType(fileName));
+
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.maxAge(MEDIA_CACHE_MAX_AGE).cachePublic().immutable())
+                .eTag("\"" + filePath.getFileName() + "\"")
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filePath.getFileName() + "\"")
+                .body(resource);
     }
 
     private MediaType resolveFallbackMediaType(String fileName) {

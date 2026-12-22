@@ -43,27 +43,74 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
                                            Pageable pageable);
 
     /**
-     * Retrieve paginated chat history for a specific group.
+     * Paginated group history as seen by {@code viewer} (normalised id): messages the viewer
+     * deleted for themselves, or removed by clearing the chat, are excluded.
      */
-    @Query("SELECT m FROM ChatMessage m WHERE m.groupId = :groupId ORDER BY m.createdAt DESC")
-    Page<ChatMessage> findGroupChatHistory(@Param("groupId") String groupId, Pageable pageable);
+    @Query("""
+        SELECT m FROM ChatMessage m
+        WHERE m.groupId = :groupId
+          AND (m.deletedByUsers IS NULL OR m.deletedByUsers NOT LIKE CONCAT('%,', :viewer, ',%'))
+        ORDER BY m.createdAt DESC
+    """)
+    Page<ChatMessage> findGroupChatHistory(@Param("groupId") String groupId,
+                                           @Param("viewer") String viewer,
+                                           Pageable pageable);
 
     /**
-     * Retrieve the latest message in a group for conversation preview.
-     */
-    Optional<ChatMessage> findFirstByGroupIdOrderByCreatedAtDesc(String groupId);
-
-    /**
-     * Latest message for each of the given groups in a single round trip (PostgreSQL DISTINCT ON),
-     * replacing one query per group when building the group list.
+     * Latest message of each given group that {@code viewer} can still see, in a single round trip
+     * (PostgreSQL DISTINCT ON), for the group list previews.
      */
     @Query(value = """
         SELECT DISTINCT ON (m.group_id) m.*
         FROM chat_messages m
         WHERE m.group_id IN (:groupIds)
+          AND (m.deleted_by_users IS NULL OR m.deleted_by_users NOT LIKE CONCAT('%,', :viewer, ',%'))
         ORDER BY m.group_id, m.created_at DESC
     """, nativeQuery = true)
-    List<ChatMessage> findLatestMessagesForGroups(@Param("groupIds") Collection<String> groupIds);
+    List<ChatMessage> findLatestMessagesForGroups(@Param("groupIds") Collection<String> groupIds,
+                                                  @Param("viewer") String viewer);
+
+    /**
+     * Appends {@code ,viewer,} to deleted_by_users, in the same format as a single "delete for me".
+     * Shared by the bulk "clear chat" updates below.
+     */
+    String APPEND_VIEWER_TO_DELETED_BY = """
+        deleted_by_users = CASE
+            WHEN deleted_by_users IS NULL OR deleted_by_users = '' THEN CONCAT(',', :viewer, ',')
+            WHEN RIGHT(deleted_by_users, 1) = ',' THEN CONCAT(deleted_by_users, :viewer, ',')
+            ELSE CONCAT(deleted_by_users, ',', :viewer, ',')
+        END
+    """;
+
+    /**
+     * "Clear chat" for one participant of a 1:1 conversation: hides every message currently in the
+     * conversation from {@code viewer} only. The other participant's history is untouched, and
+     * messages sent afterwards are visible again. Ids must be normalised (10 digits).
+     * Served by idx_chat_messages_pair_created for both directions.
+     *
+     * @return number of messages hidden
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE chat_messages SET " + APPEND_VIEWER_TO_DELETED_BY + """
+        WHERE ((sender_id = :viewer AND receiver_id = :partner)
+            OR (sender_id = :partner AND receiver_id = :viewer))
+          AND group_id IS NULL
+          AND (deleted_by_users IS NULL OR deleted_by_users NOT LIKE CONCAT('%,', :viewer, ',%'))
+    """, nativeQuery = true)
+    int hideDirectConversationForUser(@Param("viewer") String viewer, @Param("partner") String partner);
+
+    /**
+     * "Clear chat" of a group for one member: hides every message currently in the group from
+     * {@code viewer} only. Served by idx_chat_messages_group_created.
+     *
+     * @return number of messages hidden
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE chat_messages SET " + APPEND_VIEWER_TO_DELETED_BY + """
+        WHERE group_id = :groupId
+          AND (deleted_by_users IS NULL OR deleted_by_users NOT LIKE CONCAT('%,', :viewer, ',%'))
+    """, nativeQuery = true)
+    int hideGroupConversationForUser(@Param("viewer") String viewer, @Param("groupId") String groupId);
 
     /**
      * Latest visible 1:1 message for every conversation partner of {@code me} (accepted or blocked

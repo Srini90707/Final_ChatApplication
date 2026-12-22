@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -23,6 +23,15 @@ import java.util.stream.Collectors;
 public class ChatMuteServiceImpl implements ChatMuteService {
 
     private final ChatMuteRepository chatMuteRepository;
+
+    /**
+     * mutedUntil is stored as server-local time. Clients compare it with the phone's clock, so send
+     * an absolute instant ("...Z"): a zone-less value was read in the phone's time zone and made
+     * mutes look expired early (or late) whenever server and phone time zones differ.
+     */
+    private static String toIsoInstant(LocalDateTime value) {
+        return value == null ? null : value.atZone(ZoneId.systemDefault()).toInstant().toString();
+    }
 
     private String normalizeIdentifier(String id) {
         if (id == null) return "";
@@ -84,7 +93,7 @@ public class ChatMuteServiceImpl implements ChatMuteService {
         return MuteStatusDto.builder()
                 .targetId(request.getTargetId())
                 .isMuted(true)
-                .mutedUntil(mutedUntil != null ? mutedUntil.format(DateTimeFormatter.ISO_DATE_TIME) : null)
+                .mutedUntil(toIsoInstant(mutedUntil))
                 .build();
     }
 
@@ -141,7 +150,7 @@ public class ChatMuteServiceImpl implements ChatMuteService {
         return MuteStatusDto.builder()
                 .targetId(targetId)
                 .isMuted(active)
-                .mutedUntil(mute.getMutedUntil() != null ? mute.getMutedUntil().format(DateTimeFormatter.ISO_DATE_TIME) : null)
+                .mutedUntil(toIsoInstant(mute.getMutedUntil()))
                 .build();
     }
 
@@ -157,7 +166,7 @@ public class ChatMuteServiceImpl implements ChatMuteService {
                 .map(cm -> MuteStatusDto.builder()
                         .targetId(cm.getTargetId())
                         .isMuted(true)
-                        .mutedUntil(cm.getMutedUntil() != null ? cm.getMutedUntil().format(DateTimeFormatter.ISO_DATE_TIME) : null)
+                        .mutedUntil(toIsoInstant(cm.getMutedUntil()))
                         .build())
                 .collect(Collectors.toList());
     }

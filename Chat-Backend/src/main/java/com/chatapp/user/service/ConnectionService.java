@@ -53,6 +53,8 @@ public interface ConnectionService {
      */
     List<DiscoverUserDto> getDiscoverUsers(String currentUserId);
 
+    com.chatapp.user.dto.DiscoverPageDto getDiscoverPage(String currentUserId, String query, int page, int size);
+
     /**
      * Fast gatekeeper check: Are two users connected friends?
      */

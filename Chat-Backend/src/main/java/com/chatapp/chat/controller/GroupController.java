@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @RestController
@@ -22,16 +23,21 @@ import java.util.List;
 public class GroupController {
 
     private final GroupService groupService;
+    private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
 
     /**
      * Helper to resolve active caller ID from Principal or query/header fallback.
      */
     private String resolveUserId(Principal principal, String fallbackId) {
+        // The signed-in user always wins: a userId sent by the client is only a fallback for
+        // unauthenticated calls (these endpoints require a token, so normally never). Preferring the
+        // parameter let any user act as anyone else by passing another number.
+        if (principal != null && principal.getName() != null && !principal.getName().isBlank()
+                && !"anonymousUser".equalsIgnoreCase(principal.getName())) {
+            return principal.getName().trim();
+        }
         if (fallbackId != null && !fallbackId.isBlank()) {
             return fallbackId.trim();
-        }
-        if (principal != null && !"anonymousUser".equalsIgnoreCase(principal.getName()) && !principal.getName().isBlank()) {
-            return principal.getName().trim();
         }
         return null;
     }
@@ -194,5 +200,55 @@ public class GroupController {
 
         Page<ChatMessageDto> messages = groupService.getGroupMessages(groupId, page, size, actorId);
         return ResponseEntity.ok(messages);
+    }
+
+    /**
+     * DELETE /groups/{groupId}/messages
+     * "Clear chat" for the caller only. Uses the authenticated user, never a request parameter,
+     * so nobody can clear a chat on behalf of someone else.
+     */
+    @DeleteMapping("/{groupId}/messages")
+    public ResponseEntity<Map<String, Object>> clearGroupChat(@PathVariable String groupId, Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(principal.getName())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        int hidden = groupService.clearGroupChatForUser(groupId, principal.getName());
+        return ResponseEntity.ok(Map.of("status", "success", "clearedCount", hidden));
+    }
+
+    private String requireCaller(Principal principal) {
+        String caller = resolveUserId(principal, null);
+        if (caller == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return caller;
+    }
+
+    /**
+     * GET /groups/{groupId}/keys
+     * The caller's sealed copies of the group key (every epoch they were a member for), the current
+     * epoch, whether a new key is required, and the members' public keys for sealing a new one.
+     */
+    @GetMapping("/{groupId}/keys")
+    public ResponseEntity<com.chatapp.chat.e2ee.GroupKeyService.KeyBundle> getGroupKeys(
+            @PathVariable String groupId, Principal principal) {
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(groupKeyService.getBundle(groupId, requireCaller(principal)));
+    }
+
+    /**
+     * POST /groups/{groupId}/keys
+     * Publishes a new key epoch sealed to every current member. 409 when another member rotated
+     * first or the member list changed: reload the bundle and retry.
+     */
+    @PostMapping("/{groupId}/keys")
+    public ResponseEntity<com.chatapp.chat.e2ee.GroupKeyService.KeyBundle> rotateGroupKey(
+            @PathVariable String groupId,
+            @RequestBody com.chatapp.chat.e2ee.GroupKeyService.RotateRequest request,
+            Principal principal) {
+        return ResponseEntity.ok(groupKeyService.rotate(groupId, requireCaller(principal), request));
     }
 }

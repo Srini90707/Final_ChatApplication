@@ -27,24 +27,38 @@ public interface UserConnectionRepository extends JpaRepository<UserConnection, 
            "(c.senderId = :userB AND c.receiverId = :userA)")
     Optional<UserConnection> findBetweenUsers(@Param("userA") String userA, @Param("userB") String userB);
 
+    /**
+     * Every connection row between two users in either direction, tolerating number formats.
+     * Most relevant first: a BLOCKED row, then ACCEPTED, then the most recently updated.
+     */
     @Query("SELECT c FROM UserConnection c WHERE " +
            "(c.senderId = :userA AND c.receiverId = :userB) OR " +
            "(c.senderId = :userB AND c.receiverId = :userA) OR " +
            "(RIGHT(c.senderId, 10) = :uA10 AND RIGHT(c.receiverId, 10) = :uB10) OR " +
-           "(RIGHT(c.senderId, 10) = :uB10 AND RIGHT(c.receiverId, 10) = :uA10)")
-    Optional<UserConnection> findBetweenUsersFlexible(
+           "(RIGHT(c.senderId, 10) = :uB10 AND RIGHT(c.receiverId, 10) = :uA10) " +
+           "ORDER BY CASE " +
+           "  WHEN c.status = com.chatapp.user.enums.ConnectionStatus.BLOCKED THEN 0 " +
+           "  WHEN c.status = com.chatapp.user.enums.ConnectionStatus.ACCEPTED THEN 1 " +
+           "  ELSE 2 END, c.updatedAt DESC")
+    List<UserConnection> findAllBetweenUsersFlexible(
             @Param("userA") String userA,
             @Param("userB") String userB,
             @Param("uA10") String uA10,
             @Param("uB10") String uB10
     );
 
+    /**
+     * The connection between two users. Returns the most relevant row when the pair has more
+     * than one (e.g. requests sent in both directions, or the same pair stored under two number
+     * formats). The former single-result query threw IncorrectResultSizeDataAccessException in
+     * that case, so block, unblock and block-status requests for such a pair failed with a 500.
+     */
     default Optional<UserConnection> findBetweenUsersFlexible(String userA, String userB) {
         String dA = userA != null ? userA.replaceAll("\\D", "") : "";
         String dB = userB != null ? userB.replaceAll("\\D", "") : "";
         String uA10 = dA.length() >= 10 ? dA.substring(dA.length() - 10) : dA;
         String uB10 = dB.length() >= 10 ? dB.substring(dB.length() - 10) : dB;
-        return findBetweenUsersFlexible(userA, userB, uA10, uB10);
+        return findAllBetweenUsersFlexible(userA, userB, uA10, uB10).stream().findFirst();
     }
 
     @Query("SELECT CASE WHEN COUNT(c) > 0 THEN TRUE ELSE FALSE END FROM UserConnection c WHERE " +

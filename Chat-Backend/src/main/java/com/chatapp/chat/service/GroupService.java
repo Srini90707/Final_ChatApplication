@@ -26,4 +26,12 @@ public interface GroupService {
 
   
     Page<ChatMessageDto> getGroupMessages(String groupId, int page, int size, String currentUserId);
+
+    /**
+     * Clears the group chat for the current user only ("Clear chat"): every message currently in
+     * the group is hidden from them; other members keep their history.
+     *
+     * @return number of messages hidden
+     */
+    int clearGroupChatForUser(String groupId, String currentUserId);
 }
