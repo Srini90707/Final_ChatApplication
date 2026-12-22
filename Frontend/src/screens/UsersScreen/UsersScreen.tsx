@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import {
   FlatList,
   RefreshControl,
-  ScrollView,
   Text,
   TouchableOpacity,
   View,
@@ -10,14 +9,12 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import {
   ConversationItem,
   ConversationSearchBar,
   EmptyChatsState,
-  EmptyOnlineState,
 } from '@/components/chat';
-import { AtmosphericBackground, ChatSkeletonList, ErrorView, FilterChip } from '@/components/common';
+import { AtmosphericBackground, ChatSkeletonList, ErrorView } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
@@ -48,10 +45,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     error,
     searchQuery,
     setSearchQuery,
-    activeFilter,
-    setActiveFilter,
     unreadCountTotal,
-    onlineCountTotal,
     refreshUsers,
     refreshUsersSilently,
   } = useChat();
@@ -107,18 +101,25 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
     [router]
   );
 
+  const lastIndex = filteredUsers.length - 1;
   const renderConversation = React.useCallback(
-    ({ item }: { item: User }) => (
-      <ConversationItem user={item} onPress={handleUserPress} filterMode={activeFilter} />
+    ({ item, index }: { item: User; index: number }) => (
+      <ConversationItem
+        user={item}
+        onPress={handleUserPress}
+        isFirst={index === 0}
+        isLast={index === lastIndex}
+      />
     ),
-    [handleUserPress, activeFilter]
+    [handleUserPress, lastIndex]
   );
 
   const keyExtractor = React.useCallback((item: User) => item.id, []);
 
-  const handleProfilePress = () => {
-    router.push('/(main)/profile');
-  };
+  const handleFindPeople = React.useCallback(() => {
+    if (onNavigateToPeople) onNavigateToPeople();
+    else router.push('/(main)/discover' as any);
+  }, [onNavigateToPeople, router]);
 
   // Shared by the list and the empty state, so a failed or stale load can always be retried.
   const refreshControl = (
@@ -144,30 +145,27 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
 
       {/* Seamless Modern Header */}
       <View style={styles.header}>
-        {/* Header Top Row: Title + Underline Accent on left, Settings button on right */}
+        {/* Header: title (with unread count) on the left, start-a-chat button on the right */}
         <View style={styles.headerTopRow}>
-          <View style={styles.headerTitleContainer}>
-            <View style={styles.headerTitleRow}>
-              <Text style={styles.headerLargeTitle}>Chats</Text>
-            </View>
-            {/* Organic Curved Gradient Accent Underline */}
-            <Svg width={60} height={8} viewBox="0 0 60 8" style={styles.headerTitleUnderline}>
-              <Defs>
-                <SvgLinearGradient id="accentStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <Stop offset="0%" stopColor="#22B8C9" />
-                  <Stop offset="50%" stopColor="#6B7AF5" />
-                  <Stop offset="100%" stopColor="#9B7CF3" />
-                </SvgLinearGradient>
-              </Defs>
-              <Path
-                d="M 2,4 C 14,1 26,7 40,4 C 48,2 53,3 58,4"
-                stroke="url(#accentStrokeGrad)"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                fill="none"
-              />
-            </Svg>
+          <View style={styles.headerTitleRow}>
+            <Text style={styles.headerLargeTitle}>Chats</Text>
+            {unreadCountTotal > 0 && (
+              <View style={styles.headerCountBadge}>
+                <Text style={styles.headerCountText}>
+                  {unreadCountTotal > 99 ? '99+' : unreadCountTotal} unread
+                </Text>
+              </View>
+            )}
           </View>
+          <TouchableOpacity
+            style={styles.headerSettingsButton}
+            onPress={handleFindPeople}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Start a new chat"
+          >
+            <Ionicons name="create-outline" size={20} color={theme.colors.primary} />
+          </TouchableOpacity>
         </View>
 
         {/* Full-width Search Bar with Focus Glow */}
@@ -176,31 +174,10 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             value={searchQuery}
             onChangeText={setSearchQuery}
             onClear={() => setSearchQuery('')}
-            placeholder="Search chats or messages..."
+            placeholder="Search by name..."
           />
         </View>
 
-        {/* Filter Chips (All | Unread | Online) with Distinct Themed UI */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterScroll}
-          keyboardShouldPersistTaps="handled"
-        >
-          <FilterChip
-            label="All"
-            isActive={activeFilter === 'all'}
-            onPress={() => setActiveFilter('all')}
-          />
-          <FilterChip
-            label="Online"
-            count={onlineCountTotal}
-            showCount={onlineCountTotal > 0}
-            isActive={activeFilter === 'online'}
-            onPress={() => setActiveFilter('online')}
-            showDot={true}
-          />
-        </ScrollView>
 
         {/* Live Search Feedback Bar */}
         {isSearching && (
@@ -239,7 +216,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           </View>
           <Text style={styles.emptySearchTitle}>No conversations found</Text>
           <Text style={styles.emptySearchSubtitle}>
-            {`No contacts or chats match "${searchQuery.trim()}"`}
+            {`No chats with a name matching "${searchQuery.trim()}"`}
           </Text>
           <View style={styles.emptySearchActionsRow}>
             <TouchableOpacity
@@ -252,7 +229,7 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
             {onNavigateToPeople && (
               <TouchableOpacity
                 style={styles.searchPeopleBtn}
-                onPress={onNavigateToPeople}
+                onPress={handleFindPeople}
                 activeOpacity={0.8}
               >
                 <Ionicons name="people" size={15} color="#FFFFFF" />
@@ -262,35 +239,11 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
           </View>
         </View>
       ) : !hasConversations ? (
-        /* Initial Empty State: Distinct dedicated UI for All vs Online */
-        activeFilter === 'online' ? (
-          <View style={styles.emptyStateContainer}>
-            <EmptyOnlineState
-              onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-              onViewAll={() => setActiveFilter('all')}
-            />
-          </View>
-        ) : (
-          <EmptyChatsState
-            onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-            refreshControl={refreshControl}
-          />
-        )
-      ) : filteredUsers.length === 0 && !isSearching ? (
-        /* Filtered Empty State: Dedicated UI when zero online contacts exist */
-        activeFilter === 'online' ? (
-          <View style={styles.emptyStateContainer}>
-            <EmptyOnlineState
-              onFindFriends={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-              onViewAll={() => setActiveFilter('all')}
-            />
-          </View>
-        ) : (
-          <EmptyChatsState
-            onDiscoverPress={onNavigateToPeople || (() => router.push('/(main)/discover' as any))}
-            refreshControl={refreshControl}
-          />
-        )
+        <EmptyChatsState
+          onDiscoverPress={handleFindPeople}
+          onScanQrPress={() => router.push('/(main)/scan-qr' as any)}
+          refreshControl={refreshControl}
+        />
       ) : (
         /* Polished Conversation List */
         <View style={styles.contentArea}>

@@ -24,7 +24,7 @@ export interface ConversationSearchBarProps {
 export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
   value,
   onChangeText,
-  placeholder = 'Search chats or messages...',
+  placeholder = 'Search by name...',
   onClear,
 }) => {
   const { theme } = useTheme();
@@ -70,7 +70,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
         <Animated.View style={[styles.searchPill, animatedContainerStyle]}>
           <Ionicons
             name="search-outline"
-            size={19}
+            size={18}
             color={isFocused ? '#5465F0' : theme.isDark ? '#646B8C' : '#9AA0BD'}
             style={styles.searchIcon}
           />
@@ -126,9 +126,9 @@ const styles = StyleSheet.create({
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
-    borderRadius: 24,
-    paddingHorizontal: 16,
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 14,
     borderWidth: 1,
     shadowColor: '#1F2440',
     shadowOffset: { width: 0, height: 2 },
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '400',
     paddingVertical: 0,
     height: '100%',

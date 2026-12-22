@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   useAnimatedStyle,
@@ -18,13 +17,16 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export interface ConversationItemProps {
   user: User;
   onPress: (user: User) => void;
-  filterMode?: 'all' | 'unread' | 'online';
+  /** First/last row of the list: rounds the top/bottom corners of the grouped card. */
+  isFirst?: boolean;
+  isLast?: boolean;
 }
 
 const ConversationItemComponent: React.FC<ConversationItemProps> = ({
   user,
   onPress,
-  filterMode = 'all',
+  isFirst = false,
+  isLast = false,
 }) => {
   const { theme } = useTheme();
   const scale = useSharedValue(1);
@@ -64,7 +66,12 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
     <AnimatedPressable
       style={[
         styles.container,
-        { backgroundColor: theme.colors.surface },
+        {
+          backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+          borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
+        },
+        isFirst && styles.containerFirst,
+        isLast && styles.containerLast,
         animStyle,
       ]}
       onPress={() => onPress(user)}
@@ -78,7 +85,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
         <Avatar
           name={user.name}
           imageUri={imageUri}
-          size={52}
+          size={48}
           isOnline={user.isOnline}
           showOnlineDot={!user.isGroup}
           isGroup={user.isGroup}
@@ -126,7 +133,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
               <Text
                 style={[
                   styles.time,
-                  { color: hasUnread ? '#5465F0' : theme.colors.textSecondary },
+                  { color: hasUnread ? '#5465F0' : theme.isDark ? '#646B8C' : '#9AA0BD' },
                   hasUnread && styles.timeUnread,
                 ]}
               >
@@ -138,14 +145,6 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
 
         <View style={styles.bottomRow}>
           <View style={styles.messageRow}>
-            {user.lastMessage && !user.isTyping && (
-              <Ionicons
-                name="checkmark-done"
-                size={16}
-                color={hasUnread ? '#5465F0' : theme.colors.textSecondary}
-                style={styles.statusIcon}
-              />
-            )}
 
             <Text
               style={[
@@ -163,21 +162,26 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
             </Text>
           </View>
 
-          {/* Unread Pill Badge (Gradient) */}
+          {/* Unread count badge */}
           {hasUnread ? (
-            <LinearGradient
-              colors={['#5465F0', '#8B6CF0']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.unreadBadge}
-            >
+            <View style={styles.unreadBadge}>
               <Text style={styles.unreadText}>
                 {user.unreadCount && user.unreadCount > 99 ? '99+' : user.unreadCount}
               </Text>
-            </LinearGradient>
+            </View>
           ) : null}
         </View>
       </View>
+
+      {/* Inset divider between rows (starts after the avatar) */}
+      {!isLast && (
+        <View
+          style={[
+            styles.divider,
+            { backgroundColor: theme.isDark ? '#1E2D4A' : '#EEF0F8' },
+          ]}
+        />
+      )}
     </AnimatedPressable>
   );
 };
@@ -189,15 +193,32 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
 export const ConversationItem = React.memo(ConversationItemComponent);
 ConversationItem.displayName = 'ConversationItem';
 
+const AVATAR_SIZE = 48;
+const ROW_PADDING_X = 14;
+
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: ROW_PADDING_X,
+    paddingVertical: 11,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+  },
+  containerFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingTop: 13,
+  },
+  containerLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    paddingBottom: 13,
   },
   avatarWrapper: {
-    marginRight: 14,
+    marginRight: 12,
   },
   content: {
     flex: 1,
@@ -207,7 +228,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   nameContainer: {
     flexDirection: 'row',
@@ -216,7 +237,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   name: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '600',
     letterSpacing: -0.2,
     flexShrink: 1,
@@ -237,11 +258,11 @@ const styles = StyleSheet.create({
     color: '#5465F0',
   },
   time: {
-    fontSize: 12,
-    fontWeight: '400',
+    fontSize: 11.5,
+    fontWeight: '500',
   },
   timeUnread: {
-    fontWeight: '600',
+    fontWeight: '700',
   },
   bottomRow: {
     flexDirection: 'row',
@@ -254,11 +275,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 10,
   },
-  statusIcon: {
-    marginRight: 4,
-  },
   lastMessage: {
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 18,
     flex: 1,
   },
@@ -280,10 +298,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#5465F0',
   },
   unreadText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
+  },
+  divider: {
+    position: 'absolute',
+    bottom: 0,
+    right: ROW_PADDING_X,
+    left: ROW_PADDING_X + AVATAR_SIZE + 12,
+    height: StyleSheet.hairlineWidth,
   },
 });

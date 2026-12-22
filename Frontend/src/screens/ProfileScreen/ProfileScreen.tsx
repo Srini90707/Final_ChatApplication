@@ -19,7 +19,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Line } from 'react-native-svg';
 import { useAuth } from '@/context/AuthContext';
 import {
   AppButton,
@@ -91,9 +90,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const isDark = theme.isDark;
 
   const iconColor = '#5465F0';
-  const chevronColor = isDark ? '#646B8C' : '#1F2440';
+  const chevronColor = isDark ? '#646B8C' : '#B4B9D2';
 
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
   const [showStatusModal, setShowStatusModal] = useState(false);
 
   // Edit Name Popup Modal State
@@ -469,6 +470,79 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const initials = getInitials(user.name);
   const currentStatus = user.about || 'Available';
 
+  type MenuRow = {
+    key: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    title: string;
+    subtitle: string;
+    onPress: () => void;
+  };
+
+  const quickActions: MenuRow[] = [
+    {
+      key: 'new-group',
+      icon: 'people-outline',
+      title: 'New Group',
+      subtitle: 'Create a group with your contacts',
+      onPress: () => router.push('/(main)/groups/new' as any),
+    },
+    {
+      key: 'my-qr',
+      icon: 'qr-code-outline',
+      title: 'My QR Code',
+      subtitle: 'Share or scan to connect instantly',
+      onPress: () => router.push('/(main)/my-qr' as any),
+    },
+  ];
+
+  const accountActions: MenuRow[] = [
+    {
+      key: 'edit-name',
+      icon: 'pencil-outline',
+      title: 'Edit Name',
+      subtitle: user.name || 'Add your name',
+      onPress: handleOpenEditName,
+    },
+    {
+      key: 'blocked',
+      icon: 'ban-outline',
+      title: 'Blocked Contacts',
+      subtitle: 'View and unblock contacts',
+      onPress: handleOpenBlockedModal,
+    },
+    {
+      key: 'settings',
+      icon: 'settings-outline',
+      title: 'Settings',
+      subtitle: 'Chat preferences & data',
+      onPress: handleSettingsPress,
+    },
+  ];
+
+  const renderMenuRow = (item: MenuRow, isLast: boolean) => (
+    <React.Fragment key={item.key}>
+      <TouchableOpacity
+        style={styles.menuItem}
+        onPress={item.onPress}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={item.title}
+      >
+        <View style={styles.menuIconContainer}>
+          <Ionicons name={item.icon} size={18} color={iconColor} />
+        </View>
+        <View style={styles.menuContent}>
+          <Text style={styles.menuTitle}>{item.title}</Text>
+          <Text style={styles.menuSubtitle} numberOfLines={1}>
+            {item.subtitle}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={chevronColor} />
+      </TouchableOpacity>
+      {!isLast && <View style={styles.menuDivider} />}
+    </React.Fragment>
+  );
+
   return (
     <View style={styles.container}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -480,11 +554,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: isTab ? insets.top + 10 : 10,
-            paddingBottom: isTab ? insets.bottom + 140 : 40,
+            paddingTop: isTab ? insets.top + 8 : 4,
+            // Clears the floating bottom tab bar (~70px) without leaving a large dead gap.
+            paddingBottom: isTab ? insets.bottom + 84 : insets.bottom + 20,
           },
         ]}
         showsVerticalScrollIndicator={false}
+        // Only scroll when the content is genuinely taller than the screen (small phones).
+        scrollEnabled={contentHeight > viewportHeight + 1}
+        bounces={false}
+        overScrollMode="never"
+        onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => setContentHeight(h)}
       >
         {/* Back navigation bar when pushed as a stack screen */}
         {!isTab && (
@@ -518,7 +599,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                   colors={['#5465F0', '#4F5FE6']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={styles.avatarCircle}
+                  style={styles.avatarGradient}
                 >
                   <Text style={styles.avatarInitials}>{initials}</Text>
                 </LinearGradient>
@@ -539,115 +620,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               accessibilityRole="button"
               accessibilityLabel="Update photo"
             >
-              <Ionicons name="camera" size={15} color="#FFFFFF" />
+              <Ionicons name="camera" size={13} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
 
-          {/* User Name */}
+          {/* User Name & Phone */}
           <View style={styles.userInfoSection}>
             <Text style={styles.userName} numberOfLines={1}>
               {user.name || 'Vasavi Varma'}
             </Text>
-
-          </View>
-        </View>
-
-        {/* 2. Standalone Card: New Group */}
-        <TouchableOpacity
-          style={styles.newGroupCard}
-          onPress={() => router.push('/(main)/groups/new' as any)}
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel="New Group"
-        >
-          <View style={styles.newGroupIconContainer}>
-            <Ionicons name="people" size={22} color={iconColor} />
-          </View>
-          <View style={styles.newGroupContent}>
-            <Text style={styles.newGroupTitle}>New Group</Text>
-            <Text style={styles.newGroupSubtitle}>Create group with accepted contacts</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={chevronColor} />
-        </TouchableOpacity>
-
-        {/* 3. Unified Preferences Card (5 Rows) */}
-        <View style={styles.card}>
-          {/* Row 1: My QR Code */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => router.push('/(main)/my-qr' as any)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="My QR Code"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="qr-code-outline" size={20} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>My QR Code</Text>
-              <Text style={styles.menuSubtitle}>Share or scan to connect instantly</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-          </TouchableOpacity>
-
-          {/* Row 3: Blocked Contacts */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleOpenBlockedModal}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Blocked Contacts"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="ban-outline" size={20} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Blocked Contacts</Text>
-              <Text style={styles.menuSubtitle}>View and unblock contacts</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-          </TouchableOpacity>
-
-          {/* Row 4: Edit Name */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={handleOpenEditName}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Edit Name"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="pencil" size={19} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Edit Name</Text>
-              <Text style={styles.menuSubtitle}>
-                {user.name || 'Vasavi Varma'}
+            {!!user.mobileNumber && (
+              <Text style={styles.userPhone} numberOfLines={1}>
+                {formatDisplayPhone(user.mobileNumber)}
               </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-          </TouchableOpacity>
-
-          {/* Row 5: Settings */}
-          <TouchableOpacity
-            style={[styles.menuItem, styles.menuItemLast]}
-            onPress={handleSettingsPress}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <View style={styles.menuIconContainer}>
-              <Ionicons name="settings-outline" size={20} color={iconColor} />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Settings</Text>
-              <Text style={styles.menuSubtitle}>Chat preferences & data</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={chevronColor} />
-          </TouchableOpacity>
+            )}
+          </View>
         </View>
 
-        {/* 4. Standalone Card: Log Out */}
+        {/* 2. Quick actions */}
+        <Text style={styles.sectionLabel}>Quick actions</Text>
+        <View style={styles.card}>
+          {quickActions.map((item, index) => renderMenuRow(item, index === quickActions.length - 1))}
+        </View>
+
+        {/* 3. Account */}
+        <Text style={styles.sectionLabel}>Account</Text>
+        <View style={styles.card}>
+          {accountActions.map((item, index) => renderMenuRow(item, index === accountActions.length - 1))}
+        </View>
+
+        {/* 4. Log Out */}
         <TouchableOpacity
           style={styles.logoutCard}
           onPress={handleLogout}
@@ -656,15 +658,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           accessibilityLabel="Log Out"
         >
           <View style={styles.logoutIconContainer}>
-            <Ionicons name="exit-outline" size={22} color="#DC2626" />
+            <Ionicons name="exit-outline" size={18} color="#DC2626" />
           </View>
           <Text style={styles.logoutText}>Log Out</Text>
-          <Ionicons name="chevron-forward" size={20} color="#DC2626" />
+          <Ionicons name="chevron-forward" size={16} color="#DC2626" />
         </TouchableOpacity>
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="shield-checkmark-outline" size={15} color="#646B8C" />
+          <Ionicons name="shield-checkmark-outline" size={13} color={isDark ? '#646B8C' : '#9AA0BD'} />
           <Text style={styles.footerText}>ChatApp v1.0.0 • Secure & Encrypted</Text>
         </View>
       </ScrollView>

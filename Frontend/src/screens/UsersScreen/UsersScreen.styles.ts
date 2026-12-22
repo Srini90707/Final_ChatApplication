@@ -18,8 +18,8 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingTop: 10,
+      paddingHorizontal: 16,
+      paddingTop: 8,
       paddingBottom: 12,
     },
     headerTitleContainer: {
@@ -32,8 +32,8 @@ export const createStyles = (theme: Theme) =>
       gap: 10,
     },
     headerLargeTitle: {
-      fontSize: 28,
-      fontWeight: '700',
+      fontSize: 26,
+      fontWeight: '800',
       color: theme.isDark ? '#F5F6FC' : '#1F2440',
       letterSpacing: -0.5,
     },
@@ -56,9 +56,9 @@ export const createStyles = (theme: Theme) =>
       color: '#5465F0',
     },
     headerSettingsButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       backgroundColor: theme.isDark ? '#192646' : '#FFFFFF',
       borderWidth: 1,
       borderColor: theme.isDark ? '#23355C' : '#EEF0F8',
@@ -73,8 +73,8 @@ export const createStyles = (theme: Theme) =>
 
     /* Search Container */
     searchContainer: {
-      paddingHorizontal: 20,
-      marginBottom: 10,
+      paddingHorizontal: 16,
+      marginBottom: 4,
     },
 
     /* Filter Chips Row */
@@ -117,8 +117,10 @@ export const createStyles = (theme: Theme) =>
       justifyContent: 'center',
     },
     listContent: {
-      flexGrow: 1,
-      paddingBottom: 100,
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      // Clears the floating bottom tab bar.
+      paddingBottom: 110,
     },
 
     /* Empty Search State */

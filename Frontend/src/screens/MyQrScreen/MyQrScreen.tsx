@@ -120,7 +120,7 @@ export const MyQrScreen: React.FC = () => {
             <Ionicons name="arrow-back" size={20} color={theme.colors.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>My QR Code</Text>
-          <View style={{ width: 42 }} />
+          <View style={{ width: 38 }} />
         </View>
         <Loading message="Generating your secure QR code..." />
       </SafeAreaView>
@@ -156,20 +156,26 @@ export const MyQrScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Main QR Card */}
         <View style={styles.card}>
-          <View style={styles.avatarWrapper}>
+          {/* Compact identity row: avatar + name side by side */}
+          <View style={styles.identityRow}>
             <Avatar
               name={user?.name || 'User'}
               imageUri={user?.profileImage}
-              size="xl"
+              size={44}
             />
+            <View style={styles.identityText}>
+              <Text style={styles.userName} numberOfLines={1}>
+                {user?.name || 'My Profile'}
+              </Text>
+              <Text style={styles.userCaption}>ChatApp contact</Text>
+            </View>
           </View>
-          <Text style={styles.userName}>{user?.name || 'My Profile'}</Text>
 
           <View style={styles.qrContainer}>
             {qrValue ? (
               <QRCode
                 value={qrValue}
-                size={200}
+                size={180}
                 color="#1F2440"
                 backgroundColor="#FFFFFF"
                 logoMargin={2}
@@ -182,7 +188,7 @@ export const MyQrScreen: React.FC = () => {
           </View>
 
           <Text style={styles.qrHint}>
-            Friends can scan this code with their ChatApp camera to connect with you instantly.
+            Scan with ChatApp to connect with me
           </Text>
         </View>
 
@@ -193,8 +199,8 @@ export const MyQrScreen: React.FC = () => {
               <Text style={styles.settingsTitle}>Instant Connect</Text>
               <Text style={styles.settingsSubtitle}>
                 {qrData?.instantConnect
-                  ? 'Anyone who scans your code connects immediately without waiting for approval.'
-                  : 'Scanning sends a connection request requiring your approval.'}
+                  ? 'People who scan connect right away'
+                  : 'Scans send a request for your approval'}
               </Text>
             </View>
             <Switch
@@ -220,7 +226,7 @@ export const MyQrScreen: React.FC = () => {
               end={{ x: 1, y: 0 }}
               style={styles.shareButtonGradient}
             >
-              <Ionicons name="share-social-outline" size={20} color="#FFFFFF" />
+              <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
               <Text style={styles.shareButtonText}>Share Invite Link</Text>
             </LinearGradient>
           </TouchableOpacity>
@@ -234,7 +240,7 @@ export const MyQrScreen: React.FC = () => {
             {isRegenerating ? (
               <ActivityIndicator size="small" color={theme.colors.textSecondary} style={styles.regeneratingIndicator} />
             ) : (
-              <Ionicons name="refresh-outline" size={18} color={theme.colors.textSecondary} />
+              <Ionicons name="refresh-outline" size={16} color={theme.colors.textSecondary} />
             )}
             <Text style={styles.regenerateText}>
               {isRegenerating ? 'Regenerating...' : 'Regenerate QR Code'}

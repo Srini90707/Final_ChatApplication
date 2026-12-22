@@ -362,49 +362,8 @@ export function useChat() {
       return list;
     }
 
-    // 3. Ultra-resilient search filtering across names, numbers, group details, and messages
-    const qDigits = q.replace(/\D/g, '');
-
-    return list.filter((u) => {
-      const name = (u.name || '').toLowerCase();
-      const phone = (u.mobileNumber || u.id || '').toLowerCase();
-      const phoneDigits = phone.replace(/\D/g, '');
-      const lastMsg = (u.lastMessage || '').toLowerCase();
-      const about = (u.about || '').toLowerCase();
-
-      // Check name direct substring
-      if (name.includes(q)) return true;
-
-      // Check individual words in contact name (e.g. "harinath" in "vadla harinath")
-      const words = name.split(/\s+/);
-      if (words.some((w) => w.startsWith(q))) return true;
-
-      // Check group keyword or group description
-      if (u.isGroup) {
-        if (q === 'group' || q === 'groups' || about.includes(q)) return true;
-        if (u.groupId && u.groupId.toLowerCase().includes(q)) return true;
-      }
-
-      // Check phone string match
-      if (phone.includes(q)) return true;
-
-      // Check phone pure digits (handles spaces, +91, 10-digit, or international format)
-      if (qDigits.length > 0) {
-        if (phoneDigits.includes(qDigits) || qDigits.includes(phoneDigits)) return true;
-        if (
-          qDigits.length >= 10 &&
-          phoneDigits.length >= 10 &&
-          qDigits.slice(-10) === phoneDigits.slice(-10)
-        ) {
-          return true;
-        }
-      }
-
-      // Check recent message text
-      if (lastMsg.includes(q)) return true;
-
-      return false;
-    });
+    // 3. Search matches the contact or group name only (never message text, phone or about).
+    return list.filter((u) => (u.name || '').toLowerCase().includes(q));
   }, [sortedUsers, searchQuery, activeFilter]);
 
   return {
