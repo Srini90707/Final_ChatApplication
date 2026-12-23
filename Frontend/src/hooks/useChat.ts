@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { chatMuteApi, muteTargetFor } from '@/services/chat/chatMuteApi';
 import { chatService } from '@/services/chat/chatService';
 import { clearConversationPreview, onConversationCleared } from '@/services/chat/conversationEvents';
+import { ApiError } from '@/services/api/apiError';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { websocketService } from '@/services/websocket/websocketService';
 import { User } from '@/types/chat';
@@ -15,6 +16,17 @@ const PREFETCH_CONVERSATIONS = 15;
 const PREFETCH_DELAY_MS = 400;
 /** Returning to the app refreshes the list, at most this often. */
 const FOREGROUND_REFRESH_MIN_INTERVAL_MS = 15_000;
+/** A failed load is retried quietly this many times (with these delays) before any error shows. */
+const LOAD_RETRY_DELAYS_MS = [1_000, 2_500, 5_000];
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Errors worth retrying: offline, timeouts, server hiccups. Not auth or bad-request failures. */
+function isTransientError(err: unknown): boolean {
+  if (!ApiError.isApiError(err)) return true;
+  const status = err.statusCode ?? 0;
+  return status === 0 || status === 408 || status === 429 || status >= 500 || err.code === 'INVALID_RESPONSE';
+}
 
 export type ChatFilterType = 'all' | 'unread' | 'online';
 
@@ -70,8 +82,9 @@ export function useChat() {
     return Array.isArray(cached) ? cached : [];
   });
   const [loading, setLoading] = useState<boolean>(() => {
+    // Any cached list, even an empty one (a past load that found no chats), renders at once.
     const cached = cacheStore.peek<User[]>(CACHE_KEYS.conversations);
-    return !(Array.isArray(cached) && cached.length > 0);
+    return !Array.isArray(cached);
   });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +95,7 @@ export function useChat() {
   /** Set once server data arrived, so a late cache read can never replace fresher data. */
   const hasServerDataRef = useRef(false);
   /** True once state reflects cache or server data; we never persist the initial empty list. */
-  const hydratedRef = useRef(users.length > 0);
+  const hydratedRef = useRef(Array.isArray(cacheStore.peek<User[]>(CACHE_KEYS.conversations)));
   /** Shared promise of the in-flight fetch: concurrent triggers reuse one set of requests. */
   const inFlightRef = useRef<Promise<void> | null>(null);
   const lastFetchAtRef = useRef(0);
@@ -98,7 +111,21 @@ export function useChat() {
       try {
         chatMuteApi.syncActiveMutes().catch(() => {});
         lastFetchAtRef.current = Date.now();
-        const { users: data, groupsLoaded, blockedLoaded } = await chatService.getConversations();
+        // A brief network/server hiccup (timeout, cold start, reconnect) must not end in the
+        // "Couldn't load chats" screen: retry quietly a few times before giving up.
+        let result: Awaited<ReturnType<typeof chatService.getConversations>> | null = null;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            result = await chatService.getConversations();
+            break;
+          } catch (err) {
+            if (!isMountedRef.current) return;
+            if (attempt >= LOAD_RETRY_DELAYS_MS.length || !isTransientError(err)) throw err;
+            await sleep(LOAD_RETRY_DELAYS_MS[attempt]);
+            if (!isMountedRef.current) return;
+          }
+        }
+        const { users: data, groupsLoaded, blockedLoaded } = result;
         if (!isMountedRef.current) return;
         hasServerDataRef.current = true;
         hydratedRef.current = true;
@@ -136,9 +163,10 @@ export function useChat() {
         setError(null);
       } catch {
         if (!isMountedRef.current) return;
-        // Keep showing the last known conversations; only show the error state when there are none.
-        if (usersRef.current.length === 0) {
-          setError('Unable to load conversations. Please try again.');
+        // Keep showing the last known conversations (or the known-empty list from an earlier
+        // successful load). Only show the error state when nothing has ever loaded.
+        if (usersRef.current.length === 0 && !hydratedRef.current) {
+          setError('Unable to load conversations. Please check your connection and try again.');
         }
       } finally {
         if (isMountedRef.current) {
@@ -179,9 +207,9 @@ export function useChat() {
         .get<User[]>(CACHE_KEYS.conversations)
         .then((cached) => {
           if (!isMountedRef.current || hasServerDataRef.current) return;
-          if (Array.isArray(cached) && cached.length > 0) {
+          if (Array.isArray(cached)) {
             hydratedRef.current = true;
-            setUsers((prev) => (prev.length === 0 ? cached : prev));
+            if (cached.length > 0) setUsers((prev) => (prev.length === 0 ? cached : prev));
             setLoading(false);
           }
         })
@@ -256,7 +284,8 @@ export function useChat() {
 
     // Refresh after the socket reconnects (anything missed while it was down)
     const unsubConnectionState = websocketService.onConnectionChange((connected) => {
-      if (connected && isMountedRef.current && hasServerDataRef.current) {
+      // Also recovers a first load that failed while the connection was down.
+      if (connected && isMountedRef.current) {
         fetchUsers();
       }
     });

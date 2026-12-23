@@ -7,10 +7,10 @@ import { useTheme, useThemedStyles } from '@/theme';
 import { ConnectionDto, DiscoverUserDto } from '@/types/connection';
 import { formatPreviewTime } from '@/utils/dateUtils';
 import { createStyles } from './PeopleScreen.styles';
+import { toImageUri } from '@/utils/imageUri';
 
-/** Profile images arrive as raw base64 or a data URI. */
-export const toAvatarUri = (image?: string | null): string | null =>
-  image ? (image.startsWith('data:') ? image : `data:image/jpeg;base64,${image}`) : null;
+/** Profile photos arrive as a storage URL (/avatars/...); older data may still be base64. */
+export const toAvatarUri = (image?: string | null): string | null => toImageUri(image) ?? null;
 
 const displayName = (name?: string | null, fallback?: string | null) =>
   (name && name.trim()) || fallback || 'Unknown';

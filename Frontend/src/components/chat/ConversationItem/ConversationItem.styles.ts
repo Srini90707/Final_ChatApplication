@@ -8,7 +8,7 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       paddingHorizontal: 16,
       paddingVertical: 12,
-      backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       minHeight: 76,
     },
     avatarWrapper: {
@@ -51,7 +51,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 7,
       backgroundColor: '#14B8A6',
       borderWidth: 2.5,
-      borderColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      borderColor: theme.isDark ? '#171B2E' : '#FFFFFF',
     },
     content: {
       flex: 1,
@@ -78,7 +78,7 @@ export const createStyles = (theme: Theme) =>
     time: {
       fontSize: 12.5,
       fontWeight: '500',
-      color: theme.isDark ? '#646B8C' : '#7C82A0',
+      color: theme.isDark ? '#7C83A6' : '#7C82A0',
     },
     timeUnread: {
       color: '#5465F0',
@@ -101,7 +101,7 @@ export const createStyles = (theme: Theme) =>
     },
     lastMessage: {
       fontSize: 14,
-      color: theme.isDark ? '#9AA0BD' : '#7C82A0',
+      color: theme.isDark ? '#A6ACC8' : '#7C82A0',
       flex: 1,
       lineHeight: 19,
     },
@@ -115,7 +115,7 @@ export const createStyles = (theme: Theme) =>
       fontStyle: 'italic',
     },
     emptyPromptText: {
-      color: theme.isDark ? '#646B8C' : '#9AA0BD',
+      color: theme.isDark ? '#7C83A6' : '#9AA0BD',
       fontSize: 13,
       fontStyle: 'italic',
     },

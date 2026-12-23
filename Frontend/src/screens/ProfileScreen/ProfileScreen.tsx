@@ -40,11 +40,11 @@ import { BackendUserDto } from '@/types/auth';
 import { formatDisplayPhone } from '@/utils/phoneUtils';
 import { createStyles } from './ProfileScreen.styles';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { toImageUri } from '@/utils/imageUri';
 
 /**
- * Profile photos are embedded in every friends, chat and group list the server returns, so they
- * are stored small: 320x320 JPEG (~20-40 KB) instead of the full camera resolution (often 1-2 MB),
- * which made each chat-list load download megabytes per contact.
+ * Profile photos are uploaded small: 320x320 JPEG (~20-40 KB) instead of the full camera
+ * resolution (often 1-2 MB). The server stores them in S3; lists only carry the photo's URL.
  */
 const AVATAR_SIZE_PX = 320;
 
@@ -116,7 +116,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const isDark = theme.isDark;
 
   const iconColor = '#5465F0';
-  const chevronColor = isDark ? '#646B8C' : '#B4B9D2';
+  const chevronColor = isDark ? '#7C83A6' : '#B4B9D2';
 
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
@@ -178,9 +178,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const profileImageUri = useMemo(() => {
     if (!user) return null;
     if (user.profileImage) {
-      return user.profileImage.startsWith('data:')
-        ? user.profileImage
-        : `data:image/jpeg;base64,${user.profileImage}`;
+      return toImageUri(user.profileImage);
     }
     if (user.avatar) {
       return user.avatar;
@@ -257,16 +255,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
       setIsUploadingImage(true);
       try {
-        await apiClient.put(
+        // The server stores the photo in S3 and answers with its URL (/avatars/<uuid>.jpg).
+        const saved = await apiClient.put<{ profileImage?: string | null }>(
           `${USER_ENDPOINTS.UPDATE_USER}/${encodeURIComponent(userPhone)}`,
           { number: userPhone, profileImage: base64Data },
           { requiresAuth: true }
         );
 
-        await updateUser({ profileImage: base64Data });
+        await updateUser({ profileImage: saved?.profileImage || base64Data });
       } catch (err) {
         console.warn('Save profile image error:', err);
-        Alert.alert('Error', 'Failed to save profile image in database.');
+        Alert.alert('Error', 'Failed to save your profile photo. Please try again.');
       } finally {
         setIsUploadingImage(false);
       }
@@ -352,7 +351,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
             try {
               await apiClient.put(
                 `${USER_ENDPOINTS.UPDATE_USER}/${encodeURIComponent(userPhone)}`,
-                { number: userPhone, profileImage: null },
+                // Empty string = remove (null means "unchanged" to the server).
+                { number: userPhone, profileImage: '' },
                 { requiresAuth: true }
               );
               await updateUser({ profileImage: undefined, avatar: undefined });
@@ -608,7 +608,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
         {/* 1. Profile hero card */}
         <LinearGradient
-          colors={['#5465F0', '#7C6CF2']}
+          colors={isDark ? ['#4352D8', '#6553D6'] : ['#5465F0', '#7C6CF2']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
@@ -699,15 +699,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           accessibilityLabel="Log Out"
         >
           <View style={styles.logoutIconContainer}>
-            <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+            <Ionicons name="log-out-outline" size={20} color={isDark ? '#F87171' : '#DC2626'} />
           </View>
           <Text style={styles.logoutText}>Log Out</Text>
-          <Ionicons name="chevron-forward" size={17} color="#DC2626" />
+          <Ionicons name="chevron-forward" size={17} color={isDark ? '#F87171' : '#DC2626'} />
         </PressableScale>
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="chatbubbles-outline" size={12} color={isDark ? '#646B8C' : '#9AA0BD'} />
+          <Ionicons name="chatbubbles-outline" size={12} color={isDark ? '#7C83A6' : '#9AA0BD'} />
           <Text style={styles.footerText}>ChatApp v1.0.0</Text>
         </View>
       </ScrollView>
@@ -840,7 +840,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 <Ionicons
                   name="person-outline"
                   size={18}
-                  color={isInputFocused ? iconColor : (isDark ? '#646B8C' : '#9AA0BD')}
+                  color={isInputFocused ? iconColor : (isDark ? '#7C83A6' : '#9AA0BD')}
                 />
                 <TextInput
                   style={styles.editModalInput}
@@ -850,7 +850,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                     if (nameError) setNameError(null);
                   }}
                   placeholder="Enter full name"
-                  placeholderTextColor={isDark ? '#646B8C' : '#9AA0BD'}
+                  placeholderTextColor={isDark ? '#7C83A6' : '#9AA0BD'}
                   autoFocus
                   maxLength={50}
                   onFocus={() => setIsInputFocused(true)}
@@ -890,43 +890,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Profile photo bottom sheet: large tappable action tiles */}
+      {/* Profile photo bottom sheet: compact, chat-app style */}
       <BottomSheet
         visible={showImageOptionsModal}
         onClose={() => setShowImageOptionsModal(false)}
-        title="Profile Photo"
-        subtitle="Choose how to update your picture"
+        title="Profile photo"
+        headerAlign="left"
+        showCancel={false}
+        headerRight={
+          profileImageUri ? (
+            <PressableScale
+              style={styles.photoSheetRemove}
+              onPress={handleRemovePhoto}
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+            >
+              <Ionicons name="trash-outline" size={20} color="#EF4444" />
+            </PressableScale>
+          ) : null
+        }
       >
         <View style={styles.photoActionsRow}>
           {[
-            {
-              key: 'camera',
-              label: 'Camera',
-              icon: 'camera' as const,
-              color: '#5465F0',
-              lightBg: '#EEF0FE',
-              onPress: handleTakePhoto,
-            },
-            {
-              key: 'gallery',
-              label: 'Gallery',
-              icon: 'images' as const,
-              color: '#8B5CF6',
-              lightBg: '#F3EEFE',
-              onPress: handlePickFromGallery,
-            },
-            ...(profileImageUri
-              ? [
-                  {
-                    key: 'remove',
-                    label: 'Remove',
-                    icon: 'trash' as const,
-                    color: '#EF4444',
-                    lightBg: '#FDECEC',
-                    onPress: handleRemovePhoto,
-                  },
-                ]
-              : []),
+            { key: 'camera', label: 'Camera', icon: 'camera' as const, onPress: handleTakePhoto },
+            { key: 'gallery', label: 'Gallery', icon: 'image' as const, onPress: handlePickFromGallery },
           ].map((action) => (
             <PressableScale
               key={action.key}
@@ -935,22 +922,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
               accessibilityRole="button"
               accessibilityLabel={action.label}
             >
-              <View
-                style={[
-                  styles.photoActionIcon,
-                  { backgroundColor: isDark ? `${action.color}2E` : action.lightBg },
-                ]}
-              >
-                <Ionicons name={action.icon} size={26} color={action.color} />
+              <View style={styles.photoActionIcon}>
+                <Ionicons name={action.icon} size={22} color={theme.colors.primary} />
               </View>
-              <Text
-                style={[
-                  styles.photoActionLabel,
-                  action.key === 'remove' && styles.photoOptionDestructiveText,
-                ]}
-              >
-                {action.label}
-              </Text>
+              <Text style={styles.photoActionLabel}>{action.label}</Text>
             </PressableScale>
           ))}
         </View>
@@ -987,13 +962,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={36}
-                  color={isDark ? '#646B8C' : '#9AA0BD'}
+                  color={isDark ? '#7C83A6' : '#9AA0BD'}
                   style={{ marginBottom: 8 }}
                 />
                 <Text
                   style={{
                     fontSize: 14,
-                    color: isDark ? '#9AA0BD' : '#646B8C',
+                    color: isDark ? '#A6ACC8' : '#646B8C',
                     textAlign: 'center',
                   }}
                 >
@@ -1011,7 +986,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                       justifyContent: 'space-between',
                       paddingVertical: 10,
                       borderBottomWidth: 1,
-                      borderBottomColor: isDark ? '#1E2D4A' : '#EEF0F8',
+                      borderBottomColor: isDark ? '#272D46' : '#EEF0F8',
                     }}
                   >
                     <View style={{ flex: 1, marginRight: 10 }}>
@@ -1027,7 +1002,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                       <Text
                         style={{
                           fontSize: 12.5,
-                          color: isDark ? '#9AA0BD' : '#646B8C',
+                          color: isDark ? '#A6ACC8' : '#646B8C',
                         }}
                       >
                         {formatDisplayPhone(bu.number)}

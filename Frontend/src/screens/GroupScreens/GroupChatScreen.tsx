@@ -42,6 +42,7 @@ import { notifyConversationCleared } from '@/services/chat/conversationEvents';
 import { MessageListSkeleton } from '@/components/chat/MessageListSkeleton/MessageListSkeleton';
 import { SelectGroupMembersScreen } from './SelectGroupMembersScreen';
 import { createStyles } from './GroupChatScreen.styles';
+import { toImageUri } from '@/utils/imageUri';
 
 const getInitials = (name?: string | null): string => {
   if (!name || !name.trim()) return 'U';
@@ -189,6 +190,7 @@ export interface GroupChatScreenProps {
 export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => {
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
+  const { theme } = useTheme();
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.mobileNumber || currentUser?.id || '';
 
@@ -740,7 +742,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           onPress={() => setShowGroupMenu(true)}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="ellipsis-vertical" size={20} color="#646B8C" />
+          <Ionicons name="ellipsis-vertical" size={20} color={theme.colors.textSecondary} />
         </TouchableOpacity>
       </View>
 
@@ -801,7 +803,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                 style={styles.modalCloseBtn}
                 onPress={() => setShowInfoModal(false)}
               >
-                <Ionicons name="close" size={24} color="#646B8C" />
+                <Ionicons name="close" size={24} color={theme.colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -844,9 +846,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   {member.profileImage ? (
                     <Image
                       source={{
-                        uri: member.profileImage.startsWith('data:')
-                          ? member.profileImage
-                          : `data:image/jpeg;base64,${member.profileImage}`,
+                        uri: toImageUri(member.profileImage),
                       }}
                       style={[styles.memberAvatar, { borderRadius: 20 }]}
                     />
@@ -915,12 +915,12 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   minWidth: 205,
                   borderRadius: 12,
                   paddingVertical: 6,
-                  backgroundColor: '#FFFFFF',
+                  backgroundColor: theme.colors.surfaceElevated,
                   borderWidth: 1,
-                  borderColor: 'rgba(0,0,0,0.06)',
+                  borderColor: theme.isDark ? theme.colors.border : 'rgba(0,0,0,0.06)',
                   shadowColor: '#000',
                   shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.16,
+                  shadowOpacity: theme.isDark ? 0.4 : 0.16,
                   shadowRadius: 12,
                   elevation: 8,
                 }}
@@ -933,7 +933,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: theme.colors.textPrimary }}>
                     Group info
                   </Text>
                 </TouchableOpacity>
@@ -951,7 +951,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   activeOpacity={0.7}
                   accessibilityRole="button"
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: theme.colors.textPrimary }}>
                     {isGroupMuted ? 'Unmute notifications' : 'Mute notifications'}
                   </Text>
                 </TouchableOpacity>
@@ -971,12 +971,12 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#1F2440' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: theme.colors.textPrimary }}>
                     Clear chat
                   </Text>
                 </TouchableOpacity>
 
-                <View style={{ height: 1, backgroundColor: '#EEF0F8', marginVertical: 4, marginHorizontal: 12 }} />
+                <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4, marginHorizontal: 12 }} />
 
                 <TouchableOpacity
                   style={{ paddingVertical: 12, paddingHorizontal: 16 }}
@@ -986,7 +986,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: '#EF4444' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: theme.colors.danger }}>
                     Exit group
                   </Text>
                 </TouchableOpacity>

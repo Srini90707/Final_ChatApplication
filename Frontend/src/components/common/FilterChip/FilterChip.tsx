@@ -110,7 +110,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
             <Ionicons
               name={icon}
               size={14}
-              color={isDark ? '#9AA0BD' : '#646B8C'}
+              color={isDark ? '#A6ACC8' : '#646B8C'}
               style={styles.iconStyle}
             />
           )}
@@ -135,7 +135,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
           <Text
             style={[
               styles.textInactive,
-              { color: isDark ? '#9AA0BD' : '#4A5175' },
+              { color: isDark ? '#A6ACC8' : '#4A5175' },
             ]}
           >
             {label}
@@ -153,7 +153,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({
               <Text
                 style={[
                   styles.badgeTextInactive,
-                  { color: isDark ? '#9AA0BD' : '#646B8C' },
+                  { color: isDark ? '#A6ACC8' : '#646B8C' },
                 ]}
               >
                 {count > 99 ? '99+' : count}

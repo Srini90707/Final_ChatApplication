@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { AppState } from 'react-native';
+import React, { useEffect, useMemo } from 'react';
+import { AppState, Appearance } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
 import {
   DarkTheme,
   DefaultTheme,
@@ -29,7 +30,7 @@ import {
 } from '@/services/notification/notifeeService';
 
 function AppNavigation() {
-  const { isDark } = useTheme();
+  const { isDark, theme } = useTheme();
   const router = useRouter();
 
   useEffect(() => {
@@ -97,8 +98,32 @@ function AppNavigation() {
     };
   }, []);
 
+  // Navigation colours follow the app palette, so screen transitions and
+  // the area behind screens never flash pure white/black.
+  const navTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: theme.colors.primary,
+        background: theme.colors.background,
+        card: theme.colors.surface,
+        text: theme.colors.textPrimary,
+        border: theme.colors.border,
+      },
+    };
+  }, [isDark, theme]);
+
+  // Native UI (alerts, keyboard, root window) follows the in-app theme
+  // instead of the phone's system setting.
+  useEffect(() => {
+    Appearance.setColorScheme?.(isDark ? 'dark' : 'light');
+    SystemUI.setBackgroundColorAsync(theme.colors.background).catch(() => {});
+  }, [isDark, theme]);
+
   return (
-    <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
+    <NavigationThemeProvider value={navTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />

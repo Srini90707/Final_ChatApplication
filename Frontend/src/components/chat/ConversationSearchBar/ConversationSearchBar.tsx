@@ -51,8 +51,8 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
 
   const animatedContainerStyle = useAnimatedStyle(() => {
     return {
-      borderColor: focusAnim.value === 1 ? '#5465F0' : theme.isDark ? '#1E2D4A' : '#ECEEF7',
-      backgroundColor: theme.isDark ? '#16233B' : '#F6F8FB',
+      borderColor: focusAnim.value === 1 ? '#5465F0' : theme.isDark ? '#272D46' : '#ECEEF7',
+      backgroundColor: theme.isDark ? '#1C2135' : '#F6F8FB',
       shadowColor: '#5465F0',
       shadowOpacity: focusAnim.value * 0.14,
       shadowRadius: focusAnim.value * 8,
@@ -71,7 +71,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
           <Ionicons
             name="search-outline"
             size={18}
-            color={isFocused ? '#5465F0' : theme.isDark ? '#646B8C' : '#9AA0BD'}
+            color={isFocused ? '#5465F0' : theme.isDark ? '#7C83A6' : '#9AA0BD'}
             style={styles.searchIcon}
           />
           <TextInput
@@ -83,7 +83,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
               },
             ]}
             placeholder={placeholder}
-            placeholderTextColor={theme.isDark ? '#646B8C' : '#9AA0BD'}
+            placeholderTextColor={theme.isDark ? '#7C83A6' : '#9AA0BD'}
             value={value}
             onChangeText={onChangeText}
             onFocus={handleFocus}
@@ -105,7 +105,7 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
               <Ionicons
                 name="close-circle"
                 size={18}
-                color={theme.isDark ? '#9AA0BD' : '#646B8C'}
+                color={theme.isDark ? '#A6ACC8' : '#646B8C'}
               />
             </TouchableOpacity>
           )}

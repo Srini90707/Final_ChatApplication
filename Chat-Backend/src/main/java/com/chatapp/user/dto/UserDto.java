@@ -25,6 +25,11 @@ public class UserDto {
      */
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String verificationToken;
-    private byte[] profileImage;
+    /**
+     * Responses: URL of the profile photo ({@code /avatars/<uuid>.jpg}, relative to the API base URL).
+     * Updates: base64 image data (or a data:image/...;base64, URI) to set a new photo, empty string
+     * to remove it, or the current URL / null to leave it unchanged.
+     */
+    private String profileImage;
     private String publicKey;
 }

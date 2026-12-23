@@ -4,9 +4,9 @@ import { theme as defaultTheme, Theme } from '@/theme';
 export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
-      backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.isDark ? '#1E2D4A' : '#E3E6F2',
+      borderTopColor: theme.isDark ? '#272D46' : '#E3E6F2',
       paddingHorizontal: 10,
       paddingTop: 8,
       paddingBottom: 8,
@@ -24,11 +24,11 @@ export const createStyles = (theme: Theme) =>
       paddingVertical: 8,
       marginBottom: 8,
       borderRadius: 14,
-      backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       borderLeftWidth: 3,
       borderLeftColor: theme.colors.primary,
       borderWidth: 1,
-      borderColor: theme.isDark ? '#1E2D4A' : '#E3E6F2',
+      borderColor: theme.isDark ? '#272D46' : '#E3E6F2',
     },
     editingContent: {
       flexDirection: 'row',
@@ -68,9 +68,9 @@ export const createStyles = (theme: Theme) =>
       marginRight: 8,
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: theme.isDark ? '#192646' : '#F3F4FA',
+      backgroundColor: theme.isDark ? '#1E2339' : '#F3F4FA',
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#E6E8F2',
+      borderColor: theme.isDark ? '#2E3552' : '#E6E8F2',
       borderRadius: 22,
       paddingHorizontal: 14,
       paddingVertical: Platform.OS === 'ios' ? 8 : 4,

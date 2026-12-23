@@ -15,7 +15,7 @@ public class DiscoverUserDto {
 
     private String number;
     private String name;
-    private byte[] profileImage;
+    private String profileImage;
 
     /**
      * Relationship status relative to current user:

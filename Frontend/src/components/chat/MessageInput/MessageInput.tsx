@@ -559,7 +559,7 @@ const QUICK_STICKERS = [
           <View
             style={{
               height: 220,
-              backgroundColor: theme.isDark ? '#1F2440' : '#FFFFFF',
+              backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
               borderTopWidth: 1,
               borderTopColor: theme.isDark ? '#2A2F4F' : '#E6E8F5',
               paddingHorizontal: 12,

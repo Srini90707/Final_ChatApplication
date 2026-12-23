@@ -86,7 +86,7 @@ export const EmptyChatsState: React.FC<EmptyChatsStateProps> = ({
       <Text style={[styles.title, { color: isDark ? '#F5F6FC' : '#1F2440' }]}>
         No chats yet
       </Text>
-      <Text style={[styles.subtitle, { color: isDark ? '#9AA0BD' : '#646B8C' }]}>
+      <Text style={[styles.subtitle, { color: isDark ? '#A6ACC8' : '#646B8C' }]}>
         Find people you know and start a secure conversation.
       </Text>
 

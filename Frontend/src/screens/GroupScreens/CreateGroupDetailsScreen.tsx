@@ -17,9 +17,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { AtmosphericBackground } from '@/components/common';
 import { groupApi } from '@/services/group/groupApi';
-import { useThemedStyles } from '@/theme';
+import { useTheme, useThemedStyles } from '@/theme';
 import { BackendUserDto } from '@/types/auth';
 import { createStyles } from './CreateGroupDetailsScreen.styles';
+import { toImageUri } from '@/utils/imageUri';
 
 const getInitials = (name?: string | null): string => {
   if (!name || !name.trim()) return 'U';
@@ -34,6 +35,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
   const router = useRouter();
   const params = useLocalSearchParams<{ members: string }>();
   const styles = useThemedStyles(createStyles);
+  const { theme } = useTheme();
 
   const [groupName, setGroupName] = useState('');
   const [description, setDescription] = useState('');
@@ -128,7 +130,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
                 <TextInput
                   style={styles.nameInput}
                   placeholder="Type group subject here..."
-                  placeholderTextColor="#9AA0BD"
+                  placeholderTextColor={theme.colors.placeholder}
                   value={groupName}
                   onChangeText={setGroupName}
                   maxLength={100}
@@ -144,7 +146,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
               <TextInput
                 style={styles.descInput}
                 placeholder="What is this group about?"
-                placeholderTextColor="#9AA0BD"
+                placeholderTextColor={theme.colors.placeholder}
                 value={description}
                 onChangeText={setDescription}
                 maxLength={255}
@@ -170,9 +172,7 @@ export const CreateGroupDetailsScreen: React.FC = () => {
                   {member.profileImage ? (
                     <Image
                       source={{
-                        uri: member.profileImage.startsWith('data:')
-                          ? member.profileImage
-                          : `data:image/jpeg;base64,${member.profileImage}`,
+                        uri: toImageUri(member.profileImage),
                       }}
                       style={styles.rosterAvatarImage}
                     />

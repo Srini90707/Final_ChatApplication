@@ -31,8 +31,9 @@ public class ChatGroup {
     @Column(name = "description", length = 255)
     private String description;
 
-    @Column(name = "group_image")
-    private byte[] groupImage;
+    /** Short URL of the group photo ({@code /avatars/<uuid>.jpg}); the image lives in storage (S3). */
+    @Column(name = "group_image_url", length = 512)
+    private String groupImageUrl;
 
     /**
      * Mobile number of the group creator (admin)

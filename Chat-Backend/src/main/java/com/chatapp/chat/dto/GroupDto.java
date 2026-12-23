@@ -17,7 +17,7 @@ public class GroupDto {
     private String id;
     private String name;
     private String description;
-    private byte[] groupImage;
+    private String groupImage;
     private String creatorId;
     private List<GroupMemberDto> members;
     private int memberCount;

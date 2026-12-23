@@ -5,7 +5,7 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     modalOverlay: {
       flex: 1,
-      backgroundColor: 'rgba(11, 17, 32, 0.96)',
+      backgroundColor: 'rgba(15, 18, 32, 0.96)',
       justifyContent: 'space-between',
       alignItems: 'center',
       paddingVertical: 50,
@@ -185,7 +185,7 @@ export const createStyles = (theme: Theme) =>
     // Video Call Specific Styles
     videoContainer: {
       flex: 1,
-      backgroundColor: '#0B1120',
+      backgroundColor: '#0F1220',
       position: 'relative',
     },
     fullScreenVideo: {
@@ -199,7 +199,7 @@ export const createStyles = (theme: Theme) =>
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: '#0B1120',
+      backgroundColor: '#0F1220',
       paddingHorizontal: 20,
     },
     remotePlaceholderText: {
@@ -251,7 +251,7 @@ export const createStyles = (theme: Theme) =>
       zIndex: 20,
     },
     videoHeaderPill: {
-      backgroundColor: 'rgba(11, 17, 32, 0.75)',
+      backgroundColor: 'rgba(15, 18, 32, 0.75)',
       borderRadius: 20,
       paddingVertical: 8,
       paddingHorizontal: 14,
@@ -293,7 +293,7 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'space-around',
       width: '100%',
-      backgroundColor: 'rgba(11, 17, 32, 0.82)',
+      backgroundColor: 'rgba(15, 18, 32, 0.82)',
       borderRadius: 40,
       paddingVertical: 12,
       paddingHorizontal: 14,

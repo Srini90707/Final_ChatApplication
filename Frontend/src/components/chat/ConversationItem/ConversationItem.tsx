@@ -11,6 +11,7 @@ import { chatMuteApi, muteTargetFor } from '@/services/chat/chatMuteApi';
 import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 import { formatPreviewTime } from '@/utils/dateUtils';
+import { toImageUri } from '@/utils/imageUri';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -35,9 +36,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
 
   const imageUri = useMemo(() => {
     if (user.profileImage) {
-      return user.profileImage.startsWith('data:')
-        ? user.profileImage
-        : `data:image/jpeg;base64,${user.profileImage}`;
+      return toImageUri(user.profileImage);
     }
     if (user.avatar) {
       return user.avatar;
@@ -67,8 +66,8 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
-          borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
+          backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
+          borderColor: theme.isDark ? '#272D46' : '#EEF0F8',
         },
         isFirst && styles.containerFirst,
         isLast && styles.containerLast,
@@ -126,14 +125,14 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
               <Ionicons
                 name="notifications-off-outline"
                 size={13}
-                color={theme.isDark ? '#9CA3AF' : '#6B7280'}
+                color={theme.isDark ? '#A6ACC8' : '#6B7280'}
               />
             )}
             {user.lastMessageTime ? (
               <Text
                 style={[
                   styles.time,
-                  { color: hasUnread ? '#5465F0' : theme.isDark ? '#646B8C' : '#9AA0BD' },
+                  { color: hasUnread ? '#5465F0' : theme.isDark ? '#7C83A6' : '#9AA0BD' },
                   hasUnread && styles.timeUnread,
                 ]}
               >
@@ -178,7 +177,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
         <View
           style={[
             styles.divider,
-            { backgroundColor: theme.isDark ? '#1E2D4A' : '#EEF0F8' },
+            { backgroundColor: theme.isDark ? '#272D46' : '#EEF0F8' },
           ]}
         />
       )}

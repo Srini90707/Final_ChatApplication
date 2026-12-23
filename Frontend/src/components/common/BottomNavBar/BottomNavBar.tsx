@@ -54,7 +54,7 @@ const TabButton: React.FC<TabButtonProps> = ({
   }));
 
   const activeColor = '#5465F0';
-  const inactiveColor = theme.isDark ? '#9AA0BD' : '#646B8C';
+  const inactiveColor = theme.isDark ? '#A6ACC8' : '#646B8C';
 
   const renderIcon = () => {
     if (name === 'chats') {
@@ -148,8 +148,8 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         style={[
           styles.floatingBar,
           {
-            backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
-            borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
+            backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
+            borderColor: theme.isDark ? '#272D46' : '#EEF0F8',
           },
         ]}
       >

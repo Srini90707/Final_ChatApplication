@@ -4,6 +4,7 @@ import com.chatapp.security.jwt.filter.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -55,7 +56,11 @@ public class SecurityConfig {
                         // (Previously public: anyone could accept/decline/end calls or read call tokens
                         // with ?userId=, list users, or spend the AI quota.)
 
-                        .requestMatchers("/media/**", "/uploads/**").permitAll()
+                        // Downloads: image/video players cannot send a token. Names are random UUIDs, and
+                        // photos/videos/voice notes are end-to-end encrypted. Uploads (/media/upload) need a
+                        // token, so strangers cannot use the bucket as free file hosting.
+                        .requestMatchers(HttpMethod.GET, "/uploads/**", "/avatars/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/uploads/**", "/avatars/**").permitAll()
                         .requestMatchers("/ws/**", "/ws", "/ws-sockjs/**", "/ws-sockjs").permitAll()
 
                         .requestMatchers("/health").permitAll()

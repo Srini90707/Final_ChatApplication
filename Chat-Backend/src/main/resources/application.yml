@@ -120,8 +120,25 @@ app:
       template: ${TWO_FACTOR_OTP_TEMPLATE:}
       connect-timeout-ms: 5000
       request-timeout-ms: 10000
+  # Uploaded files (chat photos, videos, voice notes, documents, profile/group photos). The database
+  # stores only short URLs. "local" = this server's disk (development); "s3" = an S3 bucket
+  # (production; also Cloudflare R2, MinIO, DigitalOcean Spaces... via S3_ENDPOINT).
   storage:
-    upload-dir: "./uploads"
+    type: ${STORAGE_TYPE:local}
+    local-dir: ${STORAGE_LOCAL_DIR:./uploads}
+    # Local storage only: also move photos stored in the database to the local disk (dev machines).
+    local-migrate-db-photos: ${STORAGE_LOCAL_MIGRATE_DB_PHOTOS:false}
+    s3:
+      bucket: ${S3_BUCKET:}
+      region: ${S3_REGION:ap-south-1}
+      endpoint: ${S3_ENDPOINT:}
+      # Blank = default AWS credential chain (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or an IAM role).
+      access-key: ${S3_ACCESS_KEY:}
+      secret-key: ${S3_SECRET_KEY:}
+      path-style: ${S3_PATH_STYLE:false}
+      # Optional CDN/public URL (e.g. https://cdn.example.com). Blank = private bucket + signed links.
+      public-base-url: ${S3_PUBLIC_BASE_URL:}
+      presign-ttl: ${S3_PRESIGN_TTL:PT6H}
   cors:
     # Comma-separated; set CORS_ALLOWED_ORIGINS to the admin panel's live URL in production.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,http://localhost:8081,http://localhost:19006}

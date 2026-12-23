@@ -26,6 +26,7 @@ public class UserServiceImpl implements UserService {
     private final JwtService jwtService;
     private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
     private final com.chatapp.security.otp.service.OtpService otpService;
+    private final com.chatapp.media.storage.AvatarStorageService avatarStorage;
 
     @Override
     public AuthResponseDto registerUser(UserDto userDto) {
@@ -122,8 +123,10 @@ public class UserServiceImpl implements UserService {
             existingUser.setName(userDto.getName().trim());
         }
 
+        // The photo goes to storage (S3); only its URL is saved. "" removes it.
         if (userDto.getProfileImage() != null) {
-            existingUser.setProfileImage(userDto.getProfileImage());
+            existingUser.setProfileImageUrl(
+                    avatarStorage.applyChange(userDto.getProfileImage(), existingUser.getProfileImageUrl()));
         }
 
         if (userDto.getPublicKey() != null && !userDto.getPublicKey().trim().isEmpty()) {

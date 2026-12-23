@@ -347,7 +347,7 @@ export default function IncomingCallScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#0F1220',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 32,

@@ -45,7 +45,8 @@ class SignInRequiresOtpTest {
         when(mapper.toEntity(any())).thenReturn(new User());
         when(users.save(any())).thenAnswer(i -> i.getArgument(0));
         when(jwt.createTokens(anyString())).thenReturn(new JwtResponseDto());
-        service = new UserServiceImpl(users, mapper, jwt, mock(GroupKeyService.class), otp);
+        service = new UserServiceImpl(users, mapper, jwt, mock(GroupKeyService.class), otp,
+                mock(com.chatapp.media.storage.AvatarStorageService.class));
     }
 
     private static UserDto request(String token) {

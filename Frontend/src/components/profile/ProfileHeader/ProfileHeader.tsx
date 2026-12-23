@@ -115,7 +115,13 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
         <View style={styles.simpleHeaderContent}>
           {onBack ? (
             <TouchableOpacity
-              style={styles.simpleBackButton}
+              style={[
+                styles.simpleBackButton,
+                theme.isDark && {
+                  backgroundColor: theme.colors.surfaceElevated,
+                  borderColor: theme.colors.border,
+                },
+              ]}
               onPress={onBack}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
@@ -196,7 +202,13 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
       <View style={styles.avatarSection}>
         <Animated.View style={[styles.avatarContainer, avatarAnimatedStyle]}>
           <TouchableOpacity
-            style={[styles.avatarRing, { borderColor: theme.colors.surface }]}
+            style={[
+              styles.avatarRing,
+              {
+                borderColor: theme.colors.surface,
+                backgroundColor: theme.isDark ? theme.colors.surfaceElevated : '#ECEFFD',
+              },
+            ]}
             onPress={handleAvatarPress}
             activeOpacity={0.85}
             accessibilityRole="button"

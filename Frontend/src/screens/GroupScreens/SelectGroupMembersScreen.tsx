@@ -17,9 +17,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { AtmosphericBackground } from '@/components/common';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { groupApi } from '@/services/group/groupApi';
-import { useThemedStyles } from '@/theme';
+import { useTheme, useThemedStyles } from '@/theme';
 import { BackendUserDto } from '@/types/auth';
 import { createStyles } from './SelectGroupMembersScreen.styles';
+import { toImageUri } from '@/utils/imageUri';
 
 const getInitials = (name?: string | null): string => {
   if (!name || !name.trim()) return 'U';
@@ -45,6 +46,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
   const isAddingToExisting = Boolean(groupId);
 
   const styles = useThemedStyles(createStyles);
+  const { theme } = useTheme();
 
   const [loading, setLoading] = useState(true);
   const [friends, setFriends] = useState<BackendUserDto[]>([]);
@@ -170,11 +172,11 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
 
       {/* Search Input */}
       <View style={styles.searchContainer}>
-        <Ionicons name="search" size={18} color="#9AA0BD" style={styles.searchIcon} />
+        <Ionicons name="search" size={18} color={theme.colors.textMuted} style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
           placeholder="Search contacts..."
-          placeholderTextColor="#9AA0BD"
+          placeholderTextColor={theme.colors.placeholder}
           value={searchQuery}
           onChangeText={setSearchQuery}
           autoCorrect={false}
@@ -184,7 +186,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
             style={styles.clearSearch}
             onPress={() => setSearchQuery('')}
           >
-            <Ionicons name="close-circle" size={18} color="#9AA0BD" />
+            <Ionicons name="close-circle" size={18} color={theme.colors.textMuted} />
           </TouchableOpacity>
         )}
       </View>
@@ -204,9 +206,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
                   {f.profileImage ? (
                     <Image
                       source={{
-                        uri: f.profileImage.startsWith('data:')
-                          ? f.profileImage
-                          : `data:image/jpeg;base64,${f.profileImage}`,
+                        uri: toImageUri(f.profileImage),
                       }}
                       style={styles.selectedAvatarImage}
                     />
@@ -281,9 +281,7 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
                 {item.profileImage ? (
                   <Image
                     source={{
-                      uri: item.profileImage.startsWith('data:')
-                        ? item.profileImage
-                        : `data:image/jpeg;base64,${item.profileImage}`,
+                      uri: toImageUri(item.profileImage),
                     }}
                     style={styles.memberAvatarImage}
                   />

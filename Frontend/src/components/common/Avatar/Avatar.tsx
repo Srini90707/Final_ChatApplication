@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme';
+import { toImageUri } from '@/utils/imageUri';
 
 export type AvatarSize =
   | number
@@ -90,12 +91,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
   const { theme } = useTheme();
 
   const finalImageUri = useMemo(() => {
-    const raw = imageUri || uri;
-    if (!raw) return null;
-    if (raw.startsWith('http') || raw.startsWith('data:') || raw.startsWith('file:') || raw.startsWith('blob:')) {
-      return raw;
-    }
-    return `data:image/jpeg;base64,${raw}`;
+    return toImageUri(imageUri || uri) ?? null;
   }, [imageUri, uri]);
   // Stable source object: only changes when the image itself changes.
   const imageSource = useMemo(() => (finalImageUri ? { uri: finalImageUri } : null), [finalImageUri]);

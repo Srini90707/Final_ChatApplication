@@ -5,7 +5,7 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#0B1120' : '#F7F8FF',
+      backgroundColor: theme.isDark ? '#0F1220' : '#F7F8FF',
     },
 
     /* Seamless Airy Header Section */
@@ -22,7 +22,7 @@ export const createStyles = (theme: Theme) =>
     headerSummary: {
       fontSize: 13,
       fontWeight: '500',
-      color: theme.isDark ? '#9AA0BD' : '#646B8C',
+      color: theme.isDark ? '#A6ACC8' : '#646B8C',
       marginTop: 2,
     },
     headerSummaryUnread: {
@@ -34,7 +34,7 @@ export const createStyles = (theme: Theme) =>
       fontWeight: '700',
       letterSpacing: 0.8,
       textTransform: 'uppercase',
-      color: theme.isDark ? '#646B8C' : '#9AA0BD',
+      color: theme.isDark ? '#7C83A6' : '#9AA0BD',
       marginHorizontal: 28,
       marginTop: 10,
       marginBottom: 6,
@@ -76,9 +76,9 @@ export const createStyles = (theme: Theme) =>
       width: 40,
       height: 40,
       borderRadius: 20,
-      backgroundColor: theme.isDark ? '#192646' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#1E2339' : '#FFFFFF',
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#EEF0F8',
+      borderColor: theme.isDark ? '#2E3552' : '#EEF0F8',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000000',
@@ -115,7 +115,7 @@ export const createStyles = (theme: Theme) =>
     searchFeedbackText: {
       fontSize: 12.5,
       fontWeight: '600',
-      color: theme.isDark ? '#9AA0BD' : '#646B8C',
+      color: theme.isDark ? '#A6ACC8' : '#646B8C',
     },
     searchFeedbackClear: {
       fontSize: 12.5,
@@ -152,7 +152,7 @@ export const createStyles = (theme: Theme) =>
       width: 68,
       height: 68,
       borderRadius: 34,
-      backgroundColor: theme.isDark ? '#192646' : '#EDF2F9',
+      backgroundColor: theme.isDark ? '#1E2339' : '#EDF2F9',
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 16,
@@ -166,7 +166,7 @@ export const createStyles = (theme: Theme) =>
     },
     emptySearchSubtitle: {
       fontSize: 14,
-      color: theme.isDark ? '#9AA0BD' : '#7C82A0',
+      color: theme.isDark ? '#A6ACC8' : '#7C82A0',
       textAlign: 'center',
       marginBottom: 20,
       lineHeight: 20,
@@ -177,12 +177,12 @@ export const createStyles = (theme: Theme) =>
       gap: 10,
     },
     clearSearchBtn: {
-      backgroundColor: theme.isDark ? '#192646' : '#ECEFFD',
+      backgroundColor: theme.isDark ? '#1E2339' : '#ECEFFD',
       paddingHorizontal: 16,
       paddingVertical: 10,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#D8E9FD',
+      borderColor: theme.isDark ? '#2E3552' : '#D8E9FD',
     },
     clearSearchBtnText: {
       fontSize: 13.5,

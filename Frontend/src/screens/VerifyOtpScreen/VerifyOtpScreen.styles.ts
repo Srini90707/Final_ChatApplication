@@ -26,9 +26,9 @@ export const createStyles = (theme: Theme) =>
       paddingHorizontal: 14,
       paddingVertical: 8,
       borderRadius: 20,
-      backgroundColor: theme.isDark ? '#192646' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#1E2339' : '#FFFFFF',
       borderWidth: 1,
-      borderColor: theme.isDark ? '#23355C' : '#E6E8F5',
+      borderColor: theme.isDark ? '#2E3552' : '#E6E8F5',
     },
     phoneChipNumber: {
       fontSize: 15,
@@ -39,7 +39,7 @@ export const createStyles = (theme: Theme) =>
     phoneChipDivider: {
       width: 1,
       height: 14,
-      backgroundColor: theme.isDark ? '#23355C' : '#E3E6F2',
+      backgroundColor: theme.isDark ? '#2E3552' : '#E3E6F2',
       marginHorizontal: 4,
     },
     phoneChipEdit: {

@@ -219,7 +219,7 @@ export const MyQrScreen: React.FC = () => {
               value={qrData?.instantConnect ?? true}
               onValueChange={handleToggleInstantConnect}
               disabled={isUpdatingSettings}
-              trackColor={{ false: theme.isDark ? '#2D3E5E' : '#E3E6F2', true: '#5465F0' }}
+              trackColor={{ false: theme.isDark ? '#2E3552' : '#E3E6F2', true: '#5465F0' }}
               thumbColor="#FFFFFF"
             />
           </View>

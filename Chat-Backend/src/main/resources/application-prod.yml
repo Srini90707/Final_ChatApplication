@@ -38,6 +38,9 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
 
 app:
+  # Production keeps files in S3: the server disk is wiped on redeploy and not shared between instances.
+  storage:
+    type: ${STORAGE_TYPE:s3}
   cors:
     # No default in production: only the origins you list (e.g. https://admin.example.com).
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}

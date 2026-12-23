@@ -8,7 +8,7 @@ export const createStyles = (theme: Theme) =>
       bottom: 0,
       left: 0,
       right: 0,
-      backgroundColor: theme.isDark ? '#1F2440' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       borderTopWidth: 1,
       borderTopColor: theme.isDark ? '#2A2F4F' : '#E3E6F2',
       paddingTop: 8,
@@ -50,7 +50,7 @@ export const createStyles = (theme: Theme) =>
     tabLabel: {
       fontSize: 11,
       fontWeight: '600',
-      color: theme.isDark ? '#646B8C' : '#9AA0BD',
+      color: theme.isDark ? '#7C83A6' : '#9AA0BD',
       marginTop: 2,
       letterSpacing: 0.1,
     },
@@ -70,7 +70,7 @@ export const createStyles = (theme: Theme) =>
       justifyContent: 'center',
       paddingHorizontal: 4,
       borderWidth: 1.5,
-      borderColor: theme.isDark ? '#1F2440' : '#FFFFFF',
+      borderColor: theme.isDark ? '#171B2E' : '#FFFFFF',
     },
     badgeText: {
       color: '#FFFFFF',

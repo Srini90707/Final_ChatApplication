@@ -56,7 +56,7 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 2,
-      borderColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      borderColor: theme.isDark ? '#171B2E' : '#FFFFFF',
     },
     sparkleBottomLeft: {
       position: 'absolute',
@@ -69,7 +69,7 @@ export const createStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 2,
-      borderColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      borderColor: theme.isDark ? '#171B2E' : '#FFFFFF',
     },
     title: {
       fontSize: 22,
@@ -82,7 +82,7 @@ export const createStyles = (theme: Theme) =>
     subtitle: {
       fontSize: 14.5,
       lineHeight: 21,
-      color: theme.isDark ? '#9AA0BD' : '#7C82A0',
+      color: theme.isDark ? '#A6ACC8' : '#7C82A0',
       textAlign: 'center',
       maxWidth: 290,
       marginBottom: 28,
@@ -115,7 +115,7 @@ export const createStyles = (theme: Theme) =>
     },
     supportingNote: {
       fontSize: 13,
-      color: theme.isDark ? '#646B8C' : '#7C82A0',
+      color: theme.isDark ? '#7C83A6' : '#7C82A0',
       textAlign: 'center',
       marginTop: 14,
       fontWeight: '500',

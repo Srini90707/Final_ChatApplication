@@ -12,6 +12,7 @@ import { connectionApi } from '@/services/connection/connectionApi';
 import { groupApi } from '@/services/group/groupApi';
 import { cryptoService } from '@/services/crypto/cryptoService';
 import { GROUP_UNREADABLE_TEXT, groupCrypto } from '@/services/crypto/groupCrypto';
+import { toImageUri } from '@/utils/imageUri';
 
 /** A group preview never holds up the chat list: past this it shows as encrypted and updates later. */
 const GROUP_PREVIEW_DECRYPT_TIMEOUT_MS = 1500;
@@ -135,7 +136,7 @@ class ChatApi {
           mobileNumber: u.number,
           profileImage: u.profileImage,
           avatar: u.profileImage
-            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+            ? toImageUri(u.profileImage)
             : undefined,
           isOnline: true,
           unreadCount: 0,
@@ -164,7 +165,7 @@ class ChatApi {
           about: g.description || undefined,
           profileImage: g.groupImage || undefined,
           avatar: g.groupImage
-            ? (g.groupImage.startsWith('data:') ? g.groupImage : `data:image/jpeg;base64,${g.groupImage}`)
+            ? toImageUri(g.groupImage)
             : undefined,
           isOnline: true,
           unreadCount: 0,
@@ -189,7 +190,7 @@ class ChatApi {
             mobileNumber: u.number,
             profileImage: u.profileImage,
             avatar: u.profileImage
-              ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+              ? toImageUri(u.profileImage)
               : undefined,
             isOnline: false,
             unreadCount: 0,
@@ -244,7 +245,7 @@ class ChatApi {
           mobileNumber: u.number,
           profileImage: u.profileImage,
           avatar: u.profileImage
-            ? (u.profileImage.startsWith('data:') ? u.profileImage : `data:image/jpeg;base64,${u.profileImage}`)
+            ? toImageUri(u.profileImage)
             : undefined,
           isOnline: true,
           unreadCount: 0,
@@ -271,7 +272,7 @@ class ChatApi {
           mobileNumber: matched.number,
           profileImage: matched.profileImage ?? undefined,
           avatar: matched.profileImage
-            ? (matched.profileImage.startsWith('data:') ? matched.profileImage : `data:image/jpeg;base64,${matched.profileImage}`)
+            ? toImageUri(matched.profileImage)
             : undefined,
           isOnline: true,
           unreadCount: 0,

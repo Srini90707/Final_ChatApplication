@@ -33,8 +33,12 @@ public class User {
     @Column(name = "fcm_token", columnDefinition = "TEXT")
     private String fcmToken;
 
-    @Column(name = "profile_image")
-    private byte[] profileImage;
+    /**
+     * Short URL of the profile photo ({@code /avatars/<uuid>.jpg}); the image itself lives in
+     * storage (S3), never in the database.
+     */
+    @Column(name = "profile_image_url", length = 512)
+    private String profileImageUrl;
 
     @Column(name = "public_key", columnDefinition = "TEXT")
     private String publicKey;

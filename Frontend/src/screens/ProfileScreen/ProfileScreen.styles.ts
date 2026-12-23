@@ -7,7 +7,7 @@ export const createStyles = (theme: Theme) => {
   return StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0B1120' : '#F7F8FF',
+      backgroundColor: isDark ? '#0F1220' : '#F7F8FF',
     },
     scrollContent: {
       flexGrow: 1,
@@ -27,9 +27,9 @@ export const createStyles = (theme: Theme) => {
       width: 42,
       height: 42,
       borderRadius: 21,
-      backgroundColor: isDark ? '#192646' : '#FFFFFF',
+      backgroundColor: isDark ? '#1E2339' : '#FFFFFF',
       borderWidth: 1,
-      borderColor: isDark ? '#23355C' : '#ECEEF7',
+      borderColor: isDark ? '#2E3552' : '#ECEEF7',
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: '#000',
@@ -186,11 +186,11 @@ export const createStyles = (theme: Theme) => {
     },
     tile: {
       flex: 1,
-      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
       borderRadius: 20,
       padding: 14,
       borderWidth: 1,
-      borderColor: isDark ? '#1E2D4A' : '#EEF0F8',
+      borderColor: isDark ? '#272D46' : '#EEF0F8',
       shadowColor: '#1F2440',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: isDark ? 0.25 : 0.06,
@@ -212,7 +212,7 @@ export const createStyles = (theme: Theme) => {
     },
     tileSubtitle: {
       fontSize: 12,
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
       marginTop: 2,
     },
 
@@ -222,7 +222,7 @@ export const createStyles = (theme: Theme) => {
       fontWeight: '700',
       letterSpacing: 0.8,
       textTransform: 'uppercase',
-      color: isDark ? '#646B8C' : '#9AA0BD',
+      color: isDark ? '#8C93B4' : '#9AA0BD',
       marginHorizontal: 26,
       marginTop: 20,
       marginBottom: 8,
@@ -230,12 +230,12 @@ export const createStyles = (theme: Theme) => {
 
     /* Account list card */
     card: {
-      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
       borderRadius: 20,
       marginHorizontal: 16,
       paddingHorizontal: 14,
       borderWidth: 1,
-      borderColor: isDark ? '#1E2D4A' : '#EEF0F8',
+      borderColor: isDark ? '#272D46' : '#EEF0F8',
       shadowColor: '#1F2440',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: isDark ? 0.25 : 0.06,
@@ -249,7 +249,7 @@ export const createStyles = (theme: Theme) => {
     },
     menuDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: isDark ? '#1E2D4A' : '#E3E6F2',
+      backgroundColor: isDark ? '#272D46' : '#E3E6F2',
       marginLeft: 54,
     },
     menuIconContainer: {
@@ -270,14 +270,14 @@ export const createStyles = (theme: Theme) => {
     },
     menuSubtitle: {
       fontSize: 12.5,
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
       marginTop: 2,
     },
     trailingBadge: {
       paddingHorizontal: 10,
       paddingVertical: 3,
       borderRadius: 10,
-      backgroundColor: isDark ? '#192646' : '#F1F2F9',
+      backgroundColor: isDark ? '#1E2339' : '#F1F2F9',
       marginRight: 6,
     },
     trailingBadgeText: {
@@ -317,7 +317,7 @@ export const createStyles = (theme: Theme) => {
       flex: 1,
       fontSize: 15,
       fontWeight: '700',
-      color: '#DC2626',
+      color: isDark ? '#F87171' : '#DC2626',
     },
 
     /* Footer */
@@ -332,7 +332,7 @@ export const createStyles = (theme: Theme) => {
     footerText: {
       fontSize: 11.5,
       fontWeight: '600',
-      color: isDark ? '#646B8C' : '#9AA0BD',
+      color: isDark ? '#7C83A6' : '#9AA0BD',
     },
 
     /* Modals (Theme, Edit Name, Photo, Status, Blocked) */
@@ -346,11 +346,11 @@ export const createStyles = (theme: Theme) => {
     modalContainer: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
       borderRadius: 24,
       padding: 24,
       borderWidth: 1,
-      borderColor: isDark ? '#1E2D4A' : '#E3E6F2',
+      borderColor: isDark ? '#272D46' : '#E3E6F2',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 8 },
       shadowOpacity: 0.35,
@@ -367,7 +367,7 @@ export const createStyles = (theme: Theme) => {
     },
     modalSubtitle: {
       fontSize: 13,
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
       marginTop: 4,
     },
     themeOptionList: {
@@ -380,8 +380,8 @@ export const createStyles = (theme: Theme) => {
       padding: 14,
       borderRadius: 14,
       borderWidth: 1.5,
-      borderColor: isDark ? '#1E2D4A' : '#E3E6F2',
-      backgroundColor: isDark ? '#192646' : '#F5F6FC',
+      borderColor: isDark ? '#272D46' : '#E3E6F2',
+      backgroundColor: isDark ? '#1E2339' : '#F5F6FC',
     },
     themeOptionSelected: {
       borderColor: '#5465F0',
@@ -397,7 +397,7 @@ export const createStyles = (theme: Theme) => {
     },
     themeOptionDesc: {
       fontSize: 12.5,
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
       marginTop: 2,
     },
     radioCircle: {
@@ -405,7 +405,7 @@ export const createStyles = (theme: Theme) => {
       height: 22,
       borderRadius: 11,
       borderWidth: 2,
-      borderColor: isDark ? '#646B8C' : '#D3D7EA',
+      borderColor: isDark ? '#7C83A6' : '#D3D7EA',
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -418,11 +418,11 @@ export const createStyles = (theme: Theme) => {
     editModalContainer: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
       borderRadius: 24,
       padding: 24,
       borderWidth: 1,
-      borderColor: isDark ? '#1E2D4A' : '#E3E6F2',
+      borderColor: isDark ? '#272D46' : '#E3E6F2',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 8 },
       shadowOpacity: 0.35,
@@ -433,7 +433,7 @@ export const createStyles = (theme: Theme) => {
       width: 48,
       height: 48,
       borderRadius: 24,
-      backgroundColor: isDark ? '#192646' : '#EEF0FE',
+      backgroundColor: isDark ? '#1E2339' : '#EEF0FE',
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 14,
@@ -446,16 +446,16 @@ export const createStyles = (theme: Theme) => {
     },
     editModalSubtitle: {
       fontSize: 13,
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
       lineHeight: 18,
       marginBottom: 16,
     },
     editModalInputWrapper: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? '#192646' : '#F5F6FC',
+      backgroundColor: isDark ? '#1E2339' : '#F5F6FC',
       borderWidth: 1.5,
-      borderColor: isDark ? '#1E2D4A' : '#E3E6F2',
+      borderColor: isDark ? '#272D46' : '#E3E6F2',
       borderRadius: 14,
       paddingHorizontal: 14,
       height: 50,
@@ -487,14 +487,14 @@ export const createStyles = (theme: Theme) => {
       flex: 1,
       height: 48,
       borderRadius: 14,
-      backgroundColor: isDark ? '#192646' : '#EEF0F8',
+      backgroundColor: isDark ? '#1E2339' : '#EEF0F8',
       alignItems: 'center',
       justifyContent: 'center',
     },
     editModalCancelText: {
       fontSize: 15,
       fontWeight: '600',
-      color: isDark ? '#9AA0BD' : '#646B8C',
+      color: isDark ? '#A6ACC8' : '#646B8C',
     },
     editModalSaveBtn: {
       flex: 1,
@@ -517,7 +517,7 @@ export const createStyles = (theme: Theme) => {
       paddingVertical: 14,
       paddingHorizontal: 16,
       borderRadius: 14,
-      backgroundColor: isDark ? '#192646' : '#F5F6FC',
+      backgroundColor: isDark ? '#1E2339' : '#F5F6FC',
       marginBottom: 10,
     },
     photoOptionIcon: {
@@ -530,31 +530,36 @@ export const createStyles = (theme: Theme) => {
     },
     photoActionsRow: {
       flexDirection: 'row',
-      gap: 12,
-      paddingHorizontal: 4,
-      marginBottom: 8,
+      gap: 28,
+      paddingHorizontal: 8,
+      paddingTop: 8,
+      paddingBottom: 4,
     },
     photoAction: {
-      flex: 1,
       alignItems: 'center',
-      paddingVertical: 16,
-      borderRadius: 18,
-      backgroundColor: isDark ? '#192646' : '#F7F8FC',
-      borderWidth: 1,
-      borderColor: isDark ? '#1E2D4A' : '#EEF0F8',
+      width: 64,
     },
     photoActionIcon: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
+      width: 52,
+      height: 52,
+      borderRadius: 26,
       alignItems: 'center',
       justifyContent: 'center',
-      marginBottom: 10,
+      borderWidth: 1,
+      borderColor: isDark ? '#2A3658' : '#E3E6F2',
+      marginBottom: 6,
     },
     photoActionLabel: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: isDark ? '#F5F6FC' : '#1F2440',
+      fontSize: 12.5,
+      fontWeight: '500',
+      color: isDark ? '#B8BED6' : '#4A5175',
+    },
+    photoSheetRemove: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     photoOptionDestructiveText: {
       color: '#EF4444',

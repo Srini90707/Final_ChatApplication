@@ -23,7 +23,11 @@ public class CreateGroupRequest {
     @Size(max = 255, message = "Description must not exceed 255 characters")
     private String description;
 
-    private byte[] groupImage;
+    /**
+     * New group photo as base64 (or a data:image/...;base64, URI); empty string removes it. Stored
+     * in S3, the response carries its URL.
+     */
+    private String groupImage;
 
     /**
      * Optional creator/admin phone number fallback if JWT principal is not set

@@ -474,8 +474,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                             <Text
                               key={idx}
                               style={{
-                                backgroundColor: '#E2E6FC',
-                                color: '#1E40AF',
+                                backgroundColor: theme.isDark ? 'rgba(251, 191, 36, 0.35)' : '#E2E6FC',
+                                color: theme.isDark ? '#FFFFFF' : '#1E40AF',
                                 borderRadius: 4,
                                 fontWeight: '700',
                               }}

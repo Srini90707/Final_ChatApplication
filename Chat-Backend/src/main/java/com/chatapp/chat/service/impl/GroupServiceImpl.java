@@ -56,6 +56,7 @@ public class GroupServiceImpl implements GroupService {
     private final ConnectionService connectionService;
     private final GroupMapper groupMapper;
     private final ChatMessageMapper chatMessageMapper;
+    private final com.chatapp.media.storage.AvatarStorageService avatarStorage;
 
     @Override
     @Transactional
@@ -92,7 +93,7 @@ public class GroupServiceImpl implements GroupService {
         ChatGroup group = ChatGroup.builder()
                 .name(request.getName().trim())
                 .description(request.getDescription() != null ? request.getDescription().trim() : null)
-                .groupImage(request.getGroupImage())
+                .groupImageUrl(avatarStorage.applyChange(request.getGroupImage(), null))
                 .creatorId(actorId)
                 .build();
 
@@ -289,7 +290,7 @@ public class GroupServiceImpl implements GroupService {
             group.setDescription(request.getDescription().trim());
         }
         if (request.getGroupImage() != null) {
-            group.setGroupImage(request.getGroupImage());
+            group.setGroupImageUrl(avatarStorage.applyChange(request.getGroupImage(), group.getGroupImageUrl()));
         }
 
         ChatGroup updated = groupRepository.save(group);
@@ -394,7 +395,7 @@ public class GroupServiceImpl implements GroupService {
             }
             if (user != null) {
                 memberDto.setName(user.getName());
-                memberDto.setProfileImage(user.getProfileImage());
+                memberDto.setProfileImage(user.getProfileImageUrl());
             }
         }
 

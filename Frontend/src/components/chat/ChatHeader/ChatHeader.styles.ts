@@ -5,9 +5,9 @@ export const createStyles = (theme: Theme) =>
   StyleSheet.create({
     container: {
       minHeight: 62,
-      backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       borderBottomWidth: 1,
-      borderBottomColor: theme.isDark ? '#1E2D4A' : '#ECEEF7',
+      borderBottomColor: theme.isDark ? '#272D46' : '#ECEEF7',
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: 8,

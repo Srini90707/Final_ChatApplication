@@ -15,6 +15,7 @@ public interface GroupMapper {
     @Mapping(target = "memberCount", expression = "java(group.getMembers() != null ? group.getMembers().size() : 0)")
     @Mapping(target = "lastMessage", ignore = true)
     @Mapping(target = "lastMessageTime", ignore = true)
+    @Mapping(target = "groupImage", source = "groupImageUrl")
     GroupDto toDto(ChatGroup group);
 
     @Mapping(target = "name", ignore = true)

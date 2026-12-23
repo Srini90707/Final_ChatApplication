@@ -116,7 +116,7 @@ export const createStyles = (theme: Theme) =>
       height: 240,
       borderRadius: 16,
       overflow: 'hidden',
-      backgroundColor: theme.isDark ? '#16233B' : '#E3E6F2',
+      backgroundColor: theme.isDark ? '#1C2135' : '#E3E6F2',
       position: 'relative',
     },
     image: {

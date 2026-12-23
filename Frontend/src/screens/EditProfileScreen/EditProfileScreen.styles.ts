@@ -34,11 +34,11 @@ export const createStyles = (theme: Theme) =>
     },
     // Elevated Form Card
     formCard: {
-      backgroundColor: theme.isDark ? '#111C35' : '#FFFFFF',
+      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
       borderRadius: 24,
       padding: 20,
       borderWidth: 1,
-      borderColor: theme.isDark ? '#1E2D4A' : '#EEF0F8',
+      borderColor: theme.isDark ? '#272D46' : '#EEF0F8',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: theme.isDark ? 0.35 : 0.05,

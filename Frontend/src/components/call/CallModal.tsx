@@ -287,7 +287,7 @@ export const CallModal: React.FC<CallModalProps> = ({
           <SafeAreaView
             style={[
               styles.modalOverlay,
-              { backgroundColor: isVideoMuted ? 'rgba(11, 17, 32, 0.96)' : 'rgba(11, 17, 32, 0.65)' },
+              { backgroundColor: isVideoMuted ? 'rgba(15, 18, 32, 0.96)' : 'rgba(15, 18, 32, 0.65)' },
             ]}
           >
             {/* Top Status */}

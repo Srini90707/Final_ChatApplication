@@ -126,6 +126,26 @@ The backend server starts on `http://localhost:8085`.
 
 ---
 
+## 🗂️ Media Storage (S3)
+
+Chat photos, videos, voice notes, documents and profile/group photos are **never stored in the database**: the database keeps only a short URL (`/uploads/<uuid>.<ext>` for chat attachments, `/avatars/<uuid>.jpg` for photos). The server redirects those URLs to the file in storage, so downloads go straight to S3/CDN.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `STORAGE_TYPE` | `local` (dev), `s3` (prod profile) | `local` = server disk (development only), `s3` = bucket |
+| `S3_BUCKET` | – | Bucket name (required for `s3`) |
+| `S3_REGION` | `ap-south-1` | AWS region (`auto` for Cloudflare R2) |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | – | Leave blank to use an IAM role / `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` |
+| `S3_ENDPOINT` | – | For S3-compatible stores (R2, MinIO, Spaces, B2) |
+| `S3_PATH_STYLE` | `false` | `true` for MinIO |
+| `S3_PUBLIC_BASE_URL` | – | Optional CDN (e.g. CloudFront) URL. Blank = private bucket + signed links |
+| `S3_PRESIGN_TTL` | `PT6H` | Lifetime of signed download links |
+| `STORAGE_LOCAL_MIGRATE_DB_PHOTOS` | `false` | Local storage only (dev): also move photos stored in the database to the local disk. With `s3` they are always moved |
+
+**Bucket setup (AWS):** create a private bucket (keep *Block all public access* on), and give the server an IAM user/role with `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` on `arn:aws:s3:::<bucket>/*` and `s3:ListBucket` on `arn:aws:s3:::<bucket>`.
+
+**Switching an existing server:** set the variables and deploy. On start-up the server adds the `profile_image_url` / `group_image_url` columns, then in the background moves every photo still stored in the database, and every file left in `./uploads`, into the bucket. Existing message links keep working. See [`docs/s3-media-migration.sql`](docs/s3-media-migration.sql) to check progress and drop the old columns afterwards.
+
 ## 🔌 API & WebSocket Documentation
 
 - **Swagger UI**: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)

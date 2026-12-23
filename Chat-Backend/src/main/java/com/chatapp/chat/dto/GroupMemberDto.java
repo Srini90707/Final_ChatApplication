@@ -17,7 +17,7 @@ public class GroupMemberDto {
     private String id;
     private String userId;        // Mobile number of the member
     private String name;          // Resolved contact display name
-    private byte[] profileImage;  // Resolved contact avatar
+    private String profileImage;  // Resolved contact avatar
     private GroupRole role;       // ADMIN or MEMBER
     private LocalDateTime joinedAt;
 }

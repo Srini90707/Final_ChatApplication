@@ -15,6 +15,7 @@ import { useTheme, useThemedStyles } from '@/theme';
 import { User } from '@/types/chat';
 import { ChatActionsSheet } from '../ChatActionsSheet/ChatActionsSheet';
 import { createStyles } from './ChatHeader.styles';
+import { toImageUri } from '@/utils/imageUri';
 
 export interface ChatHeaderProps {
   user: User | null;
@@ -84,12 +85,8 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     );
   };
 
-  // Contacts' photos arrive as base64 `profileImage` (the chat list uses the same field).
-  const headerImageUri = user?.profileImage
-    ? user.profileImage.startsWith('data:')
-      ? user.profileImage
-      : `data:image/jpeg;base64,${user.profileImage}`
-    : user?.avatar || null;
+  // Contacts' photos arrive as a storage URL in `profileImage` (the chat list uses the same field).
+  const headerImageUri = toImageUri(user?.profileImage) || user?.avatar || null;
 
   return (
     <View style={styles.container}>
@@ -114,7 +111,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
               <Ionicons
                 name="notifications-off-outline"
                 size={14}
-                color={theme.isDark ? '#9CA3AF' : '#6B7280'}
+                color={theme.isDark ? '#A6ACC8' : '#6B7280'}
                 style={{ marginTop: 1 }}
               />
             )}

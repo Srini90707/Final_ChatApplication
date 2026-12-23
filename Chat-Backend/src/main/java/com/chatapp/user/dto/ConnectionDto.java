@@ -19,10 +19,10 @@ public class ConnectionDto {
     private String id;
     private String senderId;
     private String senderName;
-    private byte[] senderProfileImage;
+    private String senderProfileImage;
     private String receiverId;
     private String receiverName;
-    private byte[] receiverProfileImage;
+    private String receiverProfileImage;
     private ConnectionStatus status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

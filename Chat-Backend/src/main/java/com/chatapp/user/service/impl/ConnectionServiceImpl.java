@@ -378,7 +378,7 @@ public class ConnectionServiceImpl implements ConnectionService {
             content.add(DiscoverUserDto.builder()
                     .number(u.getNumber())
                     .name(u.getName())
-                    .profileImage(u.getProfileImage())
+                    .profileImage(u.getProfileImageUrl())
                     .connectionStatus(status)
                     .connectionId(connectionId)
                     .build());

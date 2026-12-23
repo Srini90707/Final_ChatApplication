@@ -13,7 +13,7 @@ public class QrClaimResponseDto {
     private String connectionId;
     private String targetUserId;
     private String targetUserName;
-    private byte[] targetProfileImage;
+    private String targetProfileImage;
     private boolean instantConnect;
     private String message;
 }

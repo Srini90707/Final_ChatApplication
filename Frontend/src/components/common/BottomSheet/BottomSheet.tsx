@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Dimensions,
   Modal,
   Pressable,
   StyleSheet,
@@ -9,9 +10,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
+  Easing,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,7 +35,15 @@ export interface BottomSheetProps {
   subtitle?: string;
   options?: BottomSheetOption[];
   children?: React.ReactNode;
+  /** Show the full-width Cancel button at the bottom (default true). */
+  showCancel?: boolean;
+  /** Optional element rendered at the right of a left-aligned header. */
+  headerRight?: React.ReactNode;
+  /** Header alignment (default 'center'). */
+  headerAlign?: 'center' | 'left';
 }
+
+const OFFSCREEN = Dimensions.get('window').height;
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   visible,
@@ -42,21 +52,42 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   subtitle,
   options,
   children,
+  showCancel = true,
+  headerRight,
+  headerAlign = 'center',
 }) => {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const translateY = useSharedValue(400);
+  const translateY = useSharedValue(OFFSCREEN);
   const opacity = useSharedValue(0);
+  // Stay mounted while the closing animation runs, so the sheet slides
+  // away smoothly instead of vanishing.
+  const [mounted, setMounted] = useState(visible);
+  // Opening mounts the sheet in the same render (state adjusted from a prop change).
+  if (visible && !mounted) {
+    setMounted(true);
+  }
 
   useEffect(() => {
     if (visible) {
-      opacity.value = withTiming(1, { duration: 200 });
-      translateY.value = withSpring(0, { damping: 20, stiffness: 250 });
-    } else {
-      opacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(400, { duration: 200 });
+      // Smooth ease-out slide, no spring overshoot (the "jump").
+      opacity.value = withTiming(1, { duration: 220 });
+      translateY.value = withTiming(0, {
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else if (mounted) {
+      opacity.value = withTiming(0, { duration: 180 });
+      translateY.value = withTiming(
+        OFFSCREEN,
+        { duration: 200, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) runOnJS(setMounted)(false);
+        }
+      );
     }
-  }, [visible, opacity, translateY]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
   const animatedBackdropStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -66,13 +97,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     transform: [{ translateY: translateY.value }],
   }));
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   return (
     <Modal
       transparent
-      visible={visible}
+      visible={mounted}
       animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
@@ -104,19 +137,37 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           {/* Header Title */}
           {(title || subtitle) && (
-            <View style={styles.header}>
+            <View
+              style={[
+                styles.header,
+                headerAlign === 'left' && styles.headerLeft,
+              ]}
+            >
+              <View style={headerAlign === 'left' ? styles.headerTextLeft : undefined}>
               {title && (
-                <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
+                <Text
+                  style={[
+                    styles.title,
+                    headerAlign === 'left' && styles.textLeft,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
                   {title}
                 </Text>
               )}
               {subtitle && (
                 <Text
-                  style={[styles.subtitle, { color: theme.colors.textSecondary }]}
+                  style={[
+                    styles.subtitle,
+                    headerAlign === 'left' && styles.textLeft,
+                    { color: theme.colors.textSecondary },
+                  ]}
                 >
                   {subtitle}
                 </Text>
               )}
+              </View>
+              {headerAlign === 'left' && headerRight}
             </View>
           )}
 
@@ -133,7 +184,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   (isDestructive ? '#EF4444' : theme.colors.textPrimary);
                 const iconColor =
                   option.color ||
-                  (isDestructive ? '#EF4444' : theme.isDark ? '#9AA0BD' : '#4A5175');
+                  (isDestructive ? '#EF4444' : theme.isDark ? '#A6ACC8' : '#4A5175');
 
                 const iconBgColor = isDestructive
                   ? theme.isDark
@@ -188,6 +239,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           )}
 
           {/* Cancel button */}
+          {showCancel && (
           <TouchableOpacity
             style={[
               styles.cancelButton,
@@ -203,6 +255,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               Cancel
             </Text>
           </TouchableOpacity>
+          )}
         </Animated.View>
       </View>
     </Modal>
@@ -246,6 +299,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 16,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  headerTextLeft: {
+    flex: 1,
+  },
+  textLeft: {
+    textAlign: 'left',
   },
   title: {
     fontSize: 17,

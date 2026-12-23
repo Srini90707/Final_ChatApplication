@@ -55,8 +55,8 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
           style={[
             styles.container,
             {
-              backgroundColor: theme.isDark ? '#111827' : '#FFFFFF',
-              borderColor: theme.isDark ? '#1F2937' : '#E5E7EB',
+              backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
+              borderColor: theme.isDark ? '#1E2339' : '#E5E7EB',
               paddingBottom: Math.max(insets.bottom, 16),
             },
           ]}
@@ -64,7 +64,7 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
         >
           {/* Handle bar */}
           <View style={styles.handleContainer}>
-            <View style={[styles.handleBar, { backgroundColor: theme.isDark ? '#374151' : '#D1D5DB' }]} />
+            <View style={[styles.handleBar, { backgroundColor: theme.isDark ? '#3A4063' : '#D1D5DB' }]} />
           </View>
 
           {/* Header */}
@@ -93,7 +93,7 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
                       backgroundColor: isSelected
                         ? theme.isDark ? 'rgba(84, 101, 240, 0.12)' : '#EEF0FE'
                         : 'transparent',
-                      borderColor: isSelected ? '#5465F0' : theme.isDark ? '#1F2937' : '#F3F4F6',
+                      borderColor: isSelected ? '#5465F0' : theme.isDark ? '#1E2339' : '#F3F4F6',
                     },
                   ]}
                   onPress={() => setSelectedDuration(opt.id)}
@@ -125,7 +125,7 @@ export const MuteDurationModal: React.FC<MuteDurationModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.cancelBtn,
-                { backgroundColor: theme.isDark ? '#1F2937' : '#F3F4F6' },
+                { backgroundColor: theme.isDark ? '#1E2339' : '#F3F4F6' },
               ]}
               onPress={onClose}
               activeOpacity={0.75}

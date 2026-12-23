@@ -29,7 +29,7 @@ export const EmptyOnlineState: React.FC<EmptyOnlineStateProps> = ({
         <Ionicons
           name="people-outline"
           size={34}
-          color={isDark ? '#9AA0BD' : '#646B8C'}
+          color={isDark ? '#A6ACC8' : '#646B8C'}
         />
         {/* Clean green status indicator dot */}
         <View style={styles.onlineDot} />

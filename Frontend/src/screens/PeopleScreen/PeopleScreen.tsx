@@ -777,7 +777,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
             ListEmptyComponent={renderEmpty(
               'people-outline',
               '#5465F0',
-              theme.isDark ? '#111C35' : '#ECEFFD',
+              theme.isDark ? '#171B2E' : '#ECEFFD',
               q ? 'No matching people' : 'No new people to discover',
               q ? `No one found matching "${q}"` : 'Everyone you know is already in Chats. New people will appear here.'
             )}

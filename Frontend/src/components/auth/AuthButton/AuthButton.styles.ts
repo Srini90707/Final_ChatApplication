@@ -20,7 +20,7 @@ export const createStyles = (theme: Theme) =>
     },
     disabledInner: {
       flex: 1,
-      backgroundColor: theme.isDark ? '#1E2D4A' : '#E3E6F2',
+      backgroundColor: theme.isDark ? '#272D46' : '#E3E6F2',
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 26,
