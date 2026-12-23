@@ -450,6 +450,8 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
         setOutgoingRequests(prevOutgoing);
         setDiscoverUsers(prevDiscover);
         Alert.alert(failTitle, errorMessage(err, 'Please check your connection and try again.'));
+        // The other person may have acted first (accepted, cancelled): show the real state.
+        loadData();
       } finally {
         setRowBusy(id, false);
       }
@@ -588,6 +590,9 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
   ) => {
     const isOn = activeTab === tab;
     const count = totals[tab];
+    // Explore loads one page at a time: say "30+" rather than a total that isn't one.
+    const more = tab === 'all' && discoverHasMore;
+    const countLabel = count > 99 ? '99+' : `${count}${more ? '+' : ''}`;
     return (
       <TouchableOpacity
         style={styles.tabButton}
@@ -602,7 +607,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
             <Text style={styles.tabTextActive}>{label}</Text>
             {count > 0 && (
               <View style={[styles.tabCountBadge, styles.tabCountBadgeActive]}>
-                <Text style={styles.tabCountTextActive}>{count > 99 ? '99+' : count}</Text>
+                <Text style={styles.tabCountTextActive}>{countLabel}</Text>
               </View>
             )}
           </LinearGradient>
@@ -612,7 +617,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
             {count > 0 && (
               <View style={[styles.tabCountBadge, { backgroundColor: inactiveCountBg }]}>
                 <Text style={[styles.tabCountText, { color: inactiveCountColor }]}>
-                  {count > 99 ? '99+' : count}
+                  {countLabel}
                 </Text>
               </View>
             )}

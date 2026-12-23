@@ -4,6 +4,7 @@ import com.chatapp.common.AfterCommit;
 import com.chatapp.user.dto.ConnectionDto;
 import com.chatapp.user.entity.User;
 import com.chatapp.user.entity.UserConnection;
+import com.chatapp.user.enums.ConnectionStatus;
 import com.chatapp.user.exception.UserNotFoundException;
 import com.chatapp.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -114,7 +115,11 @@ public class ConnectionHelper {
                 .receiverName(receiver != null && receiver.getName() != null && !receiver.getName().isBlank() ? receiver.getName() : "Contact")
                 .receiverProfileImage(receiver != null ? receiver.getProfileImageUrl() : null)
                 .status(connection.getStatus())
-                .createdAt(connection.getCreatedAt() != null ? connection.getCreatedAt() : LocalDateTime.now())
+                // A pending request shows when it was (re)sent: a request sent again after a decline
+                // reuses the old row, whose created_at is the first request's date.
+                .createdAt(connection.getStatus() == ConnectionStatus.PENDING && connection.getUpdatedAt() != null
+                        ? connection.getUpdatedAt()
+                        : connection.getCreatedAt() != null ? connection.getCreatedAt() : LocalDateTime.now())
                 .updatedAt(connection.getUpdatedAt() != null ? connection.getUpdatedAt() : LocalDateTime.now())
                 .build();
     }

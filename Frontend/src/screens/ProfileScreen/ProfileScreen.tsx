@@ -116,7 +116,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const isDark = theme.isDark;
 
   const iconColor = '#5465F0';
-  const chevronColor = isDark ? '#7C83A6' : '#B4B9D2';
+  const chevronColor = isDark ? '#565D80' : '#B4B9D2';
 
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
@@ -471,7 +471,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
   const initials = getInitials(user.name);
 
   /** Soft tinted background for a coloured icon, in light and dark mode. */
-  const tint = (hex: string, lightBg: string) => (isDark ? `${hex}2E` : lightBg);
+  const tint = (hex: string, lightBg: string) => (isDark ? `${hex}24` : lightBg);
 
   type Tile = {
     key: string;
@@ -608,7 +608,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
         {/* 1. Profile hero card */}
         <LinearGradient
-          colors={isDark ? ['#4352D8', '#6553D6'] : ['#5465F0', '#7C6CF2']}
+          colors={isDark ? ['#2F3AA8', '#4B36A6'] : ['#5465F0', '#7C6CF2']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
@@ -642,7 +642,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
                 accessibilityRole="button"
                 accessibilityLabel="Update photo"
               >
-                <Ionicons name="camera" size={12} color="#5465F0" />
+                <Ionicons name="camera" size={12} color={isDark ? '#3B45B5' : '#5465F0'} />
               </PressableScale>
             </View>
 
@@ -707,7 +707,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
 
         {/* 5. Footer */}
         <View style={styles.footerContainer}>
-          <Ionicons name="chatbubbles-outline" size={12} color={isDark ? '#7C83A6' : '#9AA0BD'} />
+          <Ionicons name="chatbubbles-outline" size={12} color={isDark ? '#5F6688' : '#9AA0BD'} />
           <Text style={styles.footerText}>ChatApp v1.0.0</Text>
         </View>
       </ScrollView>

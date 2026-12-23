@@ -65,11 +65,14 @@ export const createStyles = (theme: Theme) => {
       paddingHorizontal: 16,
       paddingVertical: 20,
       overflow: 'hidden',
+      borderWidth: isDark ? 1 : 0,
+      borderColor: 'rgba(255, 255, 255, 0.10)',
       shadowColor: '#5465F0',
       shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: isDark ? 0.4 : 0.3,
+      shadowOpacity: isDark ? 0.35 : 0.3,
       shadowRadius: 16,
-      elevation: 8,
+      // Android draws elevation as a grey halo that looks muddy on a dark background.
+      elevation: isDark ? 0 : 8,
     },
     heroBlob: {
       position: 'absolute',
@@ -99,9 +102,9 @@ export const createStyles = (theme: Theme) => {
       width: 72,
       height: 72,
       borderRadius: 36,
-      backgroundColor: 'rgba(255, 255, 255, 0.22)',
-      borderWidth: 2.5,
-      borderColor: 'rgba(255, 255, 255, 0.85)',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.22)',
+      borderWidth: isDark ? 2 : 2.5,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.85)',
       alignItems: 'center',
       justifyContent: 'center',
       overflow: 'hidden',
@@ -168,7 +171,9 @@ export const createStyles = (theme: Theme) => {
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 12,
-      backgroundColor: 'rgba(255, 255, 255, 0.18)',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.18)',
+      borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+      borderColor: 'rgba(255, 255, 255, 0.18)',
     },
     heroChipText: {
       fontSize: 11.5,
@@ -186,16 +191,16 @@ export const createStyles = (theme: Theme) => {
     },
     tile: {
       flex: 1,
-      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
+      backgroundColor: isDark ? '#151929' : '#FFFFFF',
       borderRadius: 20,
       padding: 14,
       borderWidth: 1,
-      borderColor: isDark ? '#272D46' : '#EEF0F8',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.07)' : '#EEF0F8',
       shadowColor: '#1F2440',
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.25 : 0.06,
+      shadowOpacity: isDark ? 0 : 0.06,
       shadowRadius: 10,
-      elevation: 3,
+      elevation: isDark ? 0 : 3,
     },
     tileIcon: {
       width: 44,
@@ -212,7 +217,7 @@ export const createStyles = (theme: Theme) => {
     },
     tileSubtitle: {
       fontSize: 12,
-      color: isDark ? '#A6ACC8' : '#646B8C',
+      color: isDark ? '#9198B8' : '#646B8C',
       marginTop: 2,
     },
 
@@ -222,7 +227,7 @@ export const createStyles = (theme: Theme) => {
       fontWeight: '700',
       letterSpacing: 0.8,
       textTransform: 'uppercase',
-      color: isDark ? '#8C93B4' : '#9AA0BD',
+      color: isDark ? '#6F7699' : '#9AA0BD',
       marginHorizontal: 26,
       marginTop: 20,
       marginBottom: 8,
@@ -230,17 +235,17 @@ export const createStyles = (theme: Theme) => {
 
     /* Account list card */
     card: {
-      backgroundColor: isDark ? '#171B2E' : '#FFFFFF',
+      backgroundColor: isDark ? '#151929' : '#FFFFFF',
       borderRadius: 20,
       marginHorizontal: 16,
       paddingHorizontal: 14,
       borderWidth: 1,
-      borderColor: isDark ? '#272D46' : '#EEF0F8',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.07)' : '#EEF0F8',
       shadowColor: '#1F2440',
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.25 : 0.06,
+      shadowOpacity: isDark ? 0 : 0.06,
       shadowRadius: 10,
-      elevation: 3,
+      elevation: isDark ? 0 : 3,
     },
     menuItem: {
       flexDirection: 'row',
@@ -249,7 +254,7 @@ export const createStyles = (theme: Theme) => {
     },
     menuDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: isDark ? '#272D46' : '#E3E6F2',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E3E6F2',
       marginLeft: 54,
     },
     menuIconContainer: {
@@ -270,45 +275,47 @@ export const createStyles = (theme: Theme) => {
     },
     menuSubtitle: {
       fontSize: 12.5,
-      color: isDark ? '#A6ACC8' : '#646B8C',
+      color: isDark ? '#9198B8' : '#646B8C',
       marginTop: 2,
     },
     trailingBadge: {
       paddingHorizontal: 10,
       paddingVertical: 3,
       borderRadius: 10,
-      backgroundColor: isDark ? '#1E2339' : '#F1F2F9',
+      backgroundColor: isDark ? 'rgba(84, 101, 240, 0.18)' : '#F1F2F9',
       marginRight: 6,
     },
     trailingBadgeText: {
       fontSize: 12,
       fontWeight: '700',
-      color: isDark ? '#C7CBE0' : '#4A5175',
+      color: isDark ? '#AEB6FF' : '#4A5175',
     },
 
     /* Log Out */
     logoutCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FFFFFF',
+      // Opaque in dark mode: a translucent fill plus Android elevation lets the shadow show
+      // through as a dark rectangle inside the card.
+      backgroundColor: isDark ? '#1C1524' : '#FFFFFF',
       borderRadius: 20,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(239, 68, 68, 0.28)' : '#FDE2E2',
+      borderColor: isDark ? 'rgba(248, 113, 113, 0.22)' : '#FDE2E2',
       marginHorizontal: 16,
       marginTop: 16,
       paddingVertical: 12,
       paddingHorizontal: 14,
       shadowColor: '#EF4444',
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.15 : 0.06,
+      shadowOpacity: isDark ? 0 : 0.06,
       shadowRadius: 10,
-      elevation: 2,
+      elevation: isDark ? 0 : 2,
     },
     logoutIconContainer: {
       width: 40,
       height: 40,
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.22)' : '#FDECEC',
+      backgroundColor: isDark ? 'rgba(248, 113, 113, 0.14)' : '#FDECEC',
       alignItems: 'center',
       justifyContent: 'center',
       marginRight: 14,
@@ -332,7 +339,7 @@ export const createStyles = (theme: Theme) => {
     footerText: {
       fontSize: 11.5,
       fontWeight: '600',
-      color: isDark ? '#7C83A6' : '#9AA0BD',
+      color: isDark ? '#5F6688' : '#9AA0BD',
     },
 
     /* Modals (Theme, Edit Name, Photo, Status, Blocked) */

@@ -14,5 +14,6 @@ export * from './GradientButton/GradientButton';
 export * from './FilterChip/FilterChip';
 export * from './FAB/FAB';
 export * from './BottomSheet/BottomSheet';
+export * from './ConfirmDialog/ConfirmDialog';
 export * from './AtmosphericBackground/AtmosphericBackground';
 export * from './SplashScreen/SplashScreen';

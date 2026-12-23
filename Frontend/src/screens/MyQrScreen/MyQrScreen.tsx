@@ -18,8 +18,9 @@ import QRCode from 'react-native-qrcode-svg';
 
 import { useTheme } from '@/theme';
 import { useAuth } from '@/hooks/useAuth';
-import { AtmosphericBackground, Avatar, Loading } from '@/components/common';
+import { AtmosphericBackground, Avatar, ConfirmDialog, Loading } from '@/components/common';
 import { qrApi } from '@/services/connection/qrApi';
+import { API_BASE } from '@/config/api';
 import { QrTokenDto } from '@/types/connection';
 import { createStyles } from './MyQrScreen.styles';
 
@@ -38,6 +39,8 @@ export const MyQrScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdatingSettings, setIsUpdatingSettings] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [showRegenerateDialog, setShowRegenerateDialog] = useState(false);
+  const [justRegenerated, setJustRegenerated] = useState(false);
 
   const fetchQrToken = useCallback(async () => {
     try {
@@ -74,38 +77,37 @@ export const MyQrScreen: React.FC = () => {
     }
   };
 
-  const handleRegenerate = () => {
-    Alert.alert(
-      'Regenerate QR Code?',
-      'Your previous QR code will immediately stop working. Anyone with the old code will no longer be able to connect with you.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Regenerate',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setIsRegenerating(true);
-              const refreshed = await qrApi.regenerateToken();
-              setQrData(refreshed);
-              Alert.alert('Success', 'New QR code created! Old codes have been revoked.');
-            } catch (error) {
-              console.error('Failed to regenerate QR code:', error);
-              Alert.alert('Error', 'Failed to regenerate QR code.');
-            } finally {
-              setIsRegenerating(false);
-            }
-          },
-        },
-      ]
-    );
+  const handleConfirmRegenerate = async () => {
+    try {
+      setIsRegenerating(true);
+      const refreshed = await qrApi.regenerateToken();
+      setQrData(refreshed);
+      setShowRegenerateDialog(false);
+      setJustRegenerated(true);
+    } catch (error) {
+      console.error('Failed to regenerate QR code:', error);
+      setShowRegenerateDialog(false);
+      Alert.alert('Error', 'Failed to regenerate QR code.');
+    } finally {
+      setIsRegenerating(false);
+    }
   };
 
+  // The "new code ready" note under the QR fades back to the normal hint after a few seconds.
+  useEffect(() => {
+    if (!justRegenerated) return;
+    const t = setTimeout(() => setJustRegenerated(false), 3500);
+    return () => clearTimeout(t);
+  }, [justRegenerated]);
+
   const handleShare = async () => {
-    if (!qrData?.qrLink) return;
+    if (!qrData?.token) return;
+    // Messaging apps only make http(s) links tappable, never chatapp://. The server's /invite
+    // page opens the app on the add-contact screen.
+    const inviteUrl = `${API_BASE.replace(/\/+$/, '')}/invite?t=${encodeURIComponent(qrData.token)}`;
     try {
       await Share.share({
-        message: `Connect with me on ChatApp! Add me directly using this link:\n${qrData.qrLink}`,
+        message: `Connect with me on ChatApp! Tap to add me:\n${inviteUrl}`,
         title: 'Add me on ChatApp',
       });
     } catch (error) {
@@ -199,9 +201,14 @@ export const MyQrScreen: React.FC = () => {
             )}
           </View>
 
-          <Text style={styles.qrHint}>
-            Scan with ChatApp to connect with me
-          </Text>
+          {justRegenerated ? (
+            <View style={styles.successHint}>
+              <Ionicons name="checkmark-circle" size={15} color="#22C55E" />
+              <Text style={styles.successHintText}>New code ready · old codes revoked</Text>
+            </View>
+          ) : (
+            <Text style={styles.qrHint}>Scan with ChatApp to connect with me</Text>
+          )}
         </View>
 
         {/* Instant Connect Settings Card */}
@@ -247,21 +254,27 @@ export const MyQrScreen: React.FC = () => {
 
           <TouchableOpacity
             style={styles.regenerateButton}
-            onPress={handleRegenerate}
+            onPress={() => setShowRegenerateDialog(true)}
             disabled={isRegenerating}
             activeOpacity={0.7}
           >
-            {isRegenerating ? (
-              <ActivityIndicator size="small" color={theme.colors.textSecondary} style={styles.regeneratingIndicator} />
-            ) : (
-              <Ionicons name="refresh-outline" size={16} color={theme.colors.textSecondary} />
-            )}
-            <Text style={styles.regenerateText}>
-              {isRegenerating ? 'Regenerating...' : 'Regenerate QR Code'}
-            </Text>
+            <Ionicons name="refresh-outline" size={16} color={theme.colors.textSecondary} />
+            <Text style={styles.regenerateText}>Regenerate QR Code</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <ConfirmDialog
+        visible={showRegenerateDialog}
+        icon="refresh"
+        destructive
+        title="Regenerate QR code?"
+        message="Your current QR code and invite link will stop working right away. Anyone with the old code won't be able to connect with you."
+        confirmText="Regenerate"
+        loading={isRegenerating}
+        onConfirm={handleConfirmRegenerate}
+        onCancel={() => setShowRegenerateDialog(false)}
+      />
     </SafeAreaView>
   );
 };

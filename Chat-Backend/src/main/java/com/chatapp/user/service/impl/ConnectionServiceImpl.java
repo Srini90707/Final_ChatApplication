@@ -94,13 +94,15 @@ public class ConnectionServiceImpl implements ConnectionService {
                     sender.getNumber()
             );
         } else if (connection.getStatus() == ConnectionStatus.ACCEPTED) {
+            // The target had already asked the sender, so the sender's request completed theirs:
+            // the target is the one to tell (the sender is the person tapping right now).
             connectionHelper.notifyUser(sender.getNumber(), dto);
             pushNotificationService.sendConnectionNotification(
-                    sender.getNumber(),
+                    target.getNumber(),
                     "Request Accepted",
-                    target.getName() + " accepted your chat request! Start chatting now.",
+                    sender.getName() + " accepted your chat request! Start chatting now.",
                     "REQUEST_ACCEPTED",
-                    target.getNumber()
+                    sender.getNumber()
             );
         }
 
@@ -120,6 +122,11 @@ public class ConnectionServiceImpl implements ConnectionService {
         if (connection.getStatus() == ConnectionStatus.ACCEPTED) {
             User sender = connectionHelper.findUserOrThrow(connection.getSenderId());
             return connectionHelper.toDto(connection, sender, currentUser);
+        }
+        // Only a pending request can be accepted. Otherwise a blocked user (the receiver of a BLOCKED
+        // row, whose id they are sent) could "accept" the block away, or a cancelled request be revived.
+        if (connection.getStatus() != ConnectionStatus.PENDING) {
+            throw new IllegalStateException("This request is no longer available");
         }
 
         connection.setStatus(ConnectionStatus.ACCEPTED);
@@ -157,6 +164,14 @@ public class ConnectionServiceImpl implements ConnectionService {
             User sender = connectionHelper.findUserOrThrow(connection.getSenderId());
             User receiver = connectionHelper.findUserOrThrow(connection.getReceiverId());
             return connectionHelper.toDto(connection, sender, receiver);
+        }
+        // Decline / cancel applies to pending requests only: it must not lift a block (either side
+        // could otherwise call it with the block's id) or silently end an accepted friendship.
+        if (connection.getStatus() == ConnectionStatus.ACCEPTED) {
+            throw new IllegalStateException("You are already connected with this user");
+        }
+        if (connection.getStatus() != ConnectionStatus.PENDING) {
+            throw new IllegalStateException("This request is no longer available");
         }
 
         connection.setStatus(ConnectionStatus.REJECTED);
@@ -282,6 +297,7 @@ public class ConnectionServiceImpl implements ConnectionService {
         Map<String, User> senders = loadUsersByNumber(incoming.stream().map(UserConnection::getSenderId).toList());
         return incoming.stream()
                 .map(c -> connectionHelper.toDto(c, senders.get(c.getSenderId()), currentUser))
+                .sorted(NEWEST_REQUEST_FIRST)
                 .collect(Collectors.toList());
     }
 
@@ -300,8 +316,13 @@ public class ConnectionServiceImpl implements ConnectionService {
         Map<String, User> receivers = loadUsersByNumber(outgoing.stream().map(UserConnection::getReceiverId).toList());
         return outgoing.stream()
                 .map(c -> connectionHelper.toDto(c, currentUser, receivers.get(c.getReceiverId())))
+                .sorted(NEWEST_REQUEST_FIRST)
                 .collect(Collectors.toList());
     }
+
+    /** Newest (re)sent request first; the DTO's createdAt is the time the request was last sent. */
+    private static final Comparator<ConnectionDto> NEWEST_REQUEST_FIRST = Comparator.comparing(
+            ConnectionDto::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()));
 
     @Override
     @Transactional(readOnly = true)

@@ -64,6 +64,8 @@ public class SecurityConfig {
                         .requestMatchers("/ws/**", "/ws", "/ws-sockjs/**", "/ws-sockjs").permitAll()
 
                         .requestMatchers("/health").permitAll()
+                        // Landing page for shared invite links (opens the app; the token is claimed in-app).
+                        .requestMatchers(HttpMethod.GET, "/invite").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
 
