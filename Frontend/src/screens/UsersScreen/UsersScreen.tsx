@@ -16,6 +16,7 @@ import {
 } from '@/components/chat';
 import { AtmosphericBackground, ChatSkeletonList, ErrorView } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
+import { ReliableCallsPrompt } from '@/components/call/ReliableCallsPrompt';
 import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -142,6 +143,9 @@ export const UsersScreen: React.FC<UsersScreenProps> = ({
 
       {/* Global Active Safety Session Banner */}
       <MeetSafeActiveBanner />
+
+      {/* Themed "let calls ring when the app is closed" questions (asked once per install) */}
+      <ReliableCallsPrompt />
 
       {/* Seamless Modern Header */}
       <View style={styles.header}>

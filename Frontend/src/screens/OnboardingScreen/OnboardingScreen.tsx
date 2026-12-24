@@ -19,6 +19,16 @@ import { storageService } from '@/services/storage/storageService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { createStyles } from './OnboardingScreen.styles';
 
+/**
+ * The artworks (682 x 1024) carry their own mock status bar at the top and a baked-in title, page
+ * dots and buttons at the bottom, which duplicated the real ones on this screen. Only the
+ * illustration band between these rows is shown.
+ */
+const ART_WIDTH = 682;
+const ART_HEIGHT = 1024;
+const ART_TOP = 60;
+const ART_BOTTOM = 740;
+
 const SLIDES = [
   {
     id: '1',
@@ -48,9 +58,11 @@ export const OnboardingScreen: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 
-  // Scaled down hero image dimensions
-  const cardWidth = Math.min(width * 0.78, 310);
-  const cardHeight = Math.min(height * 0.46, 370);
+  // A near-square card showing only the illustration band of the artwork; small and short
+  // screens shrink it so the text and buttons always fit.
+  const cardWidth = Math.min(width - 48, 360, height * 0.48);
+  const artScale = cardWidth / ART_WIDTH;
+  const cardHeight = (ART_BOTTOM - ART_TOP) * artScale;
 
   const handleFinish = async () => {
     try {
@@ -96,33 +108,6 @@ export const OnboardingScreen: React.FC = () => {
       {/* Diffuse Watercolor Ambient Background */}
       <AtmosphericBackground />
 
-      {/* Top Header: Brand Badge & Skip Button */}
-      <View style={styles.header}>
-        <View style={styles.brandBadge}>
-          <Ionicons name="chatbubbles" size={15} color={theme.colors.primary} />
-          <Text style={styles.brandBadgeText}>S Chat</Text>
-        </View>
-
-        {activeIndex < SLIDES.length - 1 ? (
-          <TouchableOpacity
-            style={styles.skipBtn}
-            onPress={handleFinish}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Skip onboarding"
-          >
-            <Text style={styles.skipBtnText}>Skip</Text>
-            <Ionicons
-              name="chevron-forward"
-              size={14}
-              color={theme.colors.textSecondary}
-            />
-          </TouchableOpacity>
-        ) : (
-          <View style={{ width: 40 }} />
-        )}
-      </View>
-
       {/* Central Hero Slider */}
       <View style={styles.pagerContainer}>
         <FlatList
@@ -148,7 +133,13 @@ export const OnboardingScreen: React.FC = () => {
                 >
                   <Image
                     source={item.image}
-                    style={styles.image}
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: -ART_TOP * artScale,
+                      width: cardWidth,
+                      height: ART_HEIGHT * artScale,
+                    }}
                     resizeMode="cover"
                     accessibilityLabel={`${item.title} - ${item.subtitle}`}
                   />

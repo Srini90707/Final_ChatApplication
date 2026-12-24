@@ -8,60 +8,6 @@ export const createStyles = (theme: Theme) =>
       backgroundColor: 'transparent',
     },
 
-    // Top Navigation Header
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingTop: 8,
-      paddingBottom: 4,
-      zIndex: 10,
-    },
-    brandBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      borderRadius: theme.radius.full,
-      borderWidth: 1,
-      borderColor: theme.isDark ? '#272D46' : '#ECEEF7',
-      gap: 6,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: theme.isDark ? 0.25 : 0.05,
-      shadowRadius: 4,
-      elevation: 1,
-    },
-    brandBadgeText: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: theme.colors.primary,
-      letterSpacing: 0.2,
-    },
-    skipBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      borderRadius: theme.radius.full,
-      backgroundColor: theme.isDark ? '#171B2E' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: theme.isDark ? '#272D46' : '#ECEEF7',
-      gap: 4,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: theme.isDark ? 0.25 : 0.05,
-      shadowRadius: 4,
-      elevation: 1,
-    },
-    skipBtnText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.colors.textSecondary,
-    },
-
     // Pager & Slides
     pagerContainer: {
       flex: 1,
@@ -81,9 +27,9 @@ export const createStyles = (theme: Theme) =>
     },
     ambientGlow: {
       position: 'absolute',
-      width: 260,
-      height: 260,
-      borderRadius: 130,
+      width: 300,
+      height: 300,
+      borderRadius: 150,
       backgroundColor: theme.isDark ? 'rgba(84, 101, 240, 0.16)' : 'rgba(84, 101, 240, 0.10)',
     },
     heroCard: {
@@ -97,34 +43,28 @@ export const createStyles = (theme: Theme) =>
       shadowRadius: 20,
       elevation: 8,
       overflow: 'hidden',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    image: {
-      width: '100%',
-      height: '100%',
     },
 
     // Slide Typography Block Below Image
     textContainer: {
       alignItems: 'center',
       paddingHorizontal: 24,
-      marginTop: 22,
+      marginTop: 32,
     },
     slideTitle: {
-      fontSize: 24,
+      fontSize: 27,
       fontWeight: '800',
       color: theme.colors.textPrimary,
       textAlign: 'center',
       letterSpacing: -0.4,
     },
     slideSubtitle: {
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: 15,
+      lineHeight: 22,
       color: theme.colors.textSecondary,
       textAlign: 'center',
-      marginTop: 8,
-      maxWidth: 320,
+      marginTop: 10,
+      maxWidth: 300,
     },
 
     // Bottom Navigation Bar
