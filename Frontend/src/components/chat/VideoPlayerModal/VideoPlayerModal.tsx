@@ -2,7 +2,8 @@ import React, { useEffect, useMemo } from 'react';
 import { Modal, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { toVideoSource } from '@/services/media/mediaService';
 import { styles } from './VideoPlayerModal.styles';
 
@@ -21,6 +22,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 }) => {
   // Same cached source as the inline preview, so playback starts from the bytes already on disk.
   const source = useMemo(() => toVideoSource(videoUrl), [videoUrl]);
+  const insets = useSafeAreaInsets();
   const player = useVideoPlayer(source, (p) => {
     p.loop = false;
   });
@@ -51,15 +53,20 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   return (
     <Modal
       visible={visible}
-      transparent={false}
+      // Transparent over its own black overlay: an opaque Modal shows the window's default
+      // background for a frame before the player draws (a white flash on opening).
+      transparent
       animationType="fade"
       onRequestClose={handleClose}
+      // Both flags: on edge-to-edge Android a Modal without them is laid out in a different window
+      // shape than the app, so the screen jumps/blinks when it opens and closes.
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <StatusBar style="light" />
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { paddingBottom: insets.bottom }]}>
         {/* Top Header Bar */}
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 8 }]}>
           <TouchableOpacity
             style={styles.closeBtn}
             onPress={handleClose}

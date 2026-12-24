@@ -10,7 +10,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheet, BottomSheetOption } from '@/components/common';
 import { formatFileSize, getAttachmentUrl } from '@/services/media/mediaService';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -20,6 +20,9 @@ import { haptics } from '@/utils/haptics';
 import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { AudioMessagePlayer } from '../AudioMessagePlayer';
 import { VideoMessagePlayer } from '../VideoMessagePlayer';
+import { LocationCard, MAPS_LINK_REGEX } from '../LocationCard';
+import { CallLogBubble } from '../CallLogBubble';
+import { parseCallLog } from '@/utils/callLog';
 import { DeleteMessageModal } from '../DeleteMessageModal/DeleteMessageModal';
 import { useDecryptedMedia } from '@/hooks/useDecryptedMedia';
 import { createStyles } from './MessageBubble.styles';
@@ -36,9 +39,18 @@ export interface MessageBubbleProps {
   onEdit?: (message: Message) => void;
   onDelete?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
   onReply?: (message: Message) => void;
+  /** Reacts with an emoji (the same emoji again removes it). Without it no reaction row is shown. */
+  onReact?: (message: Message, emoji: string) => void;
+  /** Current user's id, to highlight their own reaction. */
+  currentUserId?: string;
   searchQuery?: string;
   isFocusedMatch?: boolean;
+  /** Call entries: call the contact back (same call type). Omitted when calling is not possible. */
+  onCallBack?: (isVideo: boolean) => void;
 }
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const last10 = (value?: string) => (value || '').replace(/\D/g, '').slice(-10);
 
 const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   message,
@@ -48,13 +60,19 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onRetry,
   onEdit,
   onDelete,
+  onReact,
+  currentUserId,
   searchQuery,
   isFocusedMatch = false,
+  onCallBack,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
 
   const [imageError, setImageError] = useState(false);
+  // The sender's own photo renders from the device file; if that file is gone or unreadable, the
+  // bubble switches to the uploaded (decrypted, cached) copy instead of showing an error.
+  const [localFailed, setLocalFailed] = useState(false);
   const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -63,9 +81,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   // from the local id to the server id after sending and re-showed the loading state.)
   React.useEffect(() => {
     setImageError(false);
+    setLocalFailed(false);
   }, [message.attachmentUrl]);
 
   const isDeleted = !!message.isDeleted || message.status === 'deleted';
+  // Server-written call entry ("Missed voice call", "Video call · 4:32"): its text is call data,
+  // not something to copy, edit, react to or search.
+  const callLog = isDeleted ? null : parseCallLog(message);
+  const isCallLog = !!callLog || (message.messageType || '').toLowerCase() === 'call';
 
   const isVideo =
     message.messageType === 'video' ||
@@ -98,7 +121,16 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const autoLoadMedia =
     !isDeleted &&
     (isImage || isAudio || (isVideo && (message.attachmentSize ?? 0) <= AUTO_DOWNLOAD_VIDEO_BYTES));
-  const media = useDecryptedMedia(message, autoLoadMedia);
+  // Also covers a device file that failed while the photo was still uploading: once the upload is
+  // done (key known), the uploaded copy is used instead of staying on the error state.
+  const canUseUploadedCopy = !!message.localUri && !!message.mediaKey && !!message.attachmentUrl;
+  const useUploadedCopy = localFailed && canUseUploadedCopy;
+  const media = useDecryptedMedia(message, autoLoadMedia, useUploadedCopy);
+  const showImageError = imageError || (localFailed && !canUseUploadedCopy);
+  const handleImageError = React.useCallback(() => {
+    if (message.localUri && !localFailed) setLocalFailed(true);
+    else setImageError(true);
+  }, [message.localUri, localFailed]);
   // The sender's own attachments render from the device file: no download after sending.
   const mediaSource = media.uri;
   const imageSource = React.useMemo(
@@ -107,18 +139,26 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   );
 
   const renderEncryptedPlaceholder = (kind: 'image' | 'video' | 'audio') => {
+    // While loading only the spinner shows; the label is for the tap-to-load and retry states.
     const label = media.failed
       ? 'Could not load. Tap to retry'
       : media.loading
-        ? 'Decrypting…'
+        ? 'Loading'
         : kind === 'video'
           ? `Tap to download${message.attachmentSize ? ` · ${formatFileSize(message.attachmentSize)}` : ''}`
           : 'Tap to load';
     const icon = media.failed ? 'refresh' : kind === 'video' ? 'download-outline' : kind === 'audio' ? 'mic-outline' : 'image-outline';
-    const mutedColor = isCurrentUser ? 'rgba(255, 255, 255, 0.85)' : theme.colors.textMuted;
+    const mutedColor =
+      isCurrentUser || kind === 'video' ? 'rgba(255, 255, 255, 0.85)' : theme.colors.textMuted;
     return (
       <TouchableOpacity
-        style={kind === 'audio' ? [styles.docCard, { margin: 6 }] : [styles.imageBox, styles.encryptedPlaceholder]}
+        style={
+          kind === 'audio'
+            ? [styles.docCard, { margin: 6 }]
+            : kind === 'video'
+              ? [styles.videoPlaceholder, styles.encryptedPlaceholder]
+              : [styles.imageBox, styles.encryptedPlaceholder]
+        }
         onPress={media.loading ? undefined : media.load}
         activeOpacity={0.8}
         accessibilityRole="button"
@@ -127,11 +167,17 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         {media.loading ? (
           <ActivityIndicator size="small" color={kind === 'audio' ? mutedColor : '#FFFFFF'} />
         ) : (
-          <Ionicons name={icon} size={kind === 'audio' ? 22 : 34} color={kind === 'audio' ? mutedColor : theme.colors.textMuted} />
+          <Ionicons
+            name={icon}
+            size={kind === 'audio' ? 22 : 34}
+            color={kind === 'audio' || kind === 'video' ? mutedColor : theme.colors.textMuted}
+          />
         )}
-        <Text style={[styles.docMeta, { marginTop: kind === 'audio' ? 0 : 8, marginLeft: kind === 'audio' ? 10 : 0, color: mutedColor }]}>
-          {label}
-        </Text>
+        {!media.loading && (
+          <Text style={[styles.docMeta, { marginTop: kind === 'audio' ? 0 : 8, marginLeft: kind === 'audio' ? 10 : 0, color: mutedColor }]}>
+            {label}
+          </Text>
+        )}
       </TouchableOpacity>
     );
   };
@@ -155,7 +201,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     switch (message.status) {
       case 'sending':
-        return <ActivityIndicator size={10} color="rgba(255, 255, 255, 0.85)" />;
+        // A 10px spinner renders as a stray mark on Android; a clock reads clearly as "sending".
+        return <Ionicons name="time-outline" size={12} color="rgba(255, 255, 255, 0.85)" />;
       case 'sent':
         return <Ionicons name="checkmark" size={13} color="rgba(255, 255, 255, 0.8)" />;
       case 'delivered':
@@ -180,7 +227,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
   const actionOptions: BottomSheetOption[] = [];
 
-  if (!!message.text && !isDeleted) {
+  if (!!message.text && !isDeleted && !isCallLog) {
     actionOptions.push({
       label: 'Copy text',
       icon: 'copy-outline',
@@ -195,7 +242,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     });
   }
 
-  if (isCurrentUser && !!message.text && message.messageType !== 'image' && !isDeleted) {
+  if (isCurrentUser && !!message.text && message.messageType !== 'image' && !isDeleted && !isCallLog) {
     actionOptions.push({
       label: 'Edit message',
       icon: 'pencil-outline',
@@ -222,6 +269,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     });
   }
 
+  // Reactions: one per person. Grouped by emoji for the pill under the bubble (most used first).
+  const myReaction = message.reactions?.[last10(currentUserId)];
+  const reactionGroups = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    Object.values(message.reactions || {}).forEach((emoji) => {
+      if (emoji) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [message.reactions]);
+  const reactionTotal = reactionGroups.reduce((sum, [, count]) => sum + count, 0);
+  const canReact =
+    !!onReact && !isDeleted && !isCallLog && message.status !== 'sending' && message.status !== 'failed' &&
+    !message.id.startsWith('local-') && !message.id.startsWith('temp-');
+
   const bubbleRadiusStyle = [
     isCurrentUser ? styles.gradientBubble : styles.incomingBubble,
     isLastInGroup && (isCurrentUser ? styles.tailOutgoing : styles.tailIncoming),
@@ -233,7 +294,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
   const content = (
     <View style={bubbleRadiusStyle}>
-      {isDeleted ? (
+      {callLog ? (
+        <CallLogBubble
+          info={callLog}
+          isOutgoing={isCurrentUser}
+          time={formatMessageTime(message.timestamp)}
+          onCallBack={onCallBack}
+        />
+      ) : isCallLog && !isDeleted ? (
+        // Unreadable call data: never show the raw JSON.
+        <View style={styles.bubbleContent}>
+          <Text style={[styles.messageText, isCurrentUser ? styles.messageTextOutgoing : styles.messageTextIncoming]}>
+            📞 Call
+          </Text>
+        </View>
+      ) : isDeleted ? (
         <View style={styles.bubbleContent}>
           <View style={styles.deletedContainer}>
             <Ionicons
@@ -261,7 +336,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               onPress={() => setIsImageViewerOpen(true)}
               activeOpacity={0.9}
             >
-              {imageError ? (
+              {showImageError ? (
                 <View style={[styles.imageBox, { alignItems: 'center', justifyContent: 'center' }]}>
                   <Ionicons name="image-outline" size={38} color={theme.colors.textMuted} />
                   <Text style={[styles.docMeta, { marginTop: 6, color: theme.colors.textMuted }]}>
@@ -279,7 +354,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     cachePolicy="memory-disk"
                     recyclingKey={message.clientMessageId || message.id}
                     transition={120}
-                    onError={() => setImageError(true)}
+                    onError={handleImageError}
                   />
 
                   {/* Sending Spinner */}
@@ -405,53 +480,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {!!message.text && (
             <View style={[styles.bubbleContent, (isImage || isDoc || isVideo || isAudio) && styles.captionText]}>
               {(() => {
-                const locMatch = message.text.match(/https:\/\/(?:maps\.google\.com\/\?q=[^\s]+|www\.google\.com\/maps[^\s]*)/i);
+                const locMatch = message.text.match(MAPS_LINK_REGEX);
                 if (locMatch) {
-                  const mapUrl = locMatch[0];
-                  return (
-                    <TouchableOpacity
-                      onPress={() => Linking.openURL(mapUrl).catch(() => {})}
-                      activeOpacity={0.8}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}
-                    >
-                      <View
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 18,
-                          backgroundColor: isCurrentUser ? 'rgba(255,255,255,0.2)' : '#EAF1FF',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Ionicons
-                          name="location"
-                          size={19}
-                          color={isCurrentUser ? '#FFFFFF' : '#4F5FE6'}
-                        />
-                      </View>
-                      <View style={{ flexShrink: 1 }}>
-                        <Text
-                          style={{
-                            fontSize: 15,
-                            fontWeight: '600',
-                            color: isCurrentUser ? '#FFFFFF' : '#1F2440',
-                          }}
-                        >
-                          Shared Location
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            color: isCurrentUser ? 'rgba(255,255,255,0.85)' : '#646B8C',
-                            marginTop: 2,
-                          }}
-                        >
-                          Tap to open in Maps
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
+                  return <LocationCard url={locMatch[0]} isOutgoing={isCurrentUser} />;
                 }
                 return (
                   <Text
@@ -562,6 +593,22 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           ) : (
             content
           )}
+          {reactionTotal > 0 && !isDeleted && (
+            <TouchableOpacity
+              style={[styles.reactionPill, isCurrentUser ? styles.reactionPillOutgoing : styles.reactionPillIncoming]}
+              onPress={canReact ? handleLongPress : undefined}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={`Reactions: ${reactionGroups.map(([e, c]) => `${e} ${c}`).join(', ')}`}
+            >
+              {reactionGroups.slice(0, 3).map(([emoji]) => (
+                <Text key={emoji} style={styles.reactionPillEmoji}>
+                  {emoji}
+                </Text>
+              ))}
+              {reactionTotal > 1 && <Text style={styles.reactionPillCount}>{reactionTotal}</Text>}
+            </TouchableOpacity>
+          )}
         </View>
       </TouchableOpacity>
 
@@ -584,21 +631,27 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         onClose={() => setIsActionSheetOpen(false)}
         options={actionOptions}
       >
-        {/* Quick Emoji Reaction Row */}
-        <View style={styles.reactionRow}>
-          {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
-            <TouchableOpacity
-              key={emoji}
-              style={styles.reactionButton}
-              onPress={() => {
-                setIsActionSheetOpen(false);
-              }}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.reactionEmoji}>{emoji}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {/* Quick Emoji Reaction Row (your current reaction is highlighted; tap it again to remove) */}
+        {canReact && (
+          <View style={styles.reactionRow}>
+            {QUICK_REACTIONS.map((emoji) => (
+              <TouchableOpacity
+                key={emoji}
+                style={[styles.reactionButton, myReaction === emoji && styles.reactionButtonSelected]}
+                onPress={() => {
+                  setIsActionSheetOpen(false);
+                  haptics.light();
+                  onReact?.(message, emoji);
+                }}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={myReaction === emoji ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+              >
+                <Text style={styles.reactionEmoji}>{emoji}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </BottomSheet>
       )}
 
@@ -606,7 +659,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       <DeleteMessageModal
         visible={isDeleteModalOpen}
         onClose={() => setIsDeleteModalOpen(false)}
-        canDeleteForEveryone={isCurrentUser}
+        canDeleteForEveryone={isCurrentUser && !isCallLog}
         onDeleteForEveryone={() => onDelete?.(message, 'FOR_EVERYONE')}
         onDeleteForMe={() => onDelete?.(message, 'FOR_ME')}
       />

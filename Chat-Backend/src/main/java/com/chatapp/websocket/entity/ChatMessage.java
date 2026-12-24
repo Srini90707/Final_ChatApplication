@@ -77,4 +77,11 @@ public class ChatMessage {
     @Column(name = "deleted_by_users", columnDefinition = "TEXT")
     @Builder.Default
     private String deletedByUsers = "";
+
+    /**
+     * Emoji reactions as JSON: {"<10-digit user id>": "<emoji>"}, one reaction per user. Null when
+     * the message has none. Column added by MessageReactionsSchemaUpgrade.
+     */
+    @Column(name = "reactions", columnDefinition = "TEXT")
+    private String reactions;
 }

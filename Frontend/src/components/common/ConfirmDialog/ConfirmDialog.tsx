@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Theme, useTheme, useThemedStyles } from '@/theme';
 
 export interface ConfirmDialogProps {
@@ -54,6 +54,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       transparent
       animationType="fade"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={close}
     >
       <Pressable style={styles.overlay} onPress={close}>

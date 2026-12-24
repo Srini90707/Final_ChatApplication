@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { AppButton } from '@/components/common/AppButton/AppButton';
 import { AppInput } from '@/components/common/AppInput/AppInput';
 import {

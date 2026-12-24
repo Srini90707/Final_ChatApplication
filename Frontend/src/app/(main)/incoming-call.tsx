@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import notifee from '@/services/notification/notifeeWrapper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCall } from '@/context/CallContext';
@@ -180,33 +180,24 @@ export default function IncomingCallScreen() {
     }
 
     try {
-      // Validate with server that call is still ringing
-      let result: any = null;
-      try {
-        result = await callService.acceptCall(callId || '');
-      } catch (err) {
-        console.warn('[incoming-call] acceptCall server warning:', err);
-      }
-
-      if (result && (result.type === 'CALL_END' || result.type === 'CALL_REJECT' || result.type === 'ENDED' || result.type === 'DECLINED')) {
+      // acceptCall tells the server (one request, overlapped with starting the call engine) and
+      // joins the call; it reports false when the call already ended. Previously this screen sent
+      // its own accept request first, so answering waited for two server round trips in a row.
+      const joined = await acceptCall({
+        type: 'CALL_OFFER',
+        callId,
+        callerId: callerId || '',
+        callerName: displayName,
+        receiverId: params.receiverId || '',
+        channelName: channelName || '',
+        agoraAppId: agoraAppId || '',
+        agoraToken: agoraToken || '',
+        callType: isVideo ? 'VIDEO' : 'VOICE',
+      });
+      if (!joined) {
         dismissAndClose('Call ended');
         return;
       }
-
-      const callPayload = {
-        ...result,
-        callId: result.callId || callId,
-        callerId: result.callerId || callerId || '',
-        callerName: result.callerName || displayName,
-        receiverId: result.receiverId || params.receiverId || '',
-        channelName: result.channelName || channelName || '',
-        agoraAppId: result.agoraAppId || agoraAppId || '',
-        agoraToken: result.agoraToken || agoraToken || '',
-        callType: (result.callType || (isVideo ? 'VIDEO' : 'VOICE')) as 'VOICE' | 'VIDEO',
-      };
-
-      // Proceed with Agora joining via CallContext
-      await acceptCall(callPayload);
       if (router.canGoBack()) {
         router.back();
       } else {

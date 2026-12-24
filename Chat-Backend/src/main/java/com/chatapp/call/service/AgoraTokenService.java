@@ -16,7 +16,11 @@ public class AgoraTokenService {
     @Value("${app.agora.app-certificate}")
     private String appCertificate;
 
-    private static final int TOKEN_EXPIRATION_IN_SECONDS = 3600;
+    /**
+     * Each call gets a fresh token for its own channel, joined once at the start. With a 1-hour
+     * token, calls were cut off by Agora at the 60-minute mark; 6 hours covers any real call.
+     */
+    private static final int TOKEN_EXPIRATION_IN_SECONDS = 6 * 3600;
 
 
     public String generateToken(String channelName, String userAccount) {

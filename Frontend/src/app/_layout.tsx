@@ -19,6 +19,7 @@ import { MeetSafeProvider } from '@/context/MeetSafeContext';
 import { notificationService } from '@/services/notification/notificationService';
 import { AppThemeProvider, useTheme } from '@/theme';
 import { requestCallPermissions } from '@/utils/callPermissions';
+import { askOnce } from '@/utils/askOnce';
 
 import { requireOptionalNativeModule } from 'expo';
 
@@ -86,9 +87,10 @@ function AppNavigation() {
       if (next === 'active') checkInitialNotification(navigateToChat, navigateToCall);
     });
 
-    // Sequence microphone permission request cleanly after initial screen render
+    // Microphone up front (so an incoming call can be answered at once), but only on the first
+    // launch: after that it is asked when placing or answering a call, not at every app start.
     const timer = setTimeout(() => {
-      requestCallPermissions(false);
+      askOnce('startup_microphone', () => requestCallPermissions(false));
     }, 1000);
 
     return () => {
@@ -117,8 +119,13 @@ function AppNavigation() {
 
   // Native UI (alerts, keyboard, root window) follows the in-app theme
   // instead of the phone's system setting.
+  // Only when it actually differs: on Android each call switches the app's night mode, a
+  // configuration change that redraws every window (a whole-app blink).
   useEffect(() => {
-    Appearance.setColorScheme?.(isDark ? 'dark' : 'light');
+    const scheme = isDark ? 'dark' : 'light';
+    if (Appearance.getColorScheme() !== scheme) {
+      Appearance.setColorScheme?.(scheme);
+    }
     SystemUI.setBackgroundColorAsync(theme.colors.background).catch(() => {});
   }, [isDark, theme]);
 

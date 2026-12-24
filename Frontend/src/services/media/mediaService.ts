@@ -3,7 +3,8 @@ import type { VideoSource } from 'expo-video';
 import { MEDIA_ENDPOINTS } from '@/config/api';
 import { serverConfigService } from '@/services/config/serverConfigService';
 import { apiClient } from '@/services/api/apiClient';
-import { encryptForUpload } from './mediaCrypto';
+import { encryptForUpload, seedDecryptedCache } from './mediaCrypto';
+import { compressVideoForUpload } from './videoCompression';
 import { MessageType } from '@/types/chat';
 
 /** Upload rejected with 401: the caller refreshes the token and retries once. */
@@ -87,6 +88,11 @@ export interface UploadOptions {
 const MIN_UPLOAD_TIMEOUT_MS = 120_000;
 const MIN_UPLOAD_THROUGHPUT_BPS = 32 * 1024;
 
+/** Server limit (spring.servlet.multipart.max-file-size); checked here so a too-large file fails at once. */
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** Share of the progress bar given to compressing a video; the upload fills the rest. */
+const COMPRESS_PROGRESS_SHARE = 40;
+
 const uploadTimeoutMs = (size?: number): number =>
   size && size > 0
     ? Math.max(MIN_UPLOAD_TIMEOUT_MS, Math.ceil((size / MIN_UPLOAD_THROUGHPUT_BPS) * 1000))
@@ -131,8 +137,6 @@ class MediaService {
     mimeType?: string,
     options: UploadOptions = {}
   ): Promise<UploadMediaResult> {
-    // Refresh ahead of expiry so a long upload is not rejected (and re-sent) because of a 401.
-    const token = (await apiClient.getValidAccessToken(UPLOAD_TOKEN_LEEWAY_MS)) || undefined;
     const baseUrl = serverConfigService.getBaseUrl().replace(/\/+$/, '');
     const url = `${baseUrl}${MEDIA_ENDPOINTS.UPLOAD}`;
 
@@ -182,18 +186,59 @@ class MediaService {
 
     const finalMime = cleanMime || 'application/octet-stream';
 
+    // Videos are re-encoded to 720p first: usually ~10x smaller, so encryption, upload and the
+    // receiver's download are all ~10x faster. Progress: compression fills the first part of the bar.
+    const { onProgress } = options;
+    let uploadOptions = options;
+    let compressed: Awaited<ReturnType<typeof compressVideoForUpload>> | null = null;
+    if (isVideo) {
+      compressed = await compressVideoForUpload(uploadUri, options.size, (p) =>
+        onProgress?.(Math.floor((p * COMPRESS_PROGRESS_SHARE) / 100))
+      );
+      if (compressed.uri !== uploadUri) {
+        uploadUri = compressed.uri;
+        cleanFileName = cleanFileName.replace(/\.[^.]+$/, '') + '.mp4';
+        uploadOptions = {
+          size: compressed.size,
+          onProgress: onProgress
+            ? (p) =>
+                onProgress(
+                  COMPRESS_PROGRESS_SHARE + Math.floor((p * (100 - COMPRESS_PROGRESS_SHARE)) / 100)
+                )
+            : undefined,
+        };
+        cleanMime = 'video/mp4';
+      }
+    }
+    // Original type, or video/mp4 once the video was re-encoded.
+    const sendMimeType = cleanMime || finalMime;
+
+    if (uploadOptions.size && uploadOptions.size > MAX_UPLOAD_BYTES) {
+      compressed?.discard();
+      throw new Error('This file is too large to send (max 100 MB).');
+    }
+
     // Photos, videos and voice notes are end-to-end encrypted on the device: the server receives
     // an opaque file and learns neither its content nor its type.
     const mediaType: MessageType | null = isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : null;
-    const encrypted = mediaType ? await encryptForUpload(uploadUri) : null;
+    let encrypted: Awaited<ReturnType<typeof encryptForUpload>> | null = null;
+    try {
+      encrypted = mediaType ? await encryptForUpload(uploadUri) : null;
+    } catch (err) {
+      compressed?.discard();
+      throw err;
+    }
     const sendUri = encrypted ? encrypted.uri : uploadUri;
     const sendName = encrypted ? 'media.enc' : cleanFileName;
-    const sendMime = encrypted ? 'application/octet-stream' : finalMime;
+    const sendMime = encrypted ? 'application/octet-stream' : sendMimeType;
+    // Fetched after compressing/encrypting (which can take a while) and refreshed ahead of expiry,
+    // so a long upload is not rejected (and re-sent) because of a 401.
+    const token = (await apiClient.getValidAccessToken(UPLOAD_TOKEN_LEEWAY_MS)) || undefined;
 
     try {
       let result: UploadMediaResult;
       try {
-        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, token, options);
+        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, token, uploadOptions);
       } catch (err) {
         if (!(err instanceof UploadUnauthorizedError) || !token) throw err;
         // The token was rejected (expired or revoked): refresh once and send again.
@@ -201,19 +246,22 @@ class MediaService {
         if (!refreshed) {
           throw new Error('Your session has expired. Please sign in again.');
         }
-        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, refreshed, options);
+        result = await this.uploadViaXhr(url, sendUri, sendName, sendMime, refreshed, uploadOptions);
       }
       if (!encrypted || !mediaType) return result;
+      // Before the temporary (compressed/optimized) file is discarded below.
+      await seedDecryptedCache(result.fileUrl, sendMimeType, uploadUri);
       return {
         ...result,
         fileName: cleanFileName,
-        fileType: finalMime,
+        fileType: sendMimeType,
         messageType: mediaType,
         mediaKey: encrypted.key,
-        mediaMime: finalMime,
+        mediaMime: sendMimeType,
       };
     } finally {
       encrypted?.discard();
+      compressed?.discard();
     }
   }
 

@@ -149,6 +149,29 @@ class StorageService {
   }
 
   /**
+   * The saved theme mode, read synchronously so the very first frame uses it. Reading it
+   * asynchronously drew the app in light mode first and then switched to dark: a visible flash on
+   * every launch for dark-mode users. Null when none is stored or it cannot be read.
+   */
+  getThemeModeSync(): 'light' | 'dark' | null {
+    try {
+      let stored: string | null | undefined = this.memo.get(STORAGE_KEYS.THEME_MODE);
+      if (stored === undefined) {
+        if (Platform.OS === 'web') {
+          stored = typeof window !== 'undefined' && window.localStorage
+            ? window.localStorage.getItem(STORAGE_KEYS.THEME_MODE)
+            : null;
+        } else {
+          stored = SecureStore.getItem(STORAGE_KEYS.THEME_MODE);
+        }
+      }
+      return stored === 'light' || stored === 'dark' ? stored : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Retrieves the saved theme mode or null if none is stored
    */
   async getThemeMode(): Promise<'light' | 'dark' | null> {

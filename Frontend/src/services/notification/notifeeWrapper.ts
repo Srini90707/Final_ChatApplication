@@ -89,6 +89,7 @@ if (!isExpoGo) {
 
 interface INotifee {
   createChannel: (channel: any) => Promise<string>;
+  deleteChannel: (channelId: string) => Promise<void>;
   displayNotification: (notification: Notification) => Promise<string>;
   cancelNotification: (id: string) => Promise<void>;
   cancelAllNotifications: () => Promise<void>;
@@ -105,6 +106,7 @@ interface INotifee {
 
 const mockNotifee: INotifee = {
   createChannel: async (channel: any) => channel.id || 'default',
+  deleteChannel: async (_channelId: string) => {},
   displayNotification: async (notification: any) => {
     console.log('[ExpoGo Notifee Fallback] Notification:', notification?.title, notification?.body);
     return notification?.id || 'mock-id';

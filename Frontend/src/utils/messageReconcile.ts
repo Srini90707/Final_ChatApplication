@@ -53,13 +53,21 @@ function withLocalFields(existing: Message | undefined, next: Message): Message 
   };
 }
 
+/** Reaction maps are equal when they hold the same user -> emoji pairs (empty equals none). */
+function sameReactions(a?: Record<string, string> | null, b?: Record<string, string> | null): boolean {
+  const ka = a ? Object.keys(a) : [];
+  const kb = b ? Object.keys(b) : [];
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => a![k] === b?.[k]);
+}
+
 /** Field-level equality; null and undefined are treated as equal (REST vs WebSocket payloads). */
 export function isSameMessage(a: Message, b: Message): boolean {
   if (a === b) return true;
   for (const field of COMPARED_FIELDS) {
     if ((a[field] ?? null) !== (b[field] ?? null)) return false;
   }
-  return true;
+  return sameReactions(a.reactions, b.reactions);
 }
 
 /** Removes duplicates by client id and by server id, keeping the first occurrence. */

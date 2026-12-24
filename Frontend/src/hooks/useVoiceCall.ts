@@ -41,13 +41,23 @@ export type CallState = 'IDLE' | 'CALLING' | 'INCOMING' | 'CONNECTED';
  */
 const LOCAL_RING_TIMEOUT_MS = 45_000;
 
+/** A connected call whose network cannot recover within this time is ended. */
+const RECONNECT_GIVE_UP_MS = 30_000;
+
+/**
+ * The Agora App ID is the same for every call. Remembering it lets the next outgoing call start
+ * the engine while the /call/initiate request is still in flight, instead of after it.
+ */
+let lastAgoraAppId: string | null = null;
+
 export function useVoiceCall() {
   const { user: currentUser } = useAuth();
   const [callState, setCallState] = useState<CallState>('IDLE');
   const [activeCall, setActiveCall] = useState<CallSignalPayload | null>(null);
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
-  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  // Voice calls start on the earpiece (like a phone call), video calls on the loudspeaker.
+  const [isSpeakerOn, setIsSpeakerOn] = useState(false);
   const [isVideoMuted, setIsVideoMuted] = useState(false);
   const [isFrontCamera, setIsFrontCamera] = useState(true);
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
@@ -56,6 +66,19 @@ export function useVoiceCall() {
   const activeCallRef = useRef<CallSignalPayload | null>(null);
   const agoraEngineRef = useRef<IRtcEngine | null>(null);
   const eventHandlerRef = useRef<any>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Audio route the call should use (true = loudspeaker). Agora resets routing at several points
+   * (joining, the other person joining, answering), so it is re-applied there from this ref instead
+   * of being forced to the loudspeaker as before.
+   */
+  const speakerOnRef = useRef(false);
+  const setSpeakerRoute = useCallback((on: boolean) => {
+    speakerOnRef.current = on;
+    setIsSpeakerOn(on);
+  }, []);
+  /** Latest endCall, for Agora callbacks registered before it was (re)created. */
+  const endCallRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -72,6 +95,10 @@ export function useVoiceCall() {
 
   // 1. Leave and Clean Up Channel
   const leaveAgoraChannel = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     if (agoraEngineRef.current) {
       try {
         if (eventHandlerRef.current) {
@@ -98,11 +125,11 @@ export function useVoiceCall() {
     setActiveCall(null);
     setCallDuration(0);
     setIsMuted(false);
-    setIsSpeakerOn(true);
+    setSpeakerRoute(false);
     setIsVideoMuted(false);
     setIsFrontCamera(true);
     setRemoteUid(null);
-  }, [leaveAgoraChannel]);
+  }, [leaveAgoraChannel, setSpeakerRoute]);
 
   // Ref to invoke cleanup inside Agora event callbacks
   const cleanupCallRef = useRef(cleanupCall);
@@ -126,6 +153,7 @@ export function useVoiceCall() {
         engine.initialize({ appId });
         agoraEngineRef.current = engine;
       }
+      lastAgoraAppId = appId;
 
       // Unregister any previous handler to prevent duplicate event listener leaks
       if (eventHandlerRef.current) {
@@ -139,8 +167,8 @@ export function useVoiceCall() {
         onJoinChannelSuccess: (connection: any, elapsed: number) => {
           console.log('[Agora] Successfully joined channel:', connection.channelId, 'localUid:', connection.localUid, 'elapsed:', elapsed);
           try {
-            engine?.setDefaultAudioRouteToSpeakerphone(true);
-            engine?.setEnableSpeakerphone(true);
+            engine?.setDefaultAudioRouteToSpeakerphone(speakerOnRef.current);
+            engine?.setEnableSpeakerphone(speakerOnRef.current);
             engine?.muteLocalAudioStream(false);
             engine?.muteAllRemoteAudioStreams(false);
             if (isVideoRef.current) {
@@ -157,8 +185,8 @@ export function useVoiceCall() {
           setRemoteUid(uid);
           setCallState('CONNECTED');
           try {
-            engine?.setDefaultAudioRouteToSpeakerphone(true);
-            engine?.setEnableSpeakerphone(true);
+            engine?.setDefaultAudioRouteToSpeakerphone(speakerOnRef.current);
+            engine?.setEnableSpeakerphone(speakerOnRef.current);
             engine?.muteLocalAudioStream(false);
             engine?.muteAllRemoteAudioStreams(false);
             if (isVideoRef.current) {
@@ -183,7 +211,30 @@ export function useVoiceCall() {
         onUserOffline: (_connection: any, uid: number, reason: number) => {
           console.log('[Agora] Remote user offline:', uid, 'reason:', reason);
           setRemoteUid(null);
+          // The other side left without hanging up (app killed, network lost): end the call on the
+          // server too, otherwise both users stay "busy" until the server's 2-hour cleanup.
+          const callId = activeCallRef.current?.callId;
+          if (callId) callService.endCall(callId).catch(() => {});
           cleanupCallRef.current();
+        },
+        onConnectionStateChanged: (_connection: any, state: number) => {
+          // 4 = reconnecting, 3 = connected, 5 = failed (see ConnectionStateType). Agora keeps
+          // retrying for up to 20 minutes; a call that cannot recover within RECONNECT_GIVE_UP_MS
+          // is ended, instead of leaving both people on a silent call.
+          if (state === 4) {
+            if (!reconnectTimerRef.current) {
+              reconnectTimerRef.current = setTimeout(() => {
+                reconnectTimerRef.current = null;
+                endCallRef.current();
+              }, RECONNECT_GIVE_UP_MS);
+            }
+          } else {
+            if (reconnectTimerRef.current) {
+              clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = null;
+            }
+            if (state === 5) endCallRef.current();
+          }
         },
         onError: (err: number, msg: string) => {
           console.warn('[Agora Error]:', err, msg);
@@ -197,14 +248,25 @@ export function useVoiceCall() {
       engine.enableAudio();
       engine.setChannelProfile(ChannelProfileTypeEnum.ChannelProfileCommunication);
       engine.enableLocalAudio(true);
-      engine.setDefaultAudioRouteToSpeakerphone(true);
-      engine.setEnableSpeakerphone(true);
+      engine.setDefaultAudioRouteToSpeakerphone(speakerOnRef.current);
+      engine.setEnableSpeakerphone(speakerOnRef.current);
       engine.muteLocalAudioStream(false);
       engine.muteAllRemoteAudioStreams(false);
       engine.adjustRecordingSignalVolume(100);
       engine.adjustPlaybackSignalVolume(100);
 
       if (isVideo) {
+        // 640x360 @ 15 fps: sharp on a phone screen, and far lighter on CPU, battery and data
+        // than the SDK default, so video stays smooth on weaker networks and devices.
+        try {
+          engine.setVideoEncoderConfiguration({
+            dimensions: { width: 640, height: 360 },
+            frameRate: 15,
+            bitrate: 0, // standard bitrate for the resolution, adapted to the network
+          });
+        } catch {
+          // Non-fatal: the SDK default is used
+        }
         engine.enableVideo();
         engine.startPreview();
         engine.enableLocalVideo(true);
@@ -242,8 +304,8 @@ export function useVoiceCall() {
 
         engine.enableAudio();
         engine.enableLocalAudio(true);
-        engine.setDefaultAudioRouteToSpeakerphone(true);
-        engine.setEnableSpeakerphone(true);
+        engine.setDefaultAudioRouteToSpeakerphone(speakerOnRef.current);
+        engine.setEnableSpeakerphone(speakerOnRef.current);
         engine.muteLocalAudioStream(false);
         engine.muteAllRemoteAudioStreams(false);
 
@@ -317,8 +379,7 @@ export function useVoiceCall() {
           setCallState('CONNECTED');
           if (agoraEngineRef.current) {
             try {
-              agoraEngineRef.current.setDefaultAudioRouteToSpeakerphone(true);
-              agoraEngineRef.current.setEnableSpeakerphone(true);
+              agoraEngineRef.current.setEnableSpeakerphone(speakerOnRef.current);
               agoraEngineRef.current.muteLocalAudioStream(false);
               agoraEngineRef.current.muteAllRemoteAudioStreams(false);
               if (isVideoRef.current) {
@@ -423,7 +484,10 @@ export function useVoiceCall() {
       }).catch((err) => console.warn('[useVoiceCall] Could not show call notification:', err));
     };
 
+    // The offer can arrive over a still-open socket while the app is in the background: ring through
+    // the notification right away instead of waiting for the (slower) FCM push to do it.
     if (AppState.currentState === 'active') ringInApp();
+    else ringViaNotification();
     const sub = AppState.addEventListener('change', (next) => {
       if (callStateRef.current !== 'INCOMING') return;
       if (next === 'active') ringInApp();
@@ -472,8 +536,7 @@ export function useVoiceCall() {
           setCallState('CONNECTED');
           if (agoraEngineRef.current) {
             try {
-              agoraEngineRef.current.setDefaultAudioRouteToSpeakerphone(true);
-              agoraEngineRef.current.setEnableSpeakerphone(true);
+              agoraEngineRef.current.setEnableSpeakerphone(speakerOnRef.current);
               agoraEngineRef.current.muteLocalAudioStream(false);
               agoraEngineRef.current.muteAllRemoteAudioStreams(false);
               if (isVideoRef.current) {
@@ -548,12 +611,18 @@ export function useVoiceCall() {
 
       try {
         setCallState('CALLING');
-        setIsSpeakerOn(true);
+        setSpeakerRoute(isVideo);
         setIsMuted(false);
         setIsVideoMuted(false);
         setRemoteUid(null);
 
-        const callData = await callService.initiateCall(receiverId, callType, callerId);
+        // Start the request first, then warm up the engine while it is in flight.
+        const initiating = callService.initiateCall(receiverId, callType, callerId);
+        // A warm-up failure must not abandon the request in flight (the callee would ring for a call
+        // the caller already gave up on): it is ignored, and set-up is retried below.
+        initiating.catch(() => {});
+        if (lastAgoraAppId) await setupAgora(lastAgoraAppId, isVideo).catch(() => {});
+        const callData = await initiating;
         if (callData.type === 'CALL_BUSY') {
           cleanupCall();
           Alert.alert('User Busy', 'The person you are calling is currently on another call.');
@@ -565,8 +634,10 @@ export function useVoiceCall() {
           callService.subscribeToCallRoom(callData.callId);
         }
 
-        // Initialize Agora and join room
-        await setupAgora(callData.agoraAppId, isVideo);
+        // Join the room (the engine is usually ready already; set up now if it is not)
+        if (!agoraEngineRef.current || callData.agoraAppId !== lastAgoraAppId) {
+          await setupAgora(callData.agoraAppId, isVideo);
+        }
         await joinAgoraChannel(callData.agoraToken, callData.channelName, isVideo);
       } catch (err: unknown) {
         console.warn('Failed to initiate call:', err);
@@ -575,7 +646,7 @@ export function useVoiceCall() {
         Alert.alert('Call Failed', errorMessage);
       }
     },
-    [currentUser, setupAgora, joinAgoraChannel, cleanupCall]
+    [currentUser, setupAgora, joinAgoraChannel, cleanupCall, setSpeakerRoute]
   );
 
   // Expose manual incoming call setter
@@ -602,7 +673,7 @@ export function useVoiceCall() {
 
       if (!callToAccept) {
         console.warn('[useVoiceCall] acceptCall called but no activeCall found to accept');
-        return;
+        return false;
       }
 
       if (callToAccept.callId) {
@@ -615,7 +686,7 @@ export function useVoiceCall() {
           'Voice and video calling require native Agora modules which are not supported in Expo Go. Please run the native build (APK).'
         );
         cleanupCall();
-        return;
+        return false;
       }
 
       const isVideo = callToAccept.callType === 'VIDEO';
@@ -623,18 +694,28 @@ export function useVoiceCall() {
       // Check & request runtime permissions
       const hasPermission = await requestCallPermissions(true, isVideo);
       if (!hasPermission) {
-        return;
+        return false;
       }
 
       try {
-        setIsSpeakerOn(true);
+        setSpeakerRoute(isVideo);
         setIsMuted(false);
         setIsVideoMuted(false);
 
-        // 1. Notify server via REST to update DB CallRecord to ACCEPTED and retrieve fresh tokens
-        if (callToAccept.callId) {
+        // 1. Notify server via REST to update DB CallRecord to ACCEPTED and retrieve fresh tokens.
+        //    The engine is set up while that request is in flight, so joining starts right after.
+        const accepting = callToAccept.callId ? callService.acceptCall(callToAccept.callId) : null;
+        const offeredAppId = callToAccept.agoraAppId || lastAgoraAppId;
+        accepting?.catch(() => {});
+        if (offeredAppId) await setupAgora(offeredAppId, isVideo).catch(() => {});
+        if (accepting) {
           try {
-            const serverCall = await callService.acceptCall(callToAccept.callId);
+            const serverCall = await accepting;
+            // The caller hung up (or the call timed out) before the answer reached the server.
+            if (serverCall?.type === 'CALL_END') {
+              cleanupCall();
+              return false;
+            }
             if (serverCall) {
               callToAccept = {
                 ...callToAccept,
@@ -681,9 +762,12 @@ export function useVoiceCall() {
 
         // 3. Join the Agora room
         if (callToAccept.channelName && callToAccept.agoraToken) {
-          await setupAgora(callToAccept.agoraAppId, isVideo);
+          if (!agoraEngineRef.current || callToAccept.agoraAppId !== offeredAppId) {
+            await setupAgora(callToAccept.agoraAppId, isVideo);
+          }
           await joinAgoraChannel(callToAccept.agoraToken, callToAccept.channelName, isVideo);
           setCallState('CONNECTED');
+          return true;
         } else {
           console.warn('[useVoiceCall] Missing channelName or agoraToken, cannot join Agora channel', {
             channelName: callToAccept.channelName,
@@ -691,13 +775,15 @@ export function useVoiceCall() {
           });
           Alert.alert('Call Error', 'Could not retrieve call session tokens. Please retry.');
           cleanupCall();
+          return false;
         }
       } catch (err) {
         console.warn('Failed to accept call:', err);
         cleanupCall();
+        return false;
       }
     },
-    [activeCall, setupAgora, joinAgoraChannel, cleanupCall]
+    [activeCall, setupAgora, joinAgoraChannel, cleanupCall, setSpeakerRoute]
   );
 
   // Action: Reject Incoming Call
@@ -747,6 +833,10 @@ export function useVoiceCall() {
     cleanupCall();
   }, [activeCall, cleanupCall]);
 
+  useEffect(() => {
+    endCallRef.current = endCall;
+  }, [endCall]);
+
   // Action: Toggle Microphone Mute
   const toggleMute = useCallback(() => {
     if (agoraEngineRef.current) {
@@ -759,11 +849,11 @@ export function useVoiceCall() {
   // Action: Toggle Speakerphone
   const toggleSpeaker = useCallback(() => {
     if (agoraEngineRef.current) {
-      const nextSpeaker = !isSpeakerOn;
+      const nextSpeaker = !speakerOnRef.current;
       agoraEngineRef.current.setEnableSpeakerphone(nextSpeaker);
-      setIsSpeakerOn(nextSpeaker);
+      setSpeakerRoute(nextSpeaker);
     }
-  }, [isSpeakerOn]);
+  }, [setSpeakerRoute]);
 
   // Action: Switch Camera (Front <-> Back)
   const switchCamera = useCallback(() => {

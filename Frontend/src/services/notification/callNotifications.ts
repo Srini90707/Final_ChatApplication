@@ -9,11 +9,22 @@ import { AndroidCategory, AndroidImportance, AndroidVisibility, notifee } from '
  * Calls now use a new channel with the bundled ringtone (res/raw/call_ringtone, packaged by the
  * expo-notifications config plugin) and the notification loops it until answered, declined or
  * cancelled. The old "calls" channel (short default sound) now only carries missed calls.
+ *
+ * v3: calls ring with the phone's own ringtone (the one chosen in the phone's sound settings),
+ * like a normal phone call, instead of the app's bundled tone. A channel's sound cannot change
+ * after creation, so this is a new channel and the v2 one is removed.
  */
-export const INCOMING_CALL_CHANNEL_ID = 'incoming_calls_v2';
+export const INCOMING_CALL_CHANNEL_ID = 'incoming_calls_v3';
+/** Earlier incoming-call channels, deleted so only one "Incoming calls" entry shows in settings. */
+const OLD_INCOMING_CALL_CHANNEL_IDS = ['incoming_calls_v2'];
 /** Kept as "calls": the backend's missed-call notifications target this id. */
 export const MISSED_CALL_CHANNEL_ID = 'calls';
-const RINGTONE_RESOURCE = 'call_ringtone';
+/**
+ * The phone's default ringtone (Settings.System.DEFAULT_RINGTONE_URI). Notifee passes any value
+ * containing "://" straight to Android as the sound URI; Android resolves it to whatever ringtone
+ * the user picked, follows later changes to it, and respects silent / vibrate mode.
+ */
+export const DEVICE_RINGTONE_URI = 'content://settings/system/ringtone';
 
 /**
  * How long the notification keeps ringing. Slightly longer than the server's ring window
@@ -39,10 +50,13 @@ export function ensureCallChannels(): Promise<void> {
         description: 'Rings for incoming voice and video calls',
         importance: AndroidImportance.HIGH,
         visibility: AndroidVisibility.PUBLIC,
-        sound: RINGTONE_RESOURCE,
+        sound: DEVICE_RINGTONE_URI,
         vibration: true,
         vibrationPattern: [1000, 1000, 1000, 1000],
       });
+      for (const oldId of OLD_INCOMING_CALL_CHANNEL_IDS) {
+        await notifee.deleteChannel(oldId).catch(() => {});
+      }
       await notifee.createChannel({
         id: MISSED_CALL_CHANNEL_ID,
         name: 'Missed calls', // renames the existing channel; its sound stays the default one
@@ -121,7 +135,8 @@ export async function displayIncomingCallNotification(call: IncomingCallData): P
       category: AndroidCategory.CALL,
       importance: AndroidImportance.HIGH,
       visibility: AndroidVisibility.PUBLIC,
-      sound: RINGTONE_RESOURCE,
+      // Android 7 and older have no channels and use this; newer versions use the channel's sound.
+      sound: DEVICE_RINGTONE_URI,
       loopSound: true, // ring continuously, like a phone call
       ongoing: true,
       autoCancel: false,

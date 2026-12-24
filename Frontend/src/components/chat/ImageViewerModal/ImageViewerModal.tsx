@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 export interface ImageViewerModalProps {
   visible: boolean;
@@ -36,7 +36,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     }
   }, [visible, imageUrl]);
 
-  if (!visible || !imageUrl) return null;
+  // Stays mounted while hidden (a hidden Modal renders nothing), so closing fades out instead of
+  // the viewer vanishing in one frame.
+  if (!imageUrl) return null;
 
   return (
     <Modal
@@ -45,6 +47,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <View style={styles.backdrop}>
         {/* Header Bar */}

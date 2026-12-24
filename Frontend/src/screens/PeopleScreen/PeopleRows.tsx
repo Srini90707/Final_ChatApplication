@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Avatar } from '@/components/common';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -19,10 +19,9 @@ interface StatusLineProps {
   color: string;
   label: string;
   badgeStyle: object;
-  time?: string;
 }
 
-const StatusLine: React.FC<StatusLineProps> = ({ color, label, badgeStyle, time }) => {
+const StatusLine: React.FC<StatusLineProps> = ({ color, label, badgeStyle }) => {
   const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.statusLineRow}>
@@ -32,7 +31,23 @@ const StatusLine: React.FC<StatusLineProps> = ({ color, label, badgeStyle, time 
           {label}
         </Text>
       </View>
-      {time ? <Text style={styles.statusTime}>{time}</Text> : null}
+    </View>
+  );
+};
+
+/** Name with an optional relative time beside it (like a chat list row). */
+const NameRow: React.FC<{ name: string; time?: string }> = ({ name, time }) => {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <View style={styles.nameRow}>
+      <Text style={styles.userNameFlex} numberOfLines={1}>
+        {name}
+      </Text>
+      {time ? (
+        <Text style={styles.statusTime} numberOfLines={1}>
+          {time}
+        </Text>
+      ) : null}
     </View>
   );
 };
@@ -161,14 +176,11 @@ export const IncomingRow = React.memo<IncomingRowProps>(({ item, busy, onAccept,
       <View style={styles.userCardLeft}>
         <Avatar uri={toAvatarUri(item.senderProfileImage)} name={name} size={48} />
         <View style={styles.userInfo}>
-          <Text style={styles.userName} numberOfLines={1}>
-            {name}
-          </Text>
+          <NameRow name={name} time={formatPreviewTime(item.createdAt)} />
           <StatusLine
             color={theme.isDark ? '#A5B4FC' : '#5A55E0'}
             label="Wants to connect"
             badgeStyle={styles.requestedBadge}
-            time={formatPreviewTime(item.createdAt)}
           />
         </View>
       </View>
@@ -229,14 +241,11 @@ export const OutgoingRow = React.memo<OutgoingRowProps>(({ item, busy, onCancel 
       <View style={styles.userCardLeft}>
         <Avatar uri={toAvatarUri(item.receiverProfileImage)} name={name} size={48} />
         <View style={styles.userInfo}>
-          <Text style={styles.userName} numberOfLines={1}>
-            {name}
-          </Text>
+          <NameRow name={name} time={formatPreviewTime(item.createdAt)} />
           <StatusLine
             color={theme.isDark ? '#FB923C' : '#EA580C'}
             label="Awaiting reply"
             badgeStyle={styles.pendingBadge}
-            time={formatPreviewTime(item.createdAt)}
           />
         </View>
       </View>

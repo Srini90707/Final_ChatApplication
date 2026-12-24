@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatDuration, formatFileSize, getAttachmentUrl } from '@/services/media/mediaService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { createStyles } from './AudioMessagePlayer.styles';

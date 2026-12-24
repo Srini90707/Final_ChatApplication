@@ -128,7 +128,9 @@ async function resolveBody(data: Record<string, unknown>): Promise<string> {
     return caption ? `${mediaIcon(unpacked.mediaMime, str(data.messageType))} ${caption}` : previewOfDecryptedText(plaintext);
   }
   const icon = MEDIA_LABELS[str(data.messageType).toLowerCase()];
-  return icon ? `${icon} ${caption}` : caption;
+  if (icon) return `${icon} ${caption}`;
+  // Plain text: a shared location becomes "📍 Location" rather than the raw maps link.
+  return previewOfDecryptedText(caption);
 }
 
 interface StackedMessage {

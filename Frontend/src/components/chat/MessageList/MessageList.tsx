@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { EmptyState } from '@/components/common';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message, User } from '@/types/chat';
@@ -28,6 +28,9 @@ interface MessageListProps {
   onRetryMessage?: (message: Message) => void;
   onEditMessage?: (message: Message) => void;
   onDeleteMessage?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
+  onReactMessage?: (message: Message, emoji: string) => void;
+  /** Tapping a call entry calls the contact back with the same call type. */
+  onCallBack?: (isVideo: boolean) => void;
   searchQuery?: string;
   activeHighlightId?: string;
 }
@@ -64,6 +67,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   onRetryMessage,
   onEditMessage,
   onDeleteMessage,
+  onReactMessage,
+  onCallBack,
   searchQuery,
   activeHighlightId,
 }) => {
@@ -188,12 +193,15 @@ export const MessageList: React.FC<MessageListProps> = ({
           onRetry={onRetryMessage}
           onEdit={onEditMessage}
           onDelete={onDeleteMessage}
+          onReact={onReactMessage}
+          onCallBack={onCallBack}
+          currentUserId={currentUserId}
           searchQuery={searchQuery}
           isFocusedMatch={item.message.id === activeHighlightId}
         />
       );
     },
-    [onRetryMessage, onEditMessage, onDeleteMessage, searchQuery, activeHighlightId]
+    [onRetryMessage, onEditMessage, onDeleteMessage, onReactMessage, onCallBack, currentUserId, searchQuery, activeHighlightId]
   );
 
   const keyExtractor = useCallback((item: Row) => item.id, []);

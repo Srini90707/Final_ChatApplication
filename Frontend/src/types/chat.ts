@@ -1,7 +1,7 @@
 import { User } from './user';
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'deleted' | 'deleted_for_me';
-export type MessageType = 'text' | 'image' | 'pdf' | 'document' | 'audio' | 'video';
+export type MessageType = 'text' | 'image' | 'pdf' | 'document' | 'audio' | 'video' | 'call';
 
 export interface Message {
   id: string;
@@ -29,6 +29,8 @@ export interface Message {
   updatedAt?: string;
   deleteType?: 'FOR_ME' | 'FOR_EVERYONE';
   deletedByUsers?: string;
+  /** Emoji reactions: user id (last 10 digits) -> emoji, one per user. Absent when none. */
+  reactions?: Record<string, string> | null;
   /**
    * Client-only. Device file the sender attached (file://, content://). Media bubbles play it
    * instead of downloading the uploaded copy again. Never sent to the server or persisted.

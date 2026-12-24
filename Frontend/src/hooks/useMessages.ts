@@ -672,6 +672,44 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
   );
 
   /**
+   * Reacts to a message with an emoji (WhatsApp-style: one reaction per person; the same emoji again
+   * removes it). Shown immediately, then replaced by the server's version, which also reaches the
+   * other person over the WebSocket. Restored if the server refuses.
+   */
+  const reactToMessage = useCallback(
+    async (messageId: string, emoji: string) => {
+      const me = normalizePhone(currentUserId);
+      if (!messageId || !me || messageId.startsWith('local-') || messageId.startsWith('temp-')) return;
+
+      const target = messagesRef.current.find((m) => m.id === messageId);
+      if (!target || target.isDeleted) return;
+      const previous = target.reactions ?? null;
+
+      const next: Record<string, string> = { ...(previous || {}) };
+      if (next[me] === emoji) delete next[me];
+      else next[me] = emoji;
+
+      const setReactions = (reactions: Record<string, string> | null) =>
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? { ...m, reactions: reactions && Object.keys(reactions).length > 0 ? reactions : undefined }
+              : m
+          )
+        );
+
+      setReactions(next);
+      try {
+        setReactions(await chatService.reactToMessage(messageId, emoji));
+      } catch (err) {
+        setReactions(previous);
+        throw err;
+      }
+    },
+    [currentUserId]
+  );
+
+  /**
    * "Clear chat" for the current user only. The list empties immediately; the server then hides
    * every message of this conversation from this user (the contact keeps their copy), so it stays
    * cleared after refreshes, restarts and on reinstall. Restores the messages and rethrows when the
@@ -714,6 +752,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
     sendMediaMessage,
     editMessage,
     deleteMessage,
+    reactToMessage,
     retryMessage,
     clearConversation,
     refreshMessages: loadData,

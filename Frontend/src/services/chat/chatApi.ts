@@ -217,7 +217,7 @@ class ChatApi {
               return; // Never show ciphertext as a preview
             }
           }
-          const preview = getPreviewText({ ...msg, text });
+          const preview = getPreviewText({ ...msg, text }, isCurrentUser(msg.senderId));
           if (preview && !cryptoService.isEncrypted(preview)) {
             entry.lastMessage = preview;
             entry.lastMessageTime = msg.timestamp;
@@ -404,6 +404,13 @@ class ChatApi {
 
     return apiClient.put<Message>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(messageId)}`, {
       text: newContent,
+    });
+  }
+
+  /** Sets, replaces or (same emoji / empty) removes the current user's reaction on a message. */
+  async reactToMessage(messageId: string, emoji: string): Promise<Message> {
+    return apiClient.post<Message>(`${CHAT_ENDPOINTS.MESSAGES}/${encodeURIComponent(messageId)}/reactions`, {
+      emoji,
     });
   }
 

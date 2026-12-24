@@ -14,7 +14,8 @@ interface CallContextType {
   remoteUid: number | null;
   setIncomingCall: (signal: CallSignalPayload) => void;
   startCall: (receiverId: string, receiverName?: string, callType?: 'VOICE' | 'VIDEO') => Promise<void>;
-  acceptCall: (incoming?: CallSignalPayload) => Promise<void>;
+  /** Resolves true once joined, false when the call could not be answered (e.g. it already ended). */
+  acceptCall: (incoming?: CallSignalPayload) => Promise<boolean>;
   rejectCall: (incoming?: CallSignalPayload) => void;
   endCall: () => void;
   toggleMute: () => void;

@@ -32,10 +32,12 @@ export interface DecryptedMedia {
  */
 export function useDecryptedMedia(
   message: Pick<Message, 'attachmentUrl' | 'localUri' | 'mediaKey' | 'mediaMime'>,
-  autoLoad: boolean
+  autoLoad: boolean,
+  /** The device file could not be shown (cleaned up or no longer readable): use the uploaded copy. */
+  localFailed = false
 ): DecryptedMedia {
   const { attachmentUrl, localUri, mediaKey, mediaMime } = message;
-  const encrypted = !localUri && !!mediaKey && !!attachmentUrl;
+  const encrypted = (!localUri || localFailed) && !!mediaKey && !!attachmentUrl;
   const url = encrypted ? attachmentUrl! : '';
 
   const subscribe = useCallback(
@@ -59,7 +61,9 @@ export function useDecryptedMedia(
   return {
     uri: state.status === 'ready' ? state.uri : undefined,
     pending: state.status !== 'ready',
-    loading: state.status === 'loading',
+    // Auto-loaded media counts as loading from the first render: otherwise the "tap to load" icon
+    // shows for one frame before the effect starts the download, which reads as a flicker.
+    loading: state.status === 'loading' || (autoLoad && state.status === 'idle'),
     failed: state.status === 'error',
     load,
   };

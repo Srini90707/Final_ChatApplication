@@ -1,5 +1,6 @@
 import { Message } from '@/types/chat';
 import { toDayKey } from './dateUtils';
+import { callLogPreview, isCallLogMessage, parseCallLog } from './callLog';
 
 export { isSameDay } from './dateUtils';
 
@@ -28,9 +29,15 @@ const MEDIA_PREVIEW_LABELS: Record<string, string> = {
  * instead of an empty preview.
  */
 export function getPreviewText(
-  message: Pick<Message, 'text' | 'messageType' | 'isDeleted' | 'attachmentUrl'>
+  message: Pick<Message, 'text' | 'messageType' | 'isDeleted' | 'attachmentUrl'>,
+  /** Whether the viewer sent it: call entries read "Voice call · No answer" vs "Missed voice call". */
+  isOutgoing = false
 ): string {
   if (message.isDeleted) return 'This message was deleted';
+  if (isCallLogMessage(message)) {
+    const call = parseCallLog(message);
+    return call ? callLogPreview(call, isOutgoing) : '📞 Call';
+  }
   const text = (message.text || '').trim();
   if (text) return text;
   const type = (message.messageType || '').toLowerCase();

@@ -20,7 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -29,6 +29,7 @@ import {
   AppButton,
   AtmosphericBackground,
   BottomSheet,
+  ConfirmDialog,
   LoadingView,
   ErrorView,
 } from '@/components/common';
@@ -412,33 +413,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
     }
   }, []);
 
+  const [unblockTarget, setUnblockTarget] = useState<BackendUserDto | null>(null);
+
   const handleUnblockFromProfile = useCallback((targetUser: BackendUserDto) => {
-    Alert.alert(
-      'Unblock Contact',
-      `Are you sure you want to unblock ${targetUser.name || 'this contact'}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Unblock',
-          style: 'default',
-          onPress: async () => {
-            const num = targetUser.number;
-            // Optimistic: the contact leaves the blocked list immediately and comes back if the
-            // server refuses.
-            setBlockedUsers((prev) => prev.filter((u) => u.number !== num));
-            try {
-              await connectionApi.unblockUser(num);
-            } catch (err: any) {
-              setBlockedUsers((prev) =>
-                prev.some((u) => u.number === num) ? prev : [targetUser, ...prev]
-              );
-              Alert.alert('Error', err?.message || 'Failed to unblock. Please try again.');
-            }
-          },
-        },
-      ]
-    );
+    setUnblockTarget(targetUser);
   }, []);
+
+  const confirmUnblockFromProfile = useCallback(async () => {
+    const targetUser = unblockTarget;
+    setUnblockTarget(null);
+    if (!targetUser) return;
+    const num = targetUser.number;
+    // Optimistic: the contact leaves the blocked list immediately and comes back if the
+    // server refuses.
+    setBlockedUsers((prev) => prev.filter((u) => u.number !== num));
+    try {
+      await connectionApi.unblockUser(num);
+    } catch (err: any) {
+      setBlockedUsers((prev) =>
+        prev.some((u) => u.number === num) ? prev : [targetUser, ...prev]
+      );
+      Alert.alert('Error', err?.message || 'Failed to unblock. Please try again.');
+    }
+  }, [unblockTarget]);
 
   if (isLoading) {
     return <LoadingView message="Loading profile..." />;
@@ -1041,6 +1038,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ConfirmDialog
+        visible={unblockTarget !== null}
+        icon="lock-open-outline"
+        title={`Unblock ${unblockTarget?.name || 'contact'}?`}
+        message="They'll be able to message and call you again."
+        confirmText="Unblock"
+        onConfirm={confirmUnblockFromProfile}
+        onCancel={() => setUnblockTarget(null)}
+      />
     </View>
   );
 };

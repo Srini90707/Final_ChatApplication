@@ -34,6 +34,7 @@ public class CallServiceImpl implements CallService {
     private final UserRepository userRepository;
     private final PushNotificationService pushNotificationService;
     private final ConnectionService connectionService;
+    private final CallLogService callLogService;
 
     @Override
     @Transactional
@@ -64,6 +65,8 @@ public class CallServiceImpl implements CallService {
         LocalDateTime acceptedThreshold = LocalDateTime.now().minusHours(2);
         if (callRecordRepository.isUserCurrentlyInCall(normReceiver, ringingThreshold, acceptedThreshold)) {
             log.info("Call rejected: receiver {} is currently busy", normReceiver);
+            String busyType = request.getCallType();
+            AfterCommit.run(() -> callLogService.recordBusyCall(normCaller, normReceiver, busyType));
             return CallSignalDto.builder()
                     .type("CALL_BUSY")
                     .callerId(callerPhone)
@@ -242,6 +245,7 @@ public class CallServiceImpl implements CallService {
 
         AfterCommit.run(() -> {
             callSignalDispatcher.relaySignalToUser(call.getCallerId(), rejectSignal);
+            callLogService.recordFinishedCall(callId);
             // Stops the ringing notification on the callee's other devices
             pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, reason);
         });
@@ -273,6 +277,7 @@ public class CallServiceImpl implements CallService {
         AfterCommit.run(() -> {
             callSignalDispatcher.relaySignalToUser(call.getReceiverId(), cancelSignal);
             pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, "CANCELLED");
+            callLogService.recordFinishedCall(callId);
         });
 
         return cancelSignal;
@@ -284,9 +289,16 @@ public class CallServiceImpl implements CallService {
         CallRecord call = callRecordRepository.findById(callId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Call not found: " + callId));
 
-        call.setStatus(CallStatus.ENDED);
-        call.setEndedAt(LocalDateTime.now());
-        callRecordRepository.save(call);
+        // Hanging up before the callee answered is a cancel: the callee's phone may be ringing through
+        // the push notification, which only the call_cancelled push stops (otherwise it keeps
+        // ringing until its own timeout).
+        boolean wasRinging = call.getStatus() == CallStatus.RINGING;
+        boolean alreadyOver = call.getStatus() != CallStatus.RINGING && call.getStatus() != CallStatus.ACCEPTED;
+        if (!alreadyOver) {
+            call.setStatus(wasRinging ? CallStatus.CANCELLED : CallStatus.ENDED);
+            call.setEndedAt(LocalDateTime.now());
+            callRecordRepository.save(call);
+        }
 
         CallSignalDto endSignal = CallSignalDto.builder()
                 .type("CALL_END")
@@ -294,12 +306,17 @@ public class CallServiceImpl implements CallService {
                 .callerId(call.getCallerId())
                 .receiverId(call.getReceiverId())
                 .channelName(call.getChannelName())
-                .reason("ENDED")
+                .reason(wasRinging ? "CANCELLED" : "ENDED")
                 .build();
 
         AfterCommit.run(() -> {
             callSignalDispatcher.relaySignalToUser(call.getCallerId(), endSignal);
             callSignalDispatcher.relaySignalToUser(call.getReceiverId(), endSignal);
+            if (wasRinging) {
+                pushNotificationService.sendCallCancelledPush(call.getReceiverId(), callId, "CANCELLED");
+            }
+            // No-op when another path already wrote the entry.
+            callLogService.recordFinishedCall(callId);
         });
 
         return endSignal;

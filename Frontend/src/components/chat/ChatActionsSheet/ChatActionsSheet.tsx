@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { MuteDurationModal } from '@/components/chat/MuteDurationModal/MuteDurationModal';
 import { useMeetSafe } from '@/context/MeetSafeContext';
 import { chatMuteApi, MuteDuration } from '@/services/chat/chatMuteApi';

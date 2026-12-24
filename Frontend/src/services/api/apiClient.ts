@@ -6,6 +6,8 @@ import { ApiError } from './apiError';
 
 /** Refresh the access token when it has less than this long left. */
 const TOKEN_REFRESH_LEEWAY_MS = 60_000;
+/** Debug builds flag requests slower than this with console.warn. */
+const SLOW_REQUEST_MS = 2000;
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -201,9 +203,9 @@ class ApiClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    if (__DEV__) {
-      console.log(`[API Request] ${fetchOptions.method || 'GET'} ${url}`);
-    }
+    // Debug builds log every request with its time on this phone and network (release builds: never).
+    const startedAt = Date.now();
+    const method = fetchOptions.method || 'GET';
 
     try {
       const response = await fetch(url, {
@@ -217,6 +219,15 @@ class ApiClient {
       // mid-body must fail (timeout / network error), never look like a successful empty reply.
       const raw = await response.text();
       clearTimeout(timeoutId);
+      if (__DEV__) {
+        const tookMs = Date.now() - startedAt;
+        const line = `[API ${tookMs} ms] ${response.status} ${method} ${endpoint}`;
+        if (tookMs >= SLOW_REQUEST_MS) {
+          console.warn(`${line} (slow)`);
+        } else {
+          console.log(line);
+        }
+      }
 
       let data: any = null;
       if (raw) {
@@ -273,6 +284,11 @@ class ApiClient {
 
       if (ApiError.isApiError(err)) {
         throw err;
+      }
+
+      if (__DEV__) {
+        const failure = err instanceof Error && err.name === 'AbortError' ? 'timed out' : 'network error';
+        console.warn(`[API ${Date.now() - startedAt} ms] ${failure} ${method} ${endpoint}`);
       }
 
       if (err instanceof Error && err.name === 'AbortError') {

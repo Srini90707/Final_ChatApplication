@@ -33,6 +33,11 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 /** Concurrent download+decrypt jobs, so a screen full of photos does not saturate the device. */
 const MAX_PARALLEL_JOBS = 3;
+/**
+ * Videos may use at most this many of those slots, so voice notes and photos are never stuck
+ * waiting behind several multi-megabyte video downloads.
+ */
+const MAX_PARALLEL_VIDEO_JOBS = 1;
 
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -207,7 +212,10 @@ const IDLE: DecryptState = { status: 'idle' };
 const states = new Map<string, DecryptState>();
 const listeners = new Map<string, Set<() => void>>();
 let running = 0;
-const queue: (() => void)[] = [];
+let runningVideos = 0;
+/** Photos and voice notes: small and shown right away, so they go first. */
+const fastQueue: (() => void)[] = [];
+const videoQueue: (() => void)[] = [];
 
 function setState(url: string, next: DecryptState): void {
   states.set(url, next);
@@ -220,19 +228,30 @@ function plaintextFile(url: string, mime?: string): File {
   return new File(cacheDir('e2ee-media'), `${base}.${extensionFor(mime)}`);
 }
 
-function withSlot<T>(job: () => Promise<T>): Promise<T> {
+function startNext(): void {
+  while (running < MAX_PARALLEL_JOBS) {
+    const next =
+      fastQueue.shift() ?? (runningVideos < MAX_PARALLEL_VIDEO_JOBS ? videoQueue.shift() : undefined);
+    if (!next) return;
+    next();
+  }
+}
+
+function withSlot<T>(job: () => Promise<T>, isVideo: boolean): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const start = () => {
       running += 1;
+      if (isVideo) runningVideos += 1;
       job()
         .then(resolve, reject)
         .finally(() => {
           running -= 1;
-          queue.shift()?.();
+          if (isVideo) runningVideos -= 1;
+          startNext();
         });
     };
-    if (running < MAX_PARALLEL_JOBS) start();
-    else queue.push(start);
+    (isVideo ? videoQueue : fastQueue).push(start);
+    startNext();
   });
 }
 
@@ -269,6 +288,24 @@ export function subscribeDecryptState(url: string, listener: () => void): () => 
   };
 }
 
+/**
+ * Stores the sender's own plaintext copy of an attachment it just uploaded, under the same cache
+ * name a download would use. The sender then never has to download its own media, and its bubble
+ * still shows it after a restart or when the original picker file has been cleaned up.
+ */
+export async function seedDecryptedCache(url: string, mime: string | undefined, sourceUri: string): Promise<void> {
+  try {
+    const target = plaintextFile(url, mime);
+    if (target.exists && target.size > 0) return;
+    const source = new File(sourceUri);
+    if (!source.exists) return;
+    await source.copy(target, { overwrite: true });
+    if (target.exists && target.size > 0) setState(url, { status: 'ready', uri: target.uri });
+  } catch {
+    // Best effort: without the copy the media is downloaded and decrypted when needed.
+  }
+}
+
 /** Downloads and decrypts an attachment once; concurrent and repeated calls share the result. */
 export function ensureDecrypted(url: string, keyBase64: string, mime?: string): void {
   const current = getDecryptState(url, mime);
@@ -301,7 +338,7 @@ export function ensureDecrypted(url: string, keyBase64: string, mime?: string): 
         }
       }
     }
-  }).catch((err) => {
+  }, (mime || '').toLowerCase().startsWith('video/')).catch((err) => {
     console.warn('[mediaCrypto] Could not decrypt attachment:', err);
     setState(url, { status: 'error' });
   });

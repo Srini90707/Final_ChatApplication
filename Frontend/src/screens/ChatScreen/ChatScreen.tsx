@@ -9,15 +9,17 @@ import {
   View,
 } from 'react-native';
 import { Edge, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ChatHeader, ChatSearchBar, MessageInput, MessageList, MessageListSkeleton } from '@/components/chat';
-import { AtmosphericBackground } from '@/components/common';
+import { AtmosphericBackground, ConfirmDialog } from '@/components/common';
 import { MeetSafeActiveBanner } from '@/components/meetsafe';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { useAuth } from '@/hooks/useAuth';
+import { useCall } from '@/context/CallContext';
+import { isCallLogMessage } from '@/utils/callLog';
 import { useMessages } from '@/hooks/useMessages';
 import { useTypingSender } from '@/hooks/useTypingSender';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -189,6 +191,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     sendMediaMessage,
     editMessage,
     deleteMessage,
+    reactToMessage,
     retryMessage,
     clearConversation,
     refreshMessages,
@@ -212,7 +215,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     if (!searchQuery.trim()) return [];
     const q = searchQuery.trim().toLowerCase();
     return messages
-      .filter((m) => !m.isDeleted && m.text && m.text.toLowerCase().includes(q))
+      // Call entries hold call data, not words the user wrote.
+      .filter((m) => !m.isDeleted && !isCallLogMessage(m) && m.text && m.text.toLowerCase().includes(q))
       .map((m) => m.id);
   }, [messages, searchQuery]);
 
@@ -271,29 +275,47 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
     [deleteMessage]
   );
 
+  const [showUnblockConfirm, setShowUnblockConfirm] = useState(false);
+
+  const handleReactMessage = React.useCallback(
+    (message: Message, emoji: string) => {
+      reactToMessage(message.id, emoji).catch(() => {
+        Alert.alert('Reaction failed', 'Could not add your reaction. Please check your connection and try again.');
+      });
+    },
+    [reactToMessage]
+  );
+
+  // Tapping a call entry calls back with the same type, like the header buttons.
+  const { startCall } = useCall();
+  const isCallBlocked = blockStatus.blocked || blockStatus.blockedByMe || blockStatus.blockedByThem;
+  const callTargetId = partner?.mobileNumber || partner?.id || userId;
+  const callTargetName = partner?.name || callTargetId;
+  const handleCallBack = React.useCallback(
+    (isVideo: boolean) => {
+      if (!callTargetId) return;
+      startCall(callTargetId, callTargetName, isVideo ? 'VIDEO' : 'VOICE');
+    },
+    [startCall, callTargetId, callTargetName]
+  );
+
   const handleUnblock = () => {
     const target = partner?.mobileNumber || partner?.id || userId;
     if (!target) return;
-    Alert.alert(
-      'Unblock Contact',
-      `Are you sure you want to unblock ${partner?.name || 'this contact'}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Unblock',
-          style: 'default',
-          onPress: () => {
-            // Optimistic: the chat is usable immediately; restored if the server refuses.
-            const previous = blockStatus;
-            setBlockStatus(NOT_BLOCKED);
-            connectionApi.unblockUser(target).catch((err: any) => {
-              setBlockStatus(previous);
-              Alert.alert('Error', err?.message || 'Unable to unblock contact. Please try again.');
-            });
-          },
-        },
-      ]
-    );
+    setShowUnblockConfirm(true);
+  };
+
+  const confirmUnblock = () => {
+    setShowUnblockConfirm(false);
+    const target = partner?.mobileNumber || partner?.id || userId;
+    if (!target) return;
+    // Optimistic: the chat is usable immediately; restored if the server refuses.
+    const previous = blockStatus;
+    setBlockStatus(NOT_BLOCKED);
+    connectionApi.unblockUser(target).catch((err: any) => {
+      setBlockStatus(previous);
+      Alert.alert('Error', err?.message || 'Unable to unblock contact. Please try again.');
+    });
   };
 
   const insets = useSafeAreaInsets();
@@ -415,6 +437,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             onRetryMessage={retryMessage}
             onEditMessage={handleStartEdit}
             onDeleteMessage={handleDeleteMessage}
+            onReactMessage={handleReactMessage}
+            onCallBack={isCallBlocked ? undefined : handleCallBack}
             searchQuery={isSearchActive ? searchQuery : undefined}
             activeHighlightId={isSearchActive ? activeHighlightId : undefined}
           />
@@ -454,6 +478,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
           )}
         </View>
       </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={showUnblockConfirm}
+        icon="lock-open-outline"
+        title={`Unblock ${partner?.name || 'contact'}?`}
+        message="They'll be able to message and call you again."
+        confirmText="Unblock"
+        onConfirm={confirmUnblock}
+        onCancel={() => setShowUnblockConfirm(false)}
+      />
     </SafeAreaView>
   );
 };

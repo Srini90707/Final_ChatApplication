@@ -30,8 +30,12 @@ export const ThemeContext = createContext<ThemeContextValue>({
 export const AppThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  // Always default to 'light' immediately so there is no flickering/blank state
-  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
+  // The saved mode is read synchronously, so the first frame is already in the right theme (no
+  // light-then-dark flash at start-up). The async load below only covers platforms where the
+  // synchronous read is unavailable.
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(
+    () => storageService.getThemeModeSync() ?? 'light'
+  );
 
   // Load saved preference on startup once
   useEffect(() => {

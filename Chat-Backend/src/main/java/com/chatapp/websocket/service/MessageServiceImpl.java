@@ -48,12 +48,27 @@ public class MessageServiceImpl implements MessageService {
     private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
     private final PresenceService presenceService;
 
+    /** Message type of the call entries written by the server. */
+    public static final String CALL_MESSAGE_TYPE = "call";
+
+    @Override
+    @Transactional // joins the caller's write transaction (the class default is readOnly)
+    public ChatMessageDto deliverServerMessage(ChatMessage saved) {
+        ChatMessageDto dto = chatMessageMapper.toDto(saved);
+        AfterCommit.run(() -> broadcastUpdate(saved, dto));
+        return dto;
+    }
+
     @Override
     @Transactional
     public ChatMessageDto sendMessage(ChatMessageDto dto) {
         String type = (dto.getMessageType() != null && !dto.getMessageType().isBlank())
                 ? dto.getMessageType()
                 : "text";
+        // Call entries are written only by the server (CallLogService); a client cannot forge one.
+        if (CALL_MESSAGE_TYPE.equalsIgnoreCase(type)) {
+            type = "text";
+        }
         String content = dto.getText() != null ? dto.getText() : "";
 
         LocalDateTime now = LocalDateTime.now();
@@ -339,6 +354,10 @@ public class MessageServiceImpl implements MessageService {
         ChatMessage message = messageRepository.findById(messageId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found: " + messageId));
 
+        if (CALL_MESSAGE_TYPE.equalsIgnoreCase(message.getMessageType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Call entries cannot be edited");
+        }
+
         String normalisedEditor = UserIdNormaliser.normalise(senderId);
         String normalisedOriginalSender = UserIdNormaliser.normalise(message.getSenderId());
 
@@ -418,7 +437,10 @@ public class MessageServiceImpl implements MessageService {
         String normalisedSender = UserIdNormaliser.normalise(message.getSenderId());
         String normalisedReceiver = UserIdNormaliser.normalise(message.getReceiverId());
 
-        boolean isDeleteForEveryone = "FOR_EVERYONE".equalsIgnoreCase(deleteType);
+        // A call entry records something both people took part in: each can only hide it for
+        // themselves.
+        boolean isDeleteForEveryone = "FOR_EVERYONE".equalsIgnoreCase(deleteType)
+                && !CALL_MESSAGE_TYPE.equalsIgnoreCase(message.getMessageType());
 
         if (isDeleteForEveryone) {
             if (normalisedUser == null || !normalisedUser.equals(normalisedSender)) {
@@ -441,7 +463,7 @@ public class MessageServiceImpl implements MessageService {
             ChatMessageDto responseDto = chatMessageMapper.toDto(updated);
             responseDto.setDeleteType("FOR_EVERYONE");
 
-            broadcastDeletion(updated, responseDto);
+            broadcastUpdate(updated, responseDto);
 
             return responseDto;
         } else {
@@ -478,7 +500,70 @@ public class MessageServiceImpl implements MessageService {
         return deleteMessage(messageId, senderId, "FOR_EVERYONE");
     }
 
-    private void broadcastDeletion(ChatMessage updated, ChatMessageDto responseDto) {
+    /** Longest accepted reaction: one emoji, including skin-tone / ZWJ sequences. */
+    private static final int MAX_REACTION_LENGTH = 16;
+
+    @Override
+    @Transactional
+    public ChatMessageDto reactToMessage(String messageId, String userId, String emoji) {
+        if (messageId == null || messageId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message ID must not be blank");
+        }
+        String reaction = emoji == null ? "" : emoji.trim();
+        if (reaction.length() > MAX_REACTION_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reaction must be a single emoji");
+        }
+
+        ChatMessage message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found: " + messageId));
+        if (CALL_MESSAGE_TYPE.equalsIgnoreCase(message.getMessageType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Call entries cannot be reacted to");
+        }
+        if (Boolean.TRUE.equals(message.getIsDeleted())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot react to a deleted message");
+        }
+
+        String reactor = UserIdNormaliser.normalise(userId);
+        if (reactor == null || reactor.isBlank() || !isConversationMember(message, reactor)) {
+            log.warn("Unauthorized reaction on message [{}] by [{}]", messageId, userId);
+            throw new AccessDeniedException("You are not part of this conversation");
+        }
+
+        Map<String, String> reactions = new java.util.LinkedHashMap<>();
+        Map<String, String> current = com.chatapp.websocket.mapper.ReactionsJson.parse(message.getReactions());
+        if (current != null) {
+            reactions.putAll(current);
+        }
+        // Tapping the same emoji again (or sending none) takes the reaction back, as in WhatsApp.
+        if (reaction.isEmpty() || reaction.equals(reactions.get(reactor))) {
+            reactions.remove(reactor);
+        } else {
+            reactions.put(reactor, reaction);
+        }
+        message.setReactions(com.chatapp.websocket.mapper.ReactionsJson.write(reactions));
+        // Marks the frame as an update for clients. Without it, removing the last reaction produced a
+        // frame without reactions that clients discarded as a repeat of the original message, so the
+        // other person kept seeing the removed reaction.
+        message.setUpdatedAt(LocalDateTime.now());
+
+        ChatMessage updated = messageRepository.save(message);
+        ChatMessageDto responseDto = chatMessageMapper.toDto(updated);
+        // Broadcast after commit, so a client re-reading history right away sees the change.
+        AfterCommit.run(() -> broadcastUpdate(updated, responseDto));
+        return responseDto;
+    }
+
+    private boolean isConversationMember(ChatMessage message, String normalisedUser) {
+        if (message.getGroupId() != null && !message.getGroupId().isBlank()) {
+            return groupMemberRepository.findUserIdsByGroupId(message.getGroupId()).stream()
+                    .anyMatch(id -> normalisedUser.equals(UserIdNormaliser.normalise(id)));
+        }
+        return normalisedUser.equals(UserIdNormaliser.normalise(message.getSenderId()))
+                || normalisedUser.equals(UserIdNormaliser.normalise(message.getReceiverId()));
+    }
+
+    /** Pushes an updated message (deleted for everyone, reacted to) to everyone in the conversation. */
+    private void broadcastUpdate(ChatMessage updated, ChatMessageDto responseDto) {
         if (updated.getGroupId() != null && !updated.getGroupId().isBlank()) {
             String groupTopic = "/topic/group." + updated.getGroupId();
             messagingTemplate.convertAndSend(groupTopic, responseDto);
@@ -491,7 +576,7 @@ public class MessageServiceImpl implements MessageService {
                     }
                 }
             } catch (Exception e) {
-                log.warn("Failed to dispatch deleted group message to member queues: {}", e.getMessage());
+                log.warn("Failed to dispatch updated group message to member queues: {}", e.getMessage());
             }
         } else {
             String roomId = getRoomId(updated.getSenderId(), updated.getReceiverId());

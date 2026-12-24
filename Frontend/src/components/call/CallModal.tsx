@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CallSignalPayload } from '@/services/call/callService';
 import { useThemedStyles } from '@/theme';
 import { AgoraVideoView } from './AgoraVideoView';
@@ -38,7 +38,7 @@ const formatDuration = (seconds: number): string => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
-export const CallModal: React.FC<CallModalProps> = ({
+const CallModalContent: React.FC<CallModalProps> = ({
   visible,
   callState,
   activeCall,
@@ -94,7 +94,7 @@ export const CallModal: React.FC<CallModalProps> = ({
   // 1. CONNECTED VIDEO CALL VIEW
   if (isVideo && isConnected) {
     return (
-      <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
+      <>
         <StatusBar style="light" />
         <View style={styles.videoContainer}>
           {/* Main Full-Screen Video (Remote by default, or Local when swapped) */}
@@ -265,14 +265,14 @@ export const CallModal: React.FC<CallModalProps> = ({
             </View>
           </SafeAreaView>
         </View>
-      </Modal>
+      </>
     );
   }
 
   // 2. OUTGOING VIDEO CALL (CALLING / RINGING PREVIEW)
   if (isVideo && isCalling) {
     return (
-      <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+      <>
         <StatusBar style="light" />
         <View style={styles.videoContainer}>
           {/* Local Camera Preview in background */}
@@ -353,13 +353,13 @@ export const CallModal: React.FC<CallModalProps> = ({
             </View>
           </SafeAreaView>
         </View>
-      </Modal>
+      </>
     );
   }
 
   // 3. VOICE CALL OR INCOMING CALL VIEW
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+    <>
       <StatusBar style="light" />
       <SafeAreaView style={styles.modalOverlay}>
         {/* Top Section: Call Type Badge & Status */}
@@ -513,6 +513,26 @@ export const CallModal: React.FC<CallModalProps> = ({
           )}
         </View>
       </SafeAreaView>
-    </Modal>
+    </>
   );
 };
+
+/**
+ * One Modal for the whole call. Each call state (ringing, calling, connected, voice or video) used
+ * to render its own Modal, so moving between states closed one full-screen modal and opened
+ * another: the whole app blinked (e.g. when a video call was answered). Now only the content
+ * inside the single Modal changes.
+ */
+export const CallModal: React.FC<CallModalProps> = (props) => (
+  <Modal
+    visible={props.visible && props.callState !== 'IDLE'}
+    transparent
+    animationType="slide"
+    statusBarTranslucent
+    navigationBarTranslucent
+    // Android back button: keep the call screen (hang up with the button), as phone apps do.
+    onRequestClose={() => {}}
+  >
+    <CallModalContent {...props} />
+  </Modal>
+);

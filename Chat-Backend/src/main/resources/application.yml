@@ -91,6 +91,10 @@ app:
     refresh-token-expiration-ms: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:2592000000}
     # Admin panel has no refresh flow; its access token lasts the whole admin session.
     admin-access-token-expiration-ms: ${JWT_ADMIN_ACCESS_TOKEN_EXPIRATION_MS:86400000}
+  perf:
+    # Requests (HTTP and WebSocket sends) slower than this are logged as "Slow request" WARN lines.
+    # 0 turns the log off.
+    slow-request-ms: ${SLOW_REQUEST_MS:1000}
   websocket:
     # Threads that process incoming chat frames (sends do their DB work here) and outgoing frames.
     inbound-threads: ${WS_INBOUND_THREADS:32}

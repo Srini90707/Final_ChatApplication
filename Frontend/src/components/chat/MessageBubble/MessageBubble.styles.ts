@@ -123,6 +123,15 @@ export const createStyles = (theme: Theme) =>
       width: '100%',
       height: '100%',
     },
+    // Same box and colour as VideoMessagePlayer, so the bubble neither changes size (which shifts
+    // the whole list) nor flashes light-to-dark when the decrypted video replaces it.
+    videoPlaceholder: {
+      width: 250,
+      height: 170,
+      borderRadius: 14,
+      overflow: 'hidden',
+      backgroundColor: '#1E1E24',
+    },
     encryptedPlaceholder: {
       alignItems: 'center',
       justifyContent: 'center',
@@ -215,6 +224,44 @@ export const createStyles = (theme: Theme) =>
     },
     reactionEmoji: {
       fontSize: 24,
+    },
+    reactionButtonSelected: {
+      backgroundColor: theme.isDark ? 'rgba(84, 101, 240, 0.28)' : '#E0E4FD',
+    },
+    // Reactions shown under a bubble, overlapping its bottom edge (WhatsApp-style)
+    reactionPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: -6,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 12,
+      backgroundColor: theme.isDark ? '#2A2F4F' : '#FFFFFF',
+      borderWidth: 1,
+      borderColor: theme.isDark ? '#3A4063' : '#E6E8F5',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: theme.isDark ? 0.3 : 0.08,
+      shadowRadius: 3,
+      elevation: 2,
+      gap: 2,
+    },
+    reactionPillOutgoing: {
+      alignSelf: 'flex-end',
+      marginRight: 10,
+    },
+    reactionPillIncoming: {
+      alignSelf: 'flex-start',
+      marginLeft: 10,
+    },
+    reactionPillEmoji: {
+      fontSize: 14,
+    },
+    reactionPillCount: {
+      fontSize: 11.5,
+      fontWeight: '600',
+      marginLeft: 2,
+      color: theme.colors.textSecondary,
     },
   });
 

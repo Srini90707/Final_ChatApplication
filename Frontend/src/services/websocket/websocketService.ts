@@ -464,7 +464,8 @@ class WebSocketService {
             }
 
             const msgId = data.id || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-            const isEditOrDeleteUpdate = !!data.isEdited || !!data.isDeleted || !!data.updatedAt || !!data.deleteType;
+            const isEditOrDeleteUpdate =
+              !!data.isEdited || !!data.isDeleted || !!data.updatedAt || !!data.deleteType || !!data.reactions;
             if (!isEditOrDeleteUpdate && this.processedMessageIds.has(msgId)) continue;
             this.rememberProcessedId(msgId);
 
@@ -490,6 +491,7 @@ class WebSocketService {
               updatedAt: data.updatedAt,
               deleteType: data.deleteType,
               deletedByUsers: data.deletedByUsers,
+              reactions: data.reactions || undefined,
             };
 
             // Deliver to general message listeners

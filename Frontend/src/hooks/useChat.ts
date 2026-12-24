@@ -263,12 +263,15 @@ export function useChat() {
         setUsers((prev) =>
           keepIfUnchanged(
             prev,
-            prev.map((u) =>
-              (isConversationWith(u, msg.senderId) || isConversationWith(u, msg.receiverId)) &&
-              (u.lastMessage !== preview || u.lastMessageTime !== msg.timestamp)
-                ? { ...u, lastMessage: preview, lastMessageTime: msg.timestamp }
-                : u
-            )
+            prev.map((u) => {
+              if (!isConversationWith(u, msg.senderId) && !isConversationWith(u, msg.receiverId)) return u;
+              // The row's contact is the receiver when the viewer sent it (call entries are
+              // worded from the viewer's side).
+              const rowPreview = isConversationWith(u, msg.receiverId) ? getPreviewText(msg, true) : preview;
+              return u.lastMessage !== rowPreview || u.lastMessageTime !== msg.timestamp
+                ? { ...u, lastMessage: rowPreview, lastMessageTime: msg.timestamp }
+                : u;
+            })
           )
         );
       }

@@ -4,6 +4,7 @@ import type * as NotificationsType from 'expo-notifications';
 import { USER_ENDPOINTS } from '@/config/api';
 import { apiClient } from '@/services/api/apiClient';
 import { storageService } from '@/services/storage/storageService';
+import { askOnce } from '@/utils/askOnce';
 
 const PUSH_TOKEN_STORAGE_KEY = 'chat_device_push_token';
 
@@ -136,13 +137,18 @@ class NotificationService {
           );
           finalStatus = permResult.status;
 
-          if (finalStatus !== 'granted') {
-            const reqResult = await promiseWithTimeout(
-              Notifications.requestPermissionsAsync(),
-              3000,
-              'requestPermissionsAsync timeout'
-            );
-            finalStatus = reqResult.status;
+          // Asked once per install (shared with the notifee prompt); a refusal is respected
+          // instead of re-asking at every launch. Settings can still turn it on later.
+          if (finalStatus !== 'granted' && permResult.canAskAgain !== false) {
+            await askOnce('notifications', async () => {
+              const reqResult = await promiseWithTimeout(
+                Notifications.requestPermissionsAsync(),
+                3000,
+                'requestPermissionsAsync timeout'
+              );
+              finalStatus = reqResult.status;
+              return finalStatus === 'granted';
+            });
           }
         } catch (permErr) {
           console.warn('[NotificationService] Notification permission check timed out or failed:', permErr);

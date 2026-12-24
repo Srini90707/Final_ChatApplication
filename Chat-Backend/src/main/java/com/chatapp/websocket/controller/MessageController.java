@@ -25,6 +25,10 @@ public class MessageController {
     private final com.chatapp.websocket.service.PresenceService presenceService;
     private final com.chatapp.user.repository.UserConnectionRepository connectionRepository;
 
+    /** Same threshold as the HTTP slow-request log ({@code SlowRequestLogFilter}). */
+    @org.springframework.beans.factory.annotation.Value("${app.perf.slow-request-ms:1000}")
+    private long slowRequestMs;
+
     /**
      * WEBSOCKET: Receives live messages sent to /app/chat.send
      */
@@ -37,7 +41,13 @@ public class MessageController {
         }
         messageDto.setSenderId(principal.getName());
 
+        long start = System.nanoTime();
         messageService.sendMessage(messageDto);
+        long tookMs = (System.nanoTime() - start) / 1_000_000;
+        if (slowRequestMs > 0 && tookMs >= slowRequestMs) {
+            // WebSocket sends never pass the HTTP slow-request filter, so they are timed here.
+            log.warn("Slow request: STOMP /app/chat.send ({}) in {} ms", messageDto.getMessageType(), tookMs);
+        }
     }
 
     /**
@@ -171,6 +181,24 @@ public class MessageController {
 
         ChatMessageDto updated = messageService.updateMessage(messageId, newContent, senderId);
         return ResponseEntity.ok(updated);
+    }
+
+    /**
+     * REST API: sets, replaces or (same emoji / empty) removes the caller's reaction on a message.
+     * POST /messages/{messageId}/reactions  body: {"emoji": "👍"}
+     */
+    @PostMapping("/messages/{messageId}/reactions")
+    public ResponseEntity<ChatMessageDto> reactToMessage(
+            @PathVariable("messageId") String messageId,
+            @RequestBody(required = false) Map<String, String> payload,
+            Principal principal
+    ) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        String emoji = payload != null ? payload.get("emoji") : null;
+        return ResponseEntity.ok(messageService.reactToMessage(messageId, principal.getName(), emoji));
     }
 
     @MessageMapping("/chat.edit")

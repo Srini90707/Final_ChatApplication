@@ -6,6 +6,7 @@ import com.chatapp.call.entity.CallRecord;
 import com.chatapp.call.entity.CallStatus;
 import com.chatapp.call.helper.CallSignalDispatcher;
 import com.chatapp.call.repository.CallRecordRepository;
+import com.chatapp.call.service.CallLogService;
 import com.chatapp.notification.service.PushNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +25,7 @@ public class CallTimeoutScheduler {
     private final CallRecordRepository callRecordRepository;
     private final CallSignalDispatcher callSignalDispatcher;
     private final PushNotificationService pushNotificationService;
+    private final CallLogService callLogService;
 
     private static final int CALL_TIMEOUT_SECONDS = 32;
 
@@ -46,6 +48,8 @@ public class CallTimeoutScheduler {
             c.setStatus(CallStatus.ENDED);
             c.setEndedAt(now);
             callRecordRepository.save(c);
+            String staleId = c.getId();
+            AfterCommit.run(() -> callLogService.recordFinishedCall(staleId));
         }
 
         if (timedOutCalls.isEmpty()) {
@@ -80,6 +84,7 @@ public class CallTimeoutScheduler {
                         call.getCallType(),
                         call.getId()
                 );
+                callLogService.recordFinishedCall(call.getId());
             });
         }
     }

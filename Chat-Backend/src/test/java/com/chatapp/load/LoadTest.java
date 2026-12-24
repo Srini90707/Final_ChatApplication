@@ -107,6 +107,8 @@ class LoadTest {
     private static final int REQUESTS = Integer.getInteger("load.requests", 20000);
     private static final int WS_PAIRS = Integer.getInteger("load.wsPairs", 250);
     private static final int WS_MESSAGES = Integer.getInteger("load.wsMessages", 20);
+    private static final int WS_INTERVAL_MS = Integer.getInteger("load.wsIntervalMs", 50);
+    private static final boolean SKIP_REST = Boolean.getBoolean("load.skipRest");
     private static final int HISTORY_PER_PAIR = 30;
 
     @LocalServerPort
@@ -188,7 +190,9 @@ class LoadTest {
     @Test
     void load() throws Exception {
         seed();
-        restLoad();
+        if (!SKIP_REST) {
+            restLoad();
+        }
         realtimeLoad();
     }
 
@@ -370,7 +374,7 @@ class LoadTest {
                         s.send("/app/chat.send", ChatMessageDto.builder().receiverId(friend)
                                 .text("ENC:v1:rt-" + m).messageType("text").clientMessageId(id).build());
                         try {
-                            Thread.sleep(50); // a fast typist, about 20 messages a second per user
+                            Thread.sleep(WS_INTERVAL_MS); // default 50 ms: about 20 messages a second per user
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                             return;
@@ -382,8 +386,8 @@ class LoadTest {
         boolean all = received.await(120, TimeUnit.SECONDS);
         double sendSeconds = (System.nanoTime() - sendStart) / 1e9;
 
-        System.out.printf(Locale.ROOT, "%n=== Real time: %d users online over WebSocket, each sending %d messages ===%n",
-                sockets, WS_MESSAGES);
+        System.out.printf(Locale.ROOT, "%n=== Real time: %d users online over WebSocket, each sending %d messages, one every %d ms ===%n",
+                sockets, WS_MESSAGES, WS_INTERVAL_MS);
         System.out.printf(Locale.ROOT, "Connect: %d sockets in %.1f s%n", sockets, connectSeconds);
         printRow("socket connect", new ArrayList<>(connectTimes));
         System.out.printf(Locale.ROOT, "Delivered %d / %d messages to the other user (%s), %.0f messages/s%n",

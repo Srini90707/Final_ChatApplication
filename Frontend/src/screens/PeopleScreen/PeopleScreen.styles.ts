@@ -220,7 +220,8 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       flex: 1,
-      marginRight: 8,
+      minWidth: 0,
+      marginRight: 10,
     },
     avatarContainer: {
       position: 'relative',
@@ -250,9 +251,23 @@ export const createStyles = (theme: Theme) =>
     userInfo: {
       marginLeft: 12,
       flex: 1,
+      minWidth: 0,
       justifyContent: 'center',
     },
     userName: {
+      fontSize: 15.5,
+      fontWeight: '700',
+      color: theme.colors.textPrimary,
+      letterSpacing: -0.2,
+    },
+    nameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    userNameFlex: {
+      flex: 1,
+      minWidth: 0,
       fontSize: 15.5,
       fontWeight: '700',
       color: theme.colors.textPrimary,
@@ -267,7 +282,8 @@ export const createStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
-      marginTop: 4,
+      flexShrink: 1,
+      maxWidth: '100%',
       gap: 5,
     },
     statusDot: {
@@ -276,6 +292,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 3,
     },
     statusLabel: {
+      flexShrink: 1,
       fontSize: 11.5,
       fontWeight: '600',
     },
@@ -284,7 +301,8 @@ export const createStyles = (theme: Theme) =>
     actionContainer: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
+      flexShrink: 0,
+      gap: 8,
     },
     connectBtnGradient: {
       paddingHorizontal: 14,
@@ -494,10 +512,12 @@ export const createStyles = (theme: Theme) =>
     statusLineRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      marginTop: 4,
+      minWidth: 0,
       gap: 8,
     },
     statusTime: {
-      marginTop: 4,
+      flexShrink: 0,
       fontSize: 11.5,
       color: theme.colors.textSecondary,
     },

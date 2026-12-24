@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Linking,
   Text,
   TextInput,
   TouchableOpacity,
@@ -9,6 +10,7 @@ import {
 import {
   RecordingOptions,
   RecordingPresets,
+  getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
   useAudioRecorder,
 } from 'expo-audio';
@@ -16,8 +18,9 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
-import { Ionicons } from '@expo/vector-icons';
-import { BottomSheet, BottomSheetOption } from '@/components/common';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { BottomSheet } from '@/components/common';
+import { AttachmentGrid, AttachmentOption } from './AttachmentGrid';
 import { formatDuration } from '@/services/media/mediaService';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message, MessageType } from '@/types/chat';
@@ -40,6 +43,25 @@ const VOICE_NOTE_RECORDING: RecordingOptions = {
  * (High) keeps full camera resolution, i.e. tens of MB per minute to upload. (Android ignores it.)
  */
 const VIDEO_PICKER_QUALITY = ImagePicker.UIImagePickerControllerQualityType.Medium;
+/** Slightly longer than the attachment sheet's close animation. */
+const SHEET_CLOSE_DELAY_MS = 300;
+const LOCATION_TIMEOUT_MS = 10000;
+
+/** Asks only while the permission is undecided; an existing grant shows nothing. */
+async function ensureCameraPermission(): Promise<boolean> {
+  let perm = await ImagePicker.getCameraPermissionsAsync();
+  if (!perm.granted && perm.canAskAgain) perm = await ImagePicker.requestCameraPermissionsAsync();
+  return perm.granted;
+}
+
+/** Once refused for good, Android no longer shows its prompt: offer the app settings instead. */
+function showPermissionSettingsAlert(message: string): void {
+  Alert.alert('Permission Required', `${message} You can allow it in Settings.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+  ]);
+}
+const LAST_KNOWN_MAX_AGE_MS = 5 * 60 * 1000;
 
 export interface SendMediaParams {
   uri: string;
@@ -123,6 +145,14 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     setText('');
   };
 
+  // The sheet is a Modal: opening the camera/gallery/file picker while it is still animating out
+  // can fail (iOS refuses to present over a dismissing modal) or flash it back on return.
+  const closeAttachSheet = () =>
+    new Promise<void>((resolve) => {
+      setShowAttachSheet(false);
+      setTimeout(resolve, SHEET_CLOSE_DELAY_MS);
+    });
+
   const handleAttachment = () => {
     if (disabled || isRecording) return;
     setShowAttachSheet(true);
@@ -130,7 +160,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 1. Pick Photos or Videos from Library
   const handlePickMedia = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
@@ -166,11 +196,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 2. Capture Photo with Camera
   const handleTakePhoto = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission Required', 'Camera permission is needed to take photos.');
+      if (!(await ensureCameraPermission())) {
+        showPermissionSettingsAlert('Camera permission is needed to take photos.');
         return;
       }
 
@@ -200,17 +229,19 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 3. Record Video with Camera
   const handleRecordVideo = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission Required', 'Camera permission is needed to record videos.');
+      if (!(await ensureCameraPermission())) {
+        showPermissionSettingsAlert('Camera permission is needed to record videos.');
         return;
       }
 
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ['videos'],
-        videoMaxDuration: 60,
+        // No limit: with one, camera apps show a countdown of the time left (starting at 1:00)
+        // instead of the recording time. Long videos are compressed, and anything still over
+        // the upload limit is refused with a clear message.
+        videoMaxDuration: 0,
         videoQuality: VIDEO_PICKER_QUALITY,
       });
 
@@ -234,7 +265,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 4. Pick Audio file
   const handlePickAudio = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['audio/*'],
@@ -263,7 +294,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 5. Pick Documents / PDFs
   const handlePickDocument = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', '*/*'],
@@ -293,14 +324,29 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   // 6. Share Location
   const handleShareLocation = async () => {
-    setShowAttachSheet(false);
+    await closeAttachSheet();
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Required', 'Location access is needed to share your current location.');
+      let locPerm = await Location.getForegroundPermissionsAsync();
+      if (!locPerm.granted && locPerm.canAskAgain) locPerm = await Location.requestForegroundPermissionsAsync();
+      if (!locPerm.granted) {
+        showPermissionSettingsAlert('Location access is needed to share your current location.');
         return;
       }
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      if (!(await Location.hasServicesEnabledAsync())) {
+        Alert.alert('Location is off', 'Turn on location (GPS) in your phone settings to share where you are.');
+        return;
+      }
+      // A fresh fix can take a long time indoors: wait a limited time, then fall back to the last
+      // known position (if recent) instead of appearing to do nothing.
+      const loc =
+        (await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), LOCATION_TIMEOUT_MS)),
+        ])) ?? (await Location.getLastKnownPositionAsync({ maxAge: LAST_KNOWN_MAX_AGE_MS }));
+      if (!loc) {
+        Alert.alert('Location Error', 'Could not get your location. Please try again in a moment.');
+        return;
+      }
       const mapsUrl = `https://maps.google.com/?q=${loc.coords.latitude},${loc.coords.longitude}`;
       onSendMessage(`My Location: ${mapsUrl}`);
     } catch {
@@ -330,9 +376,12 @@ const QUICK_STICKERS = [
   const handleStartRecording = async () => {
     if (disabled) return;
     try {
-      const { granted } = await requestRecordingPermissionsAsync();
-      if (!granted) {
-        Alert.alert('Permission Required', 'Microphone permission is needed to record voice notes.');
+      // Checked first: when already granted nothing is shown; the system prompt appears only
+      // while it is still undecided.
+      let perm = await getRecordingPermissionsAsync();
+      if (!perm.granted && perm.canAskAgain) perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        showPermissionSettingsAlert('Microphone permission is needed to record voice notes.');
         return;
       }
       await recorder.prepareToRecordAsync();
@@ -380,43 +429,13 @@ const QUICK_STICKERS = [
     }
   };
 
-  const attachOptions: BottomSheetOption[] = [
-    {
-      label: 'Photo & Video Library',
-      icon: 'images-outline',
-      color: '#9B7CF3',
-      onPress: handlePickMedia,
-    },
-    {
-      label: 'Take Photo',
-      icon: 'camera-outline',
-      color: '#EC4899',
-      onPress: handleTakePhoto,
-    },
-    {
-      label: 'Record Video',
-      icon: 'videocam-outline',
-      color: '#F43F5E',
-      onPress: handleRecordVideo,
-    },
-    {
-      label: 'Audio File',
-      icon: 'musical-notes-outline',
-      color: '#22B8C9',
-      onPress: handlePickAudio,
-    },
-    {
-      label: 'Document / PDF',
-      icon: 'document-text-outline',
-      color: '#6B7AF5',
-      onPress: handlePickDocument,
-    },
-    {
-      label: 'Current Location',
-      icon: 'location-outline',
-      color: '#14B8A6',
-      onPress: handleShareLocation,
-    },
+  const attachOptions: AttachmentOption[] = [
+    { key: 'gallery', label: 'Gallery', icon: 'images', colors: ['#A78BFA', '#7C3AED'], onPress: handlePickMedia },
+    { key: 'camera', label: 'Camera', icon: 'camera', colors: ['#F472B6', '#DB2777'], onPress: handleTakePhoto },
+    { key: 'video', label: 'Video', icon: 'videocam', colors: ['#FB7185', '#E11D48'], onPress: handleRecordVideo },
+    { key: 'audio', label: 'Audio', icon: 'musical-notes', colors: ['#FBBF24', '#F59E0B'], onPress: handlePickAudio },
+    { key: 'document', label: 'Document', icon: 'document-text', colors: ['#818CF8', '#4F46E5'], onPress: handlePickDocument },
+    { key: 'location', label: 'Location', icon: 'location', colors: ['#2DD4BF', '#0D9488'], onPress: handleShareLocation },
   ];
 
   return (
@@ -633,9 +652,11 @@ const QUICK_STICKERS = [
       <BottomSheet
         visible={showAttachSheet}
         onClose={() => setShowAttachSheet(false)}
-        title="Share Content"
-        options={attachOptions}
-      />
+        title="Share"
+        subtitle="Send a photo, file or your location"
+      >
+        <AttachmentGrid options={attachOptions} />
+      </BottomSheet>
     </>
   );
 };

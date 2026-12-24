@@ -4,7 +4,8 @@ import {
   onMessage,
   type RemoteMessage,
 } from './firebaseMessagingWrapper';
-import { AppState } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import { askOnce } from '@/utils/askOnce';
 import { isChatActive } from './activeChatTracker';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import {
@@ -55,8 +56,22 @@ export const setNotificationCallHandler = (handler: (callData: CallLaunchData) =
  */
 export async function requestNotificationPermission(): Promise<boolean> {
   try {
-    const settings = await notifee.requestPermission();
-    return settings.authorizationStatus >= 1;
+    if (Platform.OS !== 'android') {
+      // iOS shows its prompt only once by itself and reports the current status afterwards.
+      const settings = await notifee.requestPermission();
+      return settings.authorizationStatus >= 1;
+    }
+    {
+      // Below Android 13 notifications need no runtime permission.
+      if (Number(Platform.Version) < 33) return true;
+      if (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)) return true;
+    }
+    // Not granted: the system prompt is shown once per install (shared with the push registration
+    // prompt, so the two never ask at the same time), not again at every launch.
+    return await askOnce('notifications', async () => {
+      const settings = await notifee.requestPermission();
+      return settings.authorizationStatus >= 1;
+    });
   } catch (err) {
     console.warn('[NotifeeService] Failed to request notification permission:', err);
     return false;

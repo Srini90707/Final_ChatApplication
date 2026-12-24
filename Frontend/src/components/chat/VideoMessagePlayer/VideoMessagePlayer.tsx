@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { BufferOptions, useVideoPlayer, VideoView } from 'expo-video';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatFileSize, getAttachmentUrl, toVideoSource } from '@/services/media/mediaService';
 import { MessageStatus } from '@/types/chat';
 import { VideoPlayerModal } from '../VideoPlayerModal/VideoPlayerModal';

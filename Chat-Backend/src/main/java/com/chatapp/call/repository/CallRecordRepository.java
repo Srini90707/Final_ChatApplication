@@ -2,7 +2,9 @@ package com.chatapp.call.repository;
 
 import com.chatapp.call.entity.CallRecord;
 import com.chatapp.call.entity.CallStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,6 +22,15 @@ public interface CallRecordRepository extends JpaRepository<CallRecord, String> 
     Optional<CallRecord> findFirstByCallerIdAndStatusOrderByStartedAtDesc(String callerId, CallStatus status);
 
     List<CallRecord> findByStatusAndStartedAtBefore(CallStatus status, LocalDateTime threshold);
+
+    /**
+     * Locks the call row until the transaction ends. Serialises the writing of the call's chat
+     * entry: a call can end through several paths at once (both sides hang up, timeout), and only
+     * the first may create it.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM CallRecord c WHERE c.id = :id")
+    Optional<CallRecord> findByIdForUpdate(@Param("id") String id);
 
     @Query("""
         SELECT COUNT(c) > 0 FROM CallRecord c

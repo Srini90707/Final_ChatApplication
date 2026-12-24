@@ -196,6 +196,12 @@ class ChatService {
     return deleted;
   }
 
+  /** Reacts to a message; returns the server's reactions for it (null when none are left). */
+  async reactToMessage(messageId: string, emoji: string): Promise<Record<string, string> | null> {
+    const updated = await chatApi.reactToMessage(messageId, emoji);
+    return updated?.reactions ?? null;
+  }
+
   async markMessagesAsRead(userId: string): Promise<void> {
     await chatApi.markAsRead(userId);
   }

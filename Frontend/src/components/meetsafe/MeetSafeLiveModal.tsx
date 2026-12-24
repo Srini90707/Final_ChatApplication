@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Avatar } from '@/components/common';
 import { useCall } from '@/context/CallContext';
 import { useMeetSafe } from '@/context/MeetSafeContext';

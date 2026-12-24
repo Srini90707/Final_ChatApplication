@@ -38,9 +38,10 @@ export const styles = StyleSheet.create({
     elevation: 3,
   },
   metaBadge: {
+    // Bottom-left: the bubble's time/status pill sits bottom-right.
     position: 'absolute',
     bottom: 8,
-    right: 8,
+    left: 8,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.65)',

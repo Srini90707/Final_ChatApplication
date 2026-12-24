@@ -75,7 +75,43 @@ public class DatabaseIndexInitializer {
 
             new IndexDefinition("idx_user_connections_receiver_right10",
                     "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_receiver_right10 "
-                            + "ON user_connections ((right(receiver_id, 10)))")
+                            + "ON user_connections ((right(receiver_id, 10)))"),
+
+            // The indexes below are declared on their entities (@Index), but production never applies
+            // those (ddl-auto=validate). Same names, so an existing one is simply kept.
+
+            // Duplicate-send check on every message, and the once-per-call chat entry:
+            // WHERE sender_id=? AND client_message_id=?
+            new IndexDefinition("idx_chat_messages_sender_client_id",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_sender_client_id "
+                            + "ON chat_messages (sender_id, client_message_id)"),
+            // "Is this user already in a call?" on every call start, and the latest call per user
+            new IndexDefinition("idx_call_receiver_status",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_receiver_status "
+                            + "ON call_records (receiver_id, status)"),
+            new IndexDefinition("idx_call_caller_status",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_caller_status "
+                            + "ON call_records (caller_id, status)"),
+            // Call timeout sweep every 5 s: WHERE status=? AND started_at < ? (RINGING, ACCEPTED).
+            // Not a partial index: the status is a bound parameter, and a generic plan cannot prove
+            // a partial index's condition, so it could fall back to scanning the whole call history.
+            new IndexDefinition("idx_call_records_status_started",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_records_status_started "
+                            + "ON call_records (status, started_at)"),
+            // MeetSafe watchdog every 15 s: check-in prompts and missed check-ins
+            new IndexDefinition("idx_meetsafe_status_deadline",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_status_deadline "
+                            + "ON meet_safe_sessions (status, checkin_deadline)"),
+            new IndexDefinition("idx_meetsafe_status_expected",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_status_expected "
+                            + "ON meet_safe_sessions (status, checkin_expected_at)"),
+            // A user's sessions, as owner or as trusted friend
+            new IndexDefinition("idx_meetsafe_user",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_user "
+                            + "ON meet_safe_sessions (user_id, status)"),
+            new IndexDefinition("idx_meetsafe_friend",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_friend "
+                            + "ON meet_safe_sessions (trusted_friend_id, status)")
     );
 
     @EventListener(ApplicationReadyEvent.class)

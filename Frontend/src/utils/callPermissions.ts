@@ -1,4 +1,5 @@
-import { Alert, PermissionsAndroid, Platform } from 'react-native';
+import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
+import { askOnce } from './askOnce';
 
 /**
  * Checks and requests microphone and camera permissions required for calling on Android.
@@ -23,19 +24,30 @@ export async function requestCallPermissions(
       permissionsToRequest.push(PermissionsAndroid.PERMISSIONS.CAMERA);
     }
 
-    const statuses = await PermissionsAndroid.requestMultiple(permissionsToRequest);
+    // Only what is still missing is requested, so a granted permission never shows a dialog.
+    const granted = await Promise.all(permissionsToRequest.map((p) => PermissionsAndroid.check(p)));
+    const missing = permissionsToRequest.filter((_, i) => !granted[i]);
+    const statuses: Record<string, string> = {};
+    permissionsToRequest.forEach((p, i) => {
+      if (granted[i]) statuses[p] = PermissionsAndroid.RESULTS.GRANTED;
+    });
+    if (missing.length > 0) {
+      Object.assign(statuses, await PermissionsAndroid.requestMultiple(missing));
+    }
 
     const audioGranted = statuses[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === PermissionsAndroid.RESULTS.GRANTED;
     const cameraGranted = !isVideoCall || statuses[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED;
 
-    // Request Bluetooth Connect on Android 12+ (API 31+) if microphone was granted
+    // Bluetooth ("Nearby devices", Android 12+) is optional, for headsets: asked once per install,
+    // never again after the user answers.
     if (audioGranted && Platform.Version >= 31 && PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT) {
       try {
-        const hasBt = await PermissionsAndroid.check(
-          PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT
-        );
+        const hasBt = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
         if (!hasBt) {
-          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+          await askOnce('bluetooth_connect', async () =>
+            (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT)) ===
+            PermissionsAndroid.RESULTS.GRANTED
+          );
         }
       } catch {
         // Non-fatal, bluetooth is optional
@@ -45,16 +57,19 @@ export async function requestCallPermissions(
     const allGranted = audioGranted && cameraGranted;
 
     if (!allGranted && showAlertOnDenial) {
-      const missing = !audioGranted && !cameraGranted
+      const missingLabel = !audioGranted && !cameraGranted
         ? 'Microphone and Camera'
         : !audioGranted
         ? 'Microphone'
         : 'Camera';
 
       Alert.alert(
-        `${missing} Permission Required`,
-        `ChatApp requires ${missing.toLowerCase()} access to proceed with this call. Please enable permissions in device settings.`,
-        [{ text: 'OK' }]
+        `${missingLabel} Permission Required`,
+        `ChatApp requires ${missingLabel.toLowerCase()} access to proceed with this call. Please enable permissions in device settings.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+        ]
       );
     }
 

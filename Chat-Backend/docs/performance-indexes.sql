@@ -30,3 +30,30 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_sender_right10
     ON user_connections ((right(sender_id, 10)));
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_connections_receiver_right10
     ON user_connections ((right(receiver_id, 10)));
+
+-- Indexes declared on entities (@Index) are not applied in production (ddl-auto=validate);
+-- DatabaseIndexInitializer creates these on startup, with the same names.
+
+-- Duplicate-send check on every message, and the once-per-call chat entry
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_sender_client_id
+    ON chat_messages (sender_id, client_message_id);
+
+-- "Is this user already in a call?" on every call start
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_receiver_status
+    ON call_records (receiver_id, status);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_caller_status
+    ON call_records (caller_id, status);
+
+-- Call timeout sweep (every 5 s): WHERE status=? AND started_at < ?
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_call_records_status_started
+    ON call_records (status, started_at);
+
+-- MeetSafe watchdog (every 15 s) and per-user session lists
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_status_deadline
+    ON meet_safe_sessions (status, checkin_deadline);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_status_expected
+    ON meet_safe_sessions (status, checkin_expected_at);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_user
+    ON meet_safe_sessions (user_id, status);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_friend
+    ON meet_safe_sessions (trusted_friend_id, status);

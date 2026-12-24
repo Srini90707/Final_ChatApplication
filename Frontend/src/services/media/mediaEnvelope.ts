@@ -42,9 +42,13 @@ export function withDecryptedText<T extends { text: string } & MediaKeyFields>(m
   return { ...message, text: unpacked.text, mediaKey: unpacked.mediaKey, mediaMime: unpacked.mediaMime };
 }
 
+const SHARED_LOCATION_TEXT = /^My Location: https:\/\/maps\.google\.com\/\?q=\S+$/i;
+
 /** One-line preview of decrypted text: the caption, or a label for an uncaptioned attachment. */
 export function previewOfDecryptedText(text: string | null | undefined): string {
   const unpacked = unpackMediaText(text);
+  // "Current Location" messages are sent as "My Location: <maps link>".
+  if (!unpacked.mediaKey && SHARED_LOCATION_TEXT.test(unpacked.text.trim())) return '📍 Location';
   if (!unpacked.mediaKey || unpacked.text.trim()) return unpacked.text;
   const mime = (unpacked.mediaMime || '').toLowerCase();
   if (mime.startsWith('video/')) return '🎥 Video';

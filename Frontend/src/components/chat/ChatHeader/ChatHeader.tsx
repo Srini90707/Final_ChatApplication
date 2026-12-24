@@ -6,7 +6,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Avatar, StatusIndicator } from '@/components/common';
 import { useCall } from '@/context/CallContext';
 import { useMeetSafe } from '@/context/MeetSafeContext';

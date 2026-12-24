@@ -14,6 +14,19 @@ const STORAGE_MUTES_KEY = 'chat_active_mutes_map';
 /** setTimeout cannot hold more than ~24.8 days; re-arm after this when an expiry is further out. */
 const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Older servers serialise the flag as "muted" (Lombok + Jackson naming); newer ones as "isMuted".
+ * Reading only "isMuted" made every status look unmuted, which hid the Unmute option.
+ */
+type ServerMuteStatus = Omit<MuteStatus, 'isMuted'> & { isMuted?: boolean; muted?: boolean };
+const readIsMuted = (status?: ServerMuteStatus | null): boolean =>
+  Boolean(status && (status.isMuted ?? status.muted));
+const toMuteStatus = (status: ServerMuteStatus): MuteStatus => ({
+  targetId: status.targetId,
+  isMuted: readIsMuted(status),
+  mutedUntil: status.mutedUntil ?? null,
+});
+
 /** Normalised mute key: last 10 digits for phone numbers, the id itself otherwise (group ids). */
 function normalizeKey(id?: string | null): string {
   if (!id) return '';
@@ -113,28 +126,30 @@ class ChatMuteApi {
   }
 
   async muteChat(targetId: string, duration: MuteDuration = 'EIGHT_HOURS'): Promise<MuteStatus> {
-    const res = await apiClient.post<MuteStatus>('/api/chats/mute', { targetId, duration });
+    const res = toMuteStatus(
+      await apiClient.post<ServerMuteStatus>('/api/chats/mute', { targetId, duration })
+    );
     await this.ready();
     this.changeSeq += 1;
-    this.localMuteCache.set(normalizeKey(targetId), res?.mutedUntil ?? null);
+    this.localMuteCache.set(normalizeKey(targetId), res.mutedUntil ?? null);
     this.onCacheChanged();
-    return res;
+    return { ...res, isMuted: true };
   }
 
   async unmuteChat(targetId: string): Promise<MuteStatus> {
-    const res = await apiClient.post<MuteStatus>('/api/chats/unmute', { targetId });
+    const res = toMuteStatus(await apiClient.post<ServerMuteStatus>('/api/chats/unmute', { targetId }));
     await this.ready();
     this.changeSeq += 1;
     this.localMuteCache.delete(normalizeKey(targetId));
     this.onCacheChanged();
-    return res;
+    return { ...res, isMuted: false };
   }
 
   async getMuteStatus(targetId: string): Promise<MuteStatus> {
     const seq = this.changeSeq;
     try {
-      const res = await apiClient.get<MuteStatus>(
-        `/api/chats/${encodeURIComponent(targetId)}/mute-status`
+      const res = toMuteStatus(
+        await apiClient.get<ServerMuteStatus>(`/api/chats/${encodeURIComponent(targetId)}/mute-status`)
       );
       await this.ready();
       if (seq === this.changeSeq) {
@@ -162,13 +177,13 @@ class ChatMuteApi {
   async syncActiveMutes(): Promise<void> {
     const seq = this.changeSeq;
     try {
-      const list = await apiClient.get<MuteStatus[]>('/api/chats/mutes');
+      const list = await apiClient.get<ServerMuteStatus[]>('/api/chats/mutes');
       if (!Array.isArray(list)) return;
       await this.ready();
       if (seq !== this.changeSeq) return; // a mute/unmute happened meanwhile; next sync catches up
       this.localMuteCache.clear();
       list.forEach((item) => {
-        if (item?.isMuted && item.targetId) {
+        if (readIsMuted(item) && item.targetId) {
           this.localMuteCache.set(normalizeKey(item.targetId), item.mutedUntil ?? null);
         }
       });

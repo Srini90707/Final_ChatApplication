@@ -19,6 +19,7 @@ public interface ChatMessageMapper {
     @Mapping(target = "isEdited", source = "isEdited")
     @Mapping(target = "isDeleted", source = "isDeleted")
     @Mapping(target = "deleteType", ignore = true)
+    @Mapping(target = "reactions", source = "reactions", qualifiedByName = "parseReactions")
     ChatMessageDto toDto(ChatMessage message);
 
     @Mapping(target = "content", source = "text")
@@ -26,11 +27,18 @@ public interface ChatMessageMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "isEdited", source = "isEdited")
     @Mapping(target = "isDeleted", source = "isDeleted")
+    // Reactions change only through the reaction endpoint, never through a sent message.
+    @Mapping(target = "reactions", ignore = true)
     ChatMessage toEntity(ChatMessageDto messageDto);
 
     List<ChatMessageDto> toDtoList(List<ChatMessage> messages);
 
     List<ChatMessage> toEntityList(List<ChatMessageDto> dtos);
+
+    @Named("parseReactions")
+    default java.util.Map<String, String> parseReactions(String json) {
+        return ReactionsJson.parse(json);
+    }
 
     @Named("formatTimestamp")
     default String formatTimestamp(LocalDateTime dateTime) {

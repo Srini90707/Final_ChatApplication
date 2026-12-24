@@ -30,4 +30,5 @@ public class ChatMessageDto {
     private String updatedAt;       // ISO timestamp of the last edit
     private String deletedByUsers;  // Comma-separated user IDs who deleted for themselves
     private String deleteType;      // "FOR_ME" or "FOR_EVERYONE"
+    private java.util.Map<String, String> reactions; // user id (10 digits) -> emoji; null when none
 }
