@@ -620,6 +620,12 @@ export function useVoiceCall() {
         return;
       }
 
+      // The call screen can be minimized, so the call buttons in chats are reachable mid-call.
+      if (callStateRef.current !== 'IDLE') {
+        Alert.alert('Already on a call', 'End your current call before starting a new one.');
+        return;
+      }
+
       const isVideo = callType === 'VIDEO';
 
       // Check & request runtime permissions (Mic always, Camera for video calls)

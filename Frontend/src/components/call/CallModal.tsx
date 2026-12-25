@@ -30,9 +30,11 @@ export interface CallModalProps {
   onToggleSpeaker: () => void;
   onSwitchCamera?: () => void;
   onToggleVideoMute?: () => void;
+  /** Shrinks the call screen to a floating bubble so the rest of the app can be used. */
+  onMinimize?: () => void;
 }
 
-const formatDuration = (seconds: number): string => {
+export const formatDuration = (seconds: number): string => {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
@@ -55,6 +57,7 @@ const CallModalContent: React.FC<CallModalProps> = ({
   onToggleSpeaker,
   onSwitchCamera,
   onToggleVideoMute,
+  onMinimize,
 }) => {
   const styles = useThemedStyles(createStyles);
   const [isLocalMain, setIsLocalMain] = useState(false);
@@ -90,6 +93,20 @@ const CallModalContent: React.FC<CallModalProps> = ({
     : (isVideo ? 'Connecting video call...' : 'Connecting voice call...');
 
   const initials = displayName.substring(0, 2).toUpperCase();
+
+  // Not while ringing: an incoming call is answered or declined first.
+  const minimizeButton =
+    onMinimize && !isIncoming ? (
+      <TouchableOpacity
+        style={styles.minimizeBtn}
+        onPress={onMinimize}
+        activeOpacity={0.75}
+        hitSlop={8}
+        accessibilityLabel="Minimize call"
+      >
+        <Ionicons name="chevron-down" size={24} color="#FFFFFF" />
+      </TouchableOpacity>
+    ) : null;
 
   // 1. CONNECTED VIDEO CALL VIEW
   if (isVideo && isConnected) {
@@ -175,6 +192,7 @@ const CallModalContent: React.FC<CallModalProps> = ({
           {/* Top Bar Overlay */}
           <SafeAreaView style={styles.videoTopOverlay} edges={['top']}>
             <View style={styles.videoHeaderPill}>
+              {minimizeButton}
               <Text style={styles.videoCallerName} numberOfLines={1}>
                 {displayName}
               </Text>
@@ -290,6 +308,7 @@ const CallModalContent: React.FC<CallModalProps> = ({
               { backgroundColor: isVideoMuted ? 'rgba(15, 18, 32, 0.96)' : 'rgba(15, 18, 32, 0.65)' },
             ]}
           >
+            {minimizeButton && <View style={styles.minimizeCorner}>{minimizeButton}</View>}
             {/* Top Status */}
             <View style={styles.topSection}>
               <View style={styles.callTypeBadge}>
@@ -362,6 +381,7 @@ const CallModalContent: React.FC<CallModalProps> = ({
     <>
       <StatusBar style="light" />
       <SafeAreaView style={styles.modalOverlay}>
+        {minimizeButton && <View style={styles.minimizeCorner}>{minimizeButton}</View>}
         {/* Top Section: Call Type Badge & Status */}
         <View style={styles.topSection}>
           <View style={styles.callTypeBadge}>
@@ -530,8 +550,11 @@ export const CallModal: React.FC<CallModalProps> = (props) => (
     animationType="slide"
     statusBarTranslucent
     navigationBarTranslucent
-    // Android back button: keep the call screen (hang up with the button), as phone apps do.
-    onRequestClose={() => {}}
+    // Android back button: an incoming call stays on screen (answer or decline it); a call that is
+    // ringing out or connected shrinks to the floating bubble and keeps going, as phone apps do.
+    onRequestClose={() => {
+      if (props.callState !== 'INCOMING') props.onMinimize?.();
+    }}
   >
     <CallModalContent {...props} />
   </Modal>

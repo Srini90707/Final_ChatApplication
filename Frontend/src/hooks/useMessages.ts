@@ -4,6 +4,7 @@ import { chatService } from '@/services/chat/chatService';
 import { CACHE_KEYS, cacheStore } from '@/services/storage/cacheStore';
 import { notifyConversationCleared } from '@/services/chat/conversationEvents';
 import { cryptoService } from '@/services/crypto/cryptoService';
+import { ReplyRef } from '@/services/media/mediaEnvelope';
 import { mediaService } from '@/services/media/mediaService';
 import { getChatRoomId, getFullChatRoomId, websocketService } from '@/services/websocket/websocketService';
 import { Message, MessageType, User } from '@/types/chat';
@@ -100,6 +101,24 @@ const markOwnMessagesRead = (list: Message[], currentUserId: string): Message[] 
     return m;
   });
   return changed ? next : list;
+};
+
+/**
+ * Undoes an optimistic edit or delete of one message: puts back its version from before, leaving
+ * every other message as it is now (a full snapshot restore dropped messages received meanwhile).
+ */
+const restoreMessage = (list: Message[], original: Message, index: number): Message[] => {
+  const at = list.findIndex((m) => m.id === original.id);
+  if (at !== -1) {
+    if (list[at] === original) return list;
+    const copy = list.slice();
+    copy[at] = original;
+    return copy;
+  }
+  // Removed ("delete for me"): back where it was, by its place among the older messages.
+  const copy = list.slice();
+  copy.splice(Math.min(index, copy.length), 0, original);
+  return copy;
 };
 
 /** Device-local files may be gone on the next launch, so client-only fields are never persisted. */
@@ -277,6 +296,9 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
 
     // 3b. User queue (/user/queue/messages)
     const unsubMsg = chatService.subscribeToMessages((msg) => {
+      // Group messages reach every listener too: one the partner posts in a shared group is not
+      // part of this 1:1 chat, though its sender matches.
+      if (msg.groupId) return;
       if (isChatMatch(msg.senderId, msg.receiverId, userId, currentUserId)) {
         handleIncoming(msg);
       }
@@ -376,7 +398,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
   }, [userId, currentUserId, cacheKey, syncFromServer, scheduleMarkAsRead]);
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, replyTo?: ReplyRef) => {
       const trimmed = text.trim();
       if (!userId || !trimmed) return;
 
@@ -390,6 +412,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         text: trimmed,
         timestamp: new Date().toISOString(),
         status: 'sending',
+        ...(replyTo ? { replyTo } : null),
       };
 
       // Optimistic update: instantly render message bubble on screen
@@ -402,6 +425,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           text: trimmed,
           senderId: currentUserId,
           clientMessageId: localId,
+          replyTo,
         });
 
         // Update status to 'sent' once backend confirms
@@ -438,6 +462,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       size?: number;
       messageType: MessageType;
       caption?: string;
+      replyTo?: ReplyRef;
     }) => {
       if (!userId) return;
 
@@ -457,6 +482,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
         attachmentSize: params.size,
         localUri: params.uri,
         uploadProgress: 0,
+        ...(params.replyTo ? { replyTo: params.replyTo } : null),
       };
 
       // Optimistic update: render message with local media preview immediately
@@ -481,6 +507,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           attachmentSize: uploaded.fileSize || params.size,
           mediaKey: uploaded.mediaKey,
           mediaMime: uploaded.mediaMime,
+          replyTo: params.replyTo,
         });
 
         setMessages((prev) =>
@@ -591,6 +618,8 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       if (!messageId || !trimmed) return;
 
       const previousMessages = messagesRef.current;
+      const originalIndex = previousMessages.findIndex((m) => m.id === messageId);
+      const originalMessage = previousMessages[originalIndex];
       setMessages((prev) =>
         prev.map((m) =>
           m.id === messageId
@@ -600,13 +629,15 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       );
 
       try {
-        const original = previousMessages.find((m) => m.id === messageId);
         const updated = await chatService.editMessage(
           messageId,
           trimmed,
           userId,
           false,
-          original?.mediaKey ? { key: original.mediaKey, mime: original.mediaMime } : undefined
+          originalMessage?.mediaKey
+            ? { key: originalMessage.mediaKey, mime: originalMessage.mediaMime }
+            : undefined,
+          originalMessage?.replyTo
         );
         setMessages((prev) =>
           prev.map((m) =>
@@ -616,7 +647,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           )
         );
       } catch (err) {
-        setMessages(previousMessages);
+        if (originalMessage) setMessages((prev) => restoreMessage(prev, originalMessage, originalIndex));
         throw err;
       }
     },
@@ -628,6 +659,8 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
       if (!messageId) return;
 
       const previousMessages = messagesRef.current;
+      const originalIndex = previousMessages.findIndex((m) => m.id === messageId);
+      const originalMessage = previousMessages[originalIndex];
       if (deleteType === 'FOR_ME') {
         // "Delete for Me": optimistic removal
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
@@ -664,7 +697,7 @@ export function useMessages(userId: string, currentUserId: string = 'user-me') {
           );
         }
       } catch (err) {
-        setMessages(previousMessages);
+        if (originalMessage) setMessages((prev) => restoreMessage(prev, originalMessage, originalIndex));
         throw err;
       }
     },

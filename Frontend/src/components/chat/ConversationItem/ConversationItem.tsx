@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
@@ -12,6 +12,7 @@ import { useTheme } from '@/theme';
 import { User } from '@/types/chat';
 import { formatPreviewTime } from '@/utils/dateUtils';
 import { toImageUri } from '@/utils/imageUri';
+import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -31,6 +32,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
 }) => {
   const { theme } = useTheme();
   const scale = useSharedValue(1);
+  const [isPhotoVisible, setPhotoVisible] = useState(false);
 
   const hasUnread = (user.unreadCount ?? 0) > 0;
 
@@ -80,7 +82,14 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
       accessibilityLabel={`Conversation with ${user.name}`}
     >
       {/* 52px Modern Avatar with Online Ring / Dot & Gradient Fallback */}
-      <View style={styles.avatarWrapper}>
+      {/* Tapping the photo opens it full size; tapping anywhere else opens the chat. */}
+      <Pressable
+        style={styles.avatarWrapper}
+        onPress={imageUri ? () => setPhotoVisible(true) : () => onPress(user)}
+        hitSlop={4}
+        accessibilityRole={imageUri ? 'imagebutton' : undefined}
+        accessibilityLabel={imageUri ? `View ${user.name}'s photo` : undefined}
+      >
         <Avatar
           name={user.name}
           imageUri={imageUri}
@@ -89,7 +98,7 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
           showOnlineDot={!user.isGroup}
           isGroup={user.isGroup}
         />
-      </View>
+      </Pressable>
 
       {/* Conversation Info */}
       <View style={styles.content}>
@@ -179,6 +188,14 @@ const ConversationItemComponent: React.FC<ConversationItemProps> = ({
             styles.divider,
             { backgroundColor: theme.isDark ? '#272D46' : '#EEF0F8' },
           ]}
+        />
+      )}
+      {isPhotoVisible && !!imageUri && (
+        <ImageViewerModal
+          visible
+          imageUrl={imageUri}
+          title={user.name}
+          onClose={() => setPhotoVisible(false)}
         />
       )}
     </AnimatedPressable>

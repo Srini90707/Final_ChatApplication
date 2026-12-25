@@ -261,6 +261,21 @@ export const createStyles = (theme: Theme) =>
       borderWidth: 1,
       borderColor: 'rgba(255, 255, 255, 0.1)',
     },
+    minimizeBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255, 255, 255, 0.12)',
+      marginRight: 8,
+    },
+    minimizeCorner: {
+      position: 'absolute',
+      top: 50,
+      left: 18,
+      zIndex: 30,
+    },
     videoCallerName: {
       fontSize: 15,
       fontWeight: '700',

@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CallModal } from '@/components/call/CallModal';
+import { MinimizedCallBar } from '@/components/call/MinimizedCallBar';
 import { CallState, useVoiceCall } from '@/hooks/useVoiceCall';
 import { CallSignalPayload } from '@/services/call/callService';
 
@@ -40,6 +41,12 @@ const CallActionsContext = createContext<CallActions | undefined>(undefined);
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const call = useVoiceCall();
 
+  // The call screen can be shrunk to a floating bubble so the app can be used during a call.
+  const [isMinimized, setIsMinimized] = useState(false);
+  const canMinimize = call.callState === 'CALLING' || call.callState === 'CONNECTED';
+  // A call that ends, or a new one ringing, always starts on the full call screen.
+  if (isMinimized && !canMinimize) setIsMinimized(false);
+
   // Stable wrappers that always call the latest functions from useVoiceCall.
   const latest = useRef(call);
   useEffect(() => {
@@ -73,7 +80,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         {children}
         {/* Global Call UI Overlay (Accessible across all screens) */}
         <CallModal
-          visible={call.callState !== 'IDLE'}
+          visible={call.callState !== 'IDLE' && !(isMinimized && canMinimize)}
           callState={call.callState}
           activeCall={call.activeCall}
           callDuration={call.callDuration}
@@ -89,7 +96,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           onToggleSpeaker={call.toggleSpeaker}
           onSwitchCamera={call.switchCamera}
           onToggleVideoMute={call.toggleVideoMute}
+          onMinimize={() => setIsMinimized(true)}
         />
+        {isMinimized && canMinimize && (
+          <MinimizedCallBar
+            callState={call.callState as 'CALLING' | 'CONNECTED'}
+            activeCall={call.activeCall}
+            callDuration={call.callDuration}
+            isMuted={call.isMuted}
+            isVideoMuted={call.isVideoMuted}
+            remoteUid={call.remoteUid}
+            onExpand={() => setIsMinimized(false)}
+            onEndCall={() => { call.endCall(); }}
+            onToggleMute={call.toggleMute}
+          />
+        )}
       </CallStateContext.Provider>
     </CallActionsContext.Provider>
   );

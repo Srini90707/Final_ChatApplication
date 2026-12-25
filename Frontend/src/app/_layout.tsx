@@ -8,6 +8,7 @@ import {
   Stack,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   CheckinPromptModal,
   MeetSafeLiveModal,
@@ -147,14 +148,17 @@ function AppNavigation() {
 
 export default function RootLayout() {
   return (
-    <AppThemeProvider>
-      <AuthProvider>
-        <CallProvider>
-          <MeetSafeProvider>
-            <AppNavigation />
-          </MeetSafeProvider>
-        </CallProvider>
-      </AuthProvider>
-    </AppThemeProvider>
+    // Gesture Handler gestures (swipe a message to reply, photo zoom) only work inside this root.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AppThemeProvider>
+        <AuthProvider>
+          <CallProvider>
+            <MeetSafeProvider>
+              <AppNavigation />
+            </MeetSafeProvider>
+          </CallProvider>
+        </AuthProvider>
+      </AppThemeProvider>
+    </GestureHandlerRootView>
   );
 }

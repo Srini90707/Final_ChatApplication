@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Image,
   Modal,
   StyleSheet,
   Text,
@@ -10,6 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ZoomableImage, ZoomableImageHandle } from './ZoomableImage';
+
+const ZOOM_STEP = 1.6;
 
 export interface ImageViewerModalProps {
   visible: boolean;
@@ -28,6 +31,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 }) => {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
+  const zoomRef = React.useRef<ZoomableImageHandle>(null);
 
   React.useEffect(() => {
     if (visible) {
@@ -49,7 +53,8 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
+      {/* Gestures inside a Modal need their own root view (it is a separate native window). */}
+      <GestureHandlerRootView style={styles.backdrop}>
         {/* Header Bar */}
         <SafeAreaView edges={['top', 'left', 'right']} style={styles.header}>
           <TouchableOpacity
@@ -92,10 +97,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
               <Text style={styles.errorText}>Unable to load full resolution photo</Text>
             </View>
           ) : (
-            <Image
+            <ZoomableImage
+              ref={zoomRef}
               source={{ uri: imageUrl }}
-              style={styles.image}
-              resizeMode="contain"
               onLoadStart={() => setLoading(true)}
               onLoadEnd={() => setLoading(false)}
               onError={() => {
@@ -105,7 +109,42 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
             />
           )}
         </View>
-      </View>
+
+        {/* Zoom buttons, for those who don't pinch or double-tap */}
+        {!error && !loading && (
+          <SafeAreaView edges={['bottom']} style={styles.zoomBar} pointerEvents="box-none">
+            <View style={styles.zoomPill}>
+              <TouchableOpacity
+                style={styles.zoomButton}
+                onPress={() => zoomRef.current?.zoomBy(1 / ZOOM_STEP)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Zoom out"
+              >
+                <Ionicons name="remove" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.zoomButton}
+                onPress={() => zoomRef.current?.reset()}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Fit to screen"
+              >
+                <Ionicons name="scan-outline" size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.zoomButton}
+                onPress={() => zoomRef.current?.zoomBy(ZOOM_STEP)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Zoom in"
+              >
+                <Ionicons name="add" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        )}
+      </GestureHandlerRootView>
     </Modal>
   );
 };
@@ -153,10 +192,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 6,
+    overflow: 'hidden',
   },
-  image: {
-    width: '100%',
-    height: '100%',
+  zoomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    paddingBottom: 16,
+  },
+  zoomPill: {
+    flexDirection: 'row',
+    gap: 6,
+    padding: 6,
+    borderRadius: 28,
+    backgroundColor: 'rgba(5, 8, 17, 0.75)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  zoomButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
   },
   loadingContainer: {
     ...StyleSheet.absoluteFill,

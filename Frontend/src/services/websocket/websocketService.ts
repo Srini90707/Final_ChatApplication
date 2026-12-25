@@ -479,6 +479,7 @@ class WebSocketService {
               text: unpacked.text,
               mediaKey: unpacked.mediaKey,
               mediaMime: unpacked.mediaMime,
+              ...(unpacked.replyTo ? { replyTo: unpacked.replyTo } : null),
               timestamp: data.timestamp || new Date().toISOString(),
               status: ((typeof data.status === 'string' ? data.status.toLowerCase() : data.status) as MessageStatus) || 'delivered',
               messageType: data.messageType || 'text',

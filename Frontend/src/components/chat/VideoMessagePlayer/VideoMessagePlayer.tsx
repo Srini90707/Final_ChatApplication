@@ -20,6 +20,8 @@ export interface VideoMessagePlayerProps {
   status?: MessageStatus;
   /** 0-100 while the video is being uploaded. */
   uploadProgress?: number;
+  /** Replaces opening the video in its own full-screen player (e.g. to open the chat's gallery). */
+  onPress?: () => void;
 }
 
 /**
@@ -38,6 +40,7 @@ export const VideoMessagePlayer: React.FC<VideoMessagePlayerProps> = ({
   attachmentSize,
   status,
   uploadProgress,
+  onPress,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const resolvedUrl = useMemo(() => getAttachmentUrl(sourceUrl), [sourceUrl]);
@@ -59,7 +62,8 @@ export const VideoMessagePlayer: React.FC<VideoMessagePlayerProps> = ({
     try {
       previewPlayer.pause();
     } catch {}
-    setIsModalOpen(true);
+    if (onPress) onPress();
+    else setIsModalOpen(true);
   };
 
   return (

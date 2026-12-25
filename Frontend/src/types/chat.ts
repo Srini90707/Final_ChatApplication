@@ -1,3 +1,4 @@
+import type { ReplyRef } from '@/services/media/mediaEnvelope';
 import { User } from './user';
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'deleted' | 'deleted_for_me';
@@ -31,6 +32,8 @@ export interface Message {
   deletedByUsers?: string;
   /** Emoji reactions: user id (last 10 digits) -> emoji, one per user. Absent when none. */
   reactions?: Record<string, string> | null;
+  /** The message this one replies to (carried inside the encrypted text; see mediaEnvelope). */
+  replyTo?: ReplyRef;
   /**
    * Client-only. Device file the sender attached (file://, content://). Media bubbles play it
    * instead of downloading the uploaded copy again. Never sent to the server or persisted.

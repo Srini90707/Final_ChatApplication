@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Keyboard,
   ListRenderItem,
@@ -14,7 +15,9 @@ import { EmptyState } from '@/components/common';
 import { useTheme, useThemedStyles } from '@/theme';
 import { Message, User } from '@/types/chat';
 import { buildTimelineItems } from '@/utils/messageUtils';
+import { isGalleryMedia } from '@/utils/messageMedia';
 import { DateSeparator } from '../DateSeparator/DateSeparator';
+import { MediaGalleryModal } from '../MediaGalleryModal/MediaGalleryModal';
 import { MessageBubble } from '../MessageBubble/MessageBubble';
 import { TypingIndicator } from '../TypingIndicator/TypingIndicator';
 import { createStyles } from './MessageList.styles';
@@ -29,6 +32,8 @@ interface MessageListProps {
   onEditMessage?: (message: Message) => void;
   onDeleteMessage?: (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE') => void;
   onReactMessage?: (message: Message, emoji: string) => void;
+  /** Swipe a message right (or "Reply" in its menu) to reply to it. Without it, no replies. */
+  onReplyMessage?: (message: Message) => void;
   /** Tapping a call entry calls the contact back with the same call type. */
   onCallBack?: (isVideo: boolean) => void;
   searchQuery?: string;
@@ -68,6 +73,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   onEditMessage,
   onDeleteMessage,
   onReactMessage,
+  onReplyMessage,
   onCallBack,
   searchQuery,
   activeHighlightId,
@@ -77,6 +83,50 @@ export const MessageList: React.FC<MessageListProps> = ({
   const flatListRef = useRef<FlatList<Row>>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const showScrollBottomRef = useRef(false);
+
+  // Photos and videos of this chat, oldest first, for the swipeable gallery.
+  const mediaItems = useMemo(() => messages.filter(isGalleryMedia), [messages]);
+  // Taken when the gallery opens, so messages arriving meanwhile do not shift the open page.
+  const [gallery, setGallery] = useState<{ items: Message[]; index: number } | null>(null);
+  const mediaItemsRef = useRef(mediaItems);
+  useEffect(() => {
+    mediaItemsRef.current = mediaItems;
+  }, [mediaItems]);
+  // Stable, so opening media does not re-render every bubble.
+  const handleOpenMedia = useCallback((message: Message) => {
+    const items = mediaItemsRef.current;
+    const index = items.findIndex((m) => m.id === message.id);
+    if (index !== -1) setGallery({ items, index });
+  }, []);
+  // Tapping a reply's quote scrolls to the quoted message and flashes it.
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const rowsRef = useRef<Row[]>([]);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+  }, []);
+  const handlePressQuote = useCallback((messageId: string) => {
+    const index = rowsRef.current.findIndex((row) => row.kind === 'message' && row.message.id === messageId);
+    if (index === -1) {
+      Alert.alert('Message not available', 'The original message is no longer in this chat.');
+      return;
+    }
+    try {
+      flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    } catch {}
+    setFlashId(messageId);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashId(null), 1600);
+  }, []);
+
+  const isOwnMessage = useCallback(
+    (message: Message) => {
+      const sender = last10(message.senderId);
+      const me = last10(currentUserId);
+      return message.senderId === currentUserId || (sender.length >= 10 && sender === me);
+    },
+    [currentUserId]
+  );
 
   // Rows in display order for the inverted list (newest first), with bubble grouping precomputed
   // once per data change instead of in every renderItem call.
@@ -109,6 +159,9 @@ export const MessageList: React.FC<MessageListProps> = ({
 
     return chronological.reverse();
   }, [messages, currentUserId]);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   const scrollToLatest = useCallback((animated: boolean) => {
     flatListRef.current?.scrollToOffset({ offset: 0, animated });
@@ -197,11 +250,15 @@ export const MessageList: React.FC<MessageListProps> = ({
           onCallBack={onCallBack}
           currentUserId={currentUserId}
           searchQuery={searchQuery}
-          isFocusedMatch={item.message.id === activeHighlightId}
+          isFocusedMatch={item.message.id === activeHighlightId || item.message.id === flashId}
+          onOpenMedia={handleOpenMedia}
+          onReply={onReplyMessage}
+          partnerName={chatPartner?.name}
+          onPressQuote={handlePressQuote}
         />
       );
     },
-    [onRetryMessage, onEditMessage, onDeleteMessage, onReactMessage, onCallBack, currentUserId, searchQuery, activeHighlightId]
+    [onRetryMessage, onEditMessage, onDeleteMessage, onReactMessage, onCallBack, currentUserId, searchQuery, activeHighlightId, handleOpenMedia, onReplyMessage, chatPartner?.name, flashId, handlePressQuote]
   );
 
   const keyExtractor = useCallback((item: Row) => item.id, []);
@@ -259,6 +316,16 @@ export const MessageList: React.FC<MessageListProps> = ({
         >
           <Ionicons name="chevron-down" size={22} color={theme.colors.primary} />
         </TouchableOpacity>
+      )}
+
+      {gallery && (
+        <MediaGalleryModal
+          items={gallery.items}
+          initialIndex={gallery.index}
+          isOwnMessage={isOwnMessage}
+          partnerName={chatPartner?.name}
+          onClose={() => setGallery(null)}
+        />
       )}
     </View>
   );

@@ -1,4 +1,4 @@
-import { packMediaText } from '@/services/media/mediaEnvelope';
+import { packMessageText, ReplyRef } from '@/services/media/mediaEnvelope';
 import { API_CONFIG } from '@/config/api';
 import { CURRENT_USER } from '@/data/mockChatData';
 import { ApiError } from '@/services/api/apiError';
@@ -41,6 +41,7 @@ class ChatService {
     attachmentSize?: number;
     mediaKey?: string;
     mediaMime?: string;
+    replyTo?: ReplyRef;
   }): Promise<Message> {
     const rawText = params.text || '';
     const isMedia = !!params.attachmentUrl || params.messageType === 'image' || params.messageType === 'pdf' || params.messageType === 'document';
@@ -51,7 +52,11 @@ class ChatService {
 
     const sanitizedText = sanitizeMessageText(rawText);
     const senderId = params.senderId || CURRENT_USER.id;
-    const submissionKey = `${senderId}:${params.receiverId}:${sanitizedText}:${params.attachmentUrl || ''}`;
+    // One send of one message at a time. Keyed by the message's own id when it has one: keyed by its
+    // text, sending the same words twice in a row ("ok", "ok") failed the second message.
+    const submissionKey = params.clientMessageId
+      ? `id:${params.clientMessageId}`
+      : `${senderId}:${params.receiverId || params.groupId}:${sanitizedText}:${params.attachmentUrl || ''}`;
 
     // Prevent duplicate rapid submissions
     if (this.inFlightSubmissions.has(submissionKey)) {
@@ -78,14 +83,18 @@ class ChatService {
       attachmentSize: params.attachmentSize,
       mediaKey: params.mediaKey,
       mediaMime: params.mediaMime,
+      replyTo: params.replyTo,
     };
 
     try {
       // End-to-End Encrypt text before sending over the wire to backend. An encrypted attachment's
-      // key rides inside the same encrypted text, so only the participants can open the file.
-      const plainWireText = params.mediaKey
-        ? packMediaText(sanitizedText, params.mediaKey, params.mediaMime)
-        : sanitizedText;
+      // key and the quoted reply ride inside the same encrypted text, so only the participants can
+      // read them.
+      const plainWireText = packMessageText(sanitizedText, {
+        mediaKey: params.mediaKey,
+        mediaMime: params.mediaMime,
+        replyTo: params.replyTo,
+      });
       let encryptedText = plainWireText;
       if (plainWireText && !params.groupId && params.receiverId) {
         encryptedText = await cryptoService.encryptTextMessage(plainWireText, params.receiverId, senderId);
@@ -155,6 +164,7 @@ class ChatService {
       attachmentSize: failedMessage.attachmentSize,
       mediaKey: failedMessage.mediaKey,
       mediaMime: failedMessage.mediaMime,
+      replyTo: failedMessage.replyTo,
     });
   }
 
@@ -163,14 +173,19 @@ class ChatService {
     newText: string,
     recipientOrGroupId?: string,
     isGroup?: boolean,
-    media?: { key: string; mime?: string }
+    media?: { key: string; mime?: string },
+    replyTo?: ReplyRef
   ): Promise<Message> {
     if (!isValidMessage(newText)) {
       throw new ApiError('Message cannot be empty.', 400, 'EMPTY_MESSAGE');
     }
     const sanitizedText = sanitizeMessageText(newText);
-    // Editing a caption must keep the attachment's key, or the file could no longer be opened.
-    const plainWireText = media?.key ? packMediaText(sanitizedText, media.key, media.mime) : sanitizedText;
+    // Editing must keep the attachment's key (or the file could no longer be opened) and the reply.
+    const plainWireText = packMessageText(sanitizedText, {
+      mediaKey: media?.key,
+      mediaMime: media?.mime,
+      replyTo,
+    });
     let updated: Message;
     if (recipientOrGroupId && isGroup) {
       updated = await groupCrypto.sendEncrypted(recipientOrGroupId, plainWireText, (cipherText) =>
@@ -183,9 +198,9 @@ class ChatService {
       updated = await chatApi.updateMessage(messageId, textToSend);
     }
     try {
-      websocketService.emitMessage({ ...updated, text: sanitizedText });
+      websocketService.emitMessage({ ...updated, text: sanitizedText, ...(replyTo ? { replyTo } : null) });
     } catch {}
-    return { ...updated, text: sanitizedText };
+    return { ...updated, text: sanitizedText, ...(replyTo ? { replyTo } : null) };
   }
 
   async deleteMessage(messageId: string, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE'): Promise<Message> {

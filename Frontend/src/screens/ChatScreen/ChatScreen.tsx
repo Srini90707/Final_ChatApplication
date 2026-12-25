@@ -26,6 +26,7 @@ import { useTheme, useThemedStyles } from '@/theme';
 import { Message } from '@/types/chat';
 import { BlockStatusDto } from '@/types/connection';
 import { normalizePhone } from '@/utils/messageReconcile';
+import { toReplyRef } from '@/utils/replyUtils';
 import { createStyles } from './ChatScreen.styles';
 
 interface ChatScreenProps {
@@ -57,6 +58,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
 
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   // Keyed by both users so another account on this device never sees this account's state.
   const contactKey = `${normalizePhone(currentUserId) || currentUserId}|${normalizePhone(userId) || userId}`;
   const [blockStatus, setBlockStatusState] = useState<BlockStatusDto>(
@@ -261,12 +263,45 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   };
 
   // Stable handlers: passed to every message bubble, so they must not change identity per render.
-  const handleStartEdit = React.useCallback((msg: Message) => setEditingMessage(msg), []);
+  const handleStartEdit = React.useCallback((msg: Message) => {
+    setReplyingTo(null);
+    setEditingMessage(msg);
+  }, []);
+  const handleReply = React.useCallback((msg: Message) => {
+    setEditingMessage(null);
+    setReplyingTo(msg);
+  }, []);
+
+  // The next message sent (text or attachment) answers the one being replied to.
+  const replyRef = useMemo(() => (replyingTo ? toReplyRef(replyingTo) : undefined), [replyingTo]);
+  const replyingToBanner = useMemo(() => {
+    if (!replyRef) return null;
+    const fromMe =
+      replyRef.senderId === currentUserId ||
+      (normalizePhone(replyRef.senderId).length > 0 &&
+        normalizePhone(replyRef.senderId) === normalizePhone(currentUserId));
+    return { ref: replyRef, name: fromMe ? 'yourself' : partner?.name || 'them' };
+  }, [replyRef, currentUserId, partner?.name]);
+  const handleSendText = React.useCallback(
+    (text: string) => {
+      setReplyingTo(null);
+      return sendMessage(text, replyRef);
+    },
+    [sendMessage, replyRef]
+  );
+  const handleSendMedia = React.useCallback(
+    (params: Parameters<typeof sendMediaMessage>[0]) => {
+      setReplyingTo(null);
+      return sendMediaMessage({ ...params, replyTo: replyRef });
+    },
+    [sendMediaMessage, replyRef]
+  );
 
   const handleDeleteMessage = React.useCallback(
     async (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
       try {
         setEditingMessage((current) => (current?.id === message.id ? null : current));
+        setReplyingTo((current) => (current?.id === message.id ? null : current));
         await deleteMessage(message.id, deleteType);
       } catch {
         Alert.alert('Error', 'Failed to delete message. Please try again.');
@@ -438,6 +473,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             onEditMessage={handleStartEdit}
             onDeleteMessage={handleDeleteMessage}
             onReactMessage={handleReactMessage}
+            onReplyMessage={isCallBlocked ? undefined : handleReply}
             onCallBack={isCallBlocked ? undefined : handleCallBack}
             searchQuery={isSearchActive ? searchQuery : undefined}
             activeHighlightId={isSearchActive ? activeHighlightId : undefined}
@@ -468,8 +504,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
           ) : (
             <MessageInput
               onTextChange={typingSender.onTextChange}
-              onSendMessage={sendMessage}
-              onSendMediaMessage={sendMediaMessage}
+              onSendMessage={handleSendText}
+              onSendMediaMessage={handleSendMedia}
+              replyingTo={replyingToBanner}
+              onCancelReply={() => setReplyingTo(null)}
               editingMessage={editingMessage}
               onUpdateMessage={handleUpdateMessage}
               onCancelEdit={() => setEditingMessage(null)}

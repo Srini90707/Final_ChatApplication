@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -27,6 +27,8 @@ import { Message, MessageType } from '@/types/chat';
 import { isValidMessage, sanitizeMessageText } from '@/utils/messageUtils';
 import { createStyles } from './MessageInput.styles';
 import { haptics } from '@/utils/haptics';
+import type { ReplyRef } from '@/services/media/mediaEnvelope';
+import { describeReply } from '@/utils/replyUtils';
 
 /**
  * Voice-note recording: mono AAC at 48 kbps. HIGH_QUALITY is stereo 128 kbps (music quality),
@@ -82,6 +84,9 @@ export interface MessageInputProps {
   placeholder?: string;
   /** Called with the input text whenever it changes (drives the typing indicator). */
   onTextChange?: (text: string) => void;
+  /** The message being replied to, with the name shown on it ("You" or the contact). */
+  replyingTo?: { ref: ReplyRef; name: string } | null;
+  onCancelReply?: () => void;
 }
 
 export const MessageInput: React.FC<MessageInputProps> = ({
@@ -93,8 +98,16 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   disabled = false,
   placeholder = 'Type a message...',
   onTextChange,
+  replyingTo,
+  onCancelReply,
 }) => {
   const { theme } = useTheme();
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  // Starting a reply opens the keyboard, ready to type it.
+  const replyId = replyingTo?.ref.id;
+  useEffect(() => {
+    if (replyId) inputRef.current?.focus();
+  }, [replyId]);
   const styles = useThemedStyles(createStyles);
   const [text, setText] = useState('');
   const [showAttachSheet, setShowAttachSheet] = useState(false);
@@ -467,6 +480,36 @@ const QUICK_STICKERS = [
           </View>
         )}
 
+        {/* Replying banner */}
+        {replyingTo && !editingMessage && (
+          <View style={styles.editingBanner}>
+            <View style={styles.editingContent}>
+              <Ionicons
+                name="arrow-undo"
+                size={16}
+                color={theme.colors.primary}
+                style={{ marginRight: 8 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.editingTitle} numberOfLines={1}>
+                  Replying to {replyingTo.name}
+                </Text>
+                <Text numberOfLines={1} style={styles.editingSnippet}>
+                  {describeReply(replyingTo.ref).text}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              onPress={onCancelReply}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel reply"
+            >
+              <Ionicons name="close-circle" size={20} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Input Bar Row */}
         <View style={styles.row}>
           {!isRecording && (
@@ -501,6 +544,7 @@ const QUICK_STICKERS = [
             /* Standard Capsule Text Input */
             <View style={styles.inputCapsule}>
               <TextInput
+                ref={inputRef}
                 style={styles.textInput}
                 value={text}
                 onChangeText={setText}

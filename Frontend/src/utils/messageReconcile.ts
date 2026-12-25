@@ -45,11 +45,15 @@ function withLocalFields(existing: Message | undefined, next: Message): Message 
   if (!existing) return next;
   const needsClientId = !!existing.clientMessageId && !next.clientMessageId;
   const needsLocalUri = !!existing.localUri && !next.localUri && !next.isDeleted;
-  if (!needsClientId && !needsLocalUri) return next;
+  // A reply stays a reply: an update whose text could not carry it (e.g. one sent by an older app
+  // version, or a status/reaction frame) must not drop the quote.
+  const needsReply = !!existing.replyTo && !next.replyTo && !next.isDeleted;
+  if (!needsClientId && !needsLocalUri && !needsReply) return next;
   return {
     ...next,
     ...(needsClientId ? { clientMessageId: existing.clientMessageId } : null),
     ...(needsLocalUri ? { localUri: existing.localUri } : null),
+    ...(needsReply ? { replyTo: existing.replyTo } : null),
   };
 }
 

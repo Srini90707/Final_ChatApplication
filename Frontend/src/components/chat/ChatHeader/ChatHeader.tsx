@@ -14,6 +14,7 @@ import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { useTheme, useThemedStyles } from '@/theme';
 import { User } from '@/types/chat';
 import { ChatActionsSheet } from '../ChatActionsSheet/ChatActionsSheet';
+import { ImageViewerModal } from '../ImageViewerModal/ImageViewerModal';
 import { createStyles } from './ChatHeader.styles';
 import { toImageUri } from '@/utils/imageUri';
 
@@ -49,6 +50,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const { activeSession, openLiveTracking } = useMeetSafe();
   const [isActionsSheetVisible, setActionsSheetVisible] = useState(false);
   const [internalIsMuted, setInternalIsMuted] = useState(false);
+  const [isPhotoVisible, setPhotoVisible] = useState(false);
 
   const isMuted = controlledIsMuted !== undefined ? controlledIsMuted : internalIsMuted;
   const handleMuteChange = (muted: boolean) => {
@@ -95,12 +97,30 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         onPress={handleProfilePress}
         activeOpacity={0.75}
       >
-        <Avatar
-          imageUri={headerImageUri}
-          name={user?.name}
-          size={40}
-          isOnline={user?.isOnline}
-        />
+        {headerImageUri ? (
+          // Their photo opens full size; the rest of the row shows the contact info.
+          <TouchableOpacity
+            onPress={() => setPhotoVisible(true)}
+            activeOpacity={0.8}
+            hitSlop={4}
+            accessibilityRole="imagebutton"
+            accessibilityLabel={`View ${user?.name || 'contact'}'s profile photo`}
+          >
+            <Avatar
+              imageUri={headerImageUri}
+              name={user?.name}
+              size={40}
+              isOnline={user?.isOnline}
+            />
+          </TouchableOpacity>
+        ) : (
+          <Avatar
+            imageUri={headerImageUri}
+            name={user?.name}
+            size={40}
+            isOnline={user?.isOnline}
+          />
+        )}
 
         <View style={styles.nameBlock}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -216,6 +236,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         isMuted={isMuted}
         onMuteChange={handleMuteChange}
         onViewContact={handleProfilePress}
+      />
+
+      <ImageViewerModal
+        visible={isPhotoVisible}
+        imageUrl={headerImageUri ?? undefined}
+        title={user?.name}
+        onClose={() => setPhotoVisible(false)}
       />
     </View>
   );

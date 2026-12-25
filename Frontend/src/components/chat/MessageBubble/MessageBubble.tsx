@@ -25,10 +25,10 @@ import { CallLogBubble } from '../CallLogBubble';
 import { parseCallLog } from '@/utils/callLog';
 import { DeleteMessageModal } from '../DeleteMessageModal/DeleteMessageModal';
 import { useDecryptedMedia } from '@/hooks/useDecryptedMedia';
+import { AUTO_DOWNLOAD_VIDEO_BYTES, getMessageMediaKind } from '@/utils/messageMedia';
+import { canReplyTo, describeReply } from '@/utils/replyUtils';
+import { SwipeToReply } from './SwipeToReply';
 import { createStyles } from './MessageBubble.styles';
-
-/** Encrypted videos up to this size download automatically; larger ones on tap. */
-const AUTO_DOWNLOAD_VIDEO_BYTES = 16 * 1024 * 1024;
 
 export interface MessageBubbleProps {
   message: Message;
@@ -47,6 +47,12 @@ export interface MessageBubbleProps {
   isFocusedMatch?: boolean;
   /** Call entries: call the contact back (same call type). Omitted when calling is not possible. */
   onCallBack?: (isVideo: boolean) => void;
+  /** Opens a photo or video in the chat's swipeable media gallery. Without it, it opens alone. */
+  onOpenMedia?: (message: Message) => void;
+  /** Name shown on quotes of the other person's messages. */
+  partnerName?: string;
+  /** Tapping a reply's quote: shows the quoted message. */
+  onPressQuote?: (messageId: string) => void;
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -65,6 +71,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   searchQuery,
   isFocusedMatch = false,
   onCallBack,
+  onOpenMedia,
+  onReply,
+  partnerName,
+  onPressQuote,
 }) => {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -90,31 +100,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const callLog = isDeleted ? null : parseCallLog(message);
   const isCallLog = !!callLog || (message.messageType || '').toLowerCase() === 'call';
 
-  const isVideo =
-    message.messageType === 'video' ||
-    (!!message.attachmentUrl && /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(message.attachmentUrl)) ||
-    (!!message.attachmentName && /\.(mp4|mov|mkv|webm|3gp|m4v|avi)$/i.test(message.attachmentName));
-
-  const isAudio =
-    !isVideo &&
-    (message.messageType === 'audio' ||
-      (!!message.attachmentUrl && /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(message.attachmentUrl)) ||
-      (!!message.attachmentName && /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(message.attachmentName)));
-
-  const isImage =
-    !isVideo &&
-    !isAudio &&
-    (message.messageType === 'image' ||
-      (!!message.attachmentUrl && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentUrl)) ||
-      (!!message.attachmentName && /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(message.attachmentName)));
-
-  const isDoc =
-    !isVideo &&
-    !isAudio &&
-    !isImage &&
-    (message.messageType === 'pdf' ||
-      message.messageType === 'document' ||
-      !!message.attachmentUrl);
+  const mediaKind = getMessageMediaKind(message);
+  const isVideo = mediaKind === 'video';
+  const isAudio = mediaKind === 'audio';
+  const isImage = mediaKind === 'image';
+  const isDoc = mediaKind === 'doc';
+  // Sent photos and videos open in the chat's gallery (swipe through all of them).
+  const canOpenInGallery =
+    !!onOpenMedia && message.status !== 'sending' && message.status !== 'failed';
 
   // End-to-end encrypted media is downloaded and decrypted once, then served from the disk cache.
   // Photos and voice notes load automatically; videos only up to AUTO_DOWNLOAD_VIDEO_BYTES.
@@ -226,6 +219,19 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   };
 
   const actionOptions: BottomSheetOption[] = [];
+  // Swipe right or the menu: reply to this message.
+  const canReply = !!onReply && !isCallLog && canReplyTo(message);
+
+  if (canReply) {
+    actionOptions.push({
+      label: 'Reply',
+      icon: 'arrow-undo-outline',
+      onPress: () => {
+        setIsActionSheetOpen(false);
+        onReply!(message);
+      },
+    });
+  }
 
   if (!!message.text && !isDeleted && !isCallLog) {
     actionOptions.push({
@@ -292,6 +298,42 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     },
   ];
 
+  // Quote of the message this one replies to (tap it to see the original).
+  const quote = message.replyTo && !isDeleted && !isCallLog ? message.replyTo : null;
+  const renderQuote = () => {
+    if (!quote) return null;
+    const { icon, text } = describeReply(quote);
+    const fromMe =
+      quote.senderId === currentUserId ||
+      (last10(quote.senderId).length >= 10 && last10(quote.senderId) === last10(currentUserId));
+    const name = fromMe ? 'You' : partnerName || 'Them';
+    const accent = isCurrentUser ? '#FFFFFF' : theme.colors.primary;
+    const muted = isCurrentUser ? 'rgba(255, 255, 255, 0.85)' : theme.colors.textSecondary;
+    return (
+      <TouchableOpacity
+        style={[styles.replyQuote, isCurrentUser ? styles.replyQuoteOutgoing : styles.replyQuoteIncoming]}
+        onPress={onPressQuote ? () => onPressQuote(quote.id) : undefined}
+        disabled={!onPressQuote}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={`Reply to ${name}: ${text}. Tap to see the message`}
+      >
+        <View style={[styles.replyQuoteBar, { backgroundColor: accent }]} />
+        <View style={styles.replyQuoteBody}>
+          <Text style={[styles.replyQuoteName, { color: accent }]} numberOfLines={1}>
+            {name}
+          </Text>
+          <View style={styles.replyQuoteRow}>
+            {icon && <Ionicons name={icon as any} size={13} color={muted} />}
+            <Text style={[styles.replyQuoteText, { color: muted }]} numberOfLines={2}>
+              {text}
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
   const content = (
     <View style={bubbleRadiusStyle}>
       {callLog ? (
@@ -328,12 +370,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </View>
       ) : (
         <>
+          {renderQuote()}
           {/* Edge-to-edge Image Attachment */}
           {isImage && !!message.attachmentUrl && media.pending && renderEncryptedPlaceholder('image')}
           {isImage && !!message.attachmentUrl && !media.pending && (
             <TouchableOpacity
               style={styles.imageBox}
-              onPress={() => setIsImageViewerOpen(true)}
+              onPress={() =>
+                canOpenInGallery ? onOpenMedia!(message) : setIsImageViewerOpen(true)
+              }
               activeOpacity={0.9}
             >
               {showImageError ? (
@@ -397,6 +442,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 attachmentName={message.attachmentName}
                 attachmentSize={message.attachmentSize}
                 status={message.status}
+                onPress={canOpenInGallery ? () => onOpenMedia!(message) : undefined}
               />
               {!message.text && (
                 <View style={styles.imageOverlayPill}>
@@ -570,6 +616,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
   return (
     <>
+      <SwipeToReply
+        enabled={canReply}
+        onReply={() => onReply?.(message)}
+        iconColor={theme.colors.primary}
+      >
       <TouchableOpacity
         activeOpacity={0.92}
         onLongPress={handleLongPress}
@@ -611,6 +662,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           )}
         </View>
       </TouchableOpacity>
+      </SwipeToReply>
 
       {/* Full-Screen Image Viewer Modal */}
       {isImage && !!message.attachmentUrl && !!mediaSource && (

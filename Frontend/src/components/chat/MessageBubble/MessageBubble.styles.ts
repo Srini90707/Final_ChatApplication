@@ -50,6 +50,43 @@ export const createStyles = (theme: Theme) =>
     tailIncoming: {
       borderBottomLeftRadius: 6,
     },
+    replyQuote: {
+      flexDirection: 'row',
+      marginHorizontal: 6,
+      marginTop: 6,
+      borderRadius: 10,
+      overflow: 'hidden',
+      minWidth: 140,
+    },
+    replyQuoteOutgoing: {
+      backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    replyQuoteIncoming: {
+      backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(84, 101, 240, 0.08)',
+    },
+    replyQuoteBar: {
+      width: 4,
+    },
+    replyQuoteBody: {
+      flex: 1,
+      paddingHorizontal: 9,
+      paddingVertical: 6,
+    },
+    replyQuoteName: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      marginBottom: 1,
+    },
+    replyQuoteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    replyQuoteText: {
+      fontSize: 13,
+      lineHeight: 17,
+      flexShrink: 1,
+    },
     bubbleContent: {
       paddingHorizontal: 13,
       paddingTop: 8,
