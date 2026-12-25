@@ -13,13 +13,13 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Avatar } from '@/components/common';
-import { useCall } from '@/context/CallContext';
+import { useCallActions } from '@/context/CallContext';
 import { useMeetSafe } from '@/context/MeetSafeContext';
 import { useTheme } from '@/theme';
 
 export const MeetSafeLiveModal: React.FC = () => {
   const { theme } = useTheme();
-  const { startCall } = useCall();
+  const { startCall } = useCallActions();
   const {
     activeSession,
     isInitiator,

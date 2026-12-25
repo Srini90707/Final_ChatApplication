@@ -173,6 +173,10 @@ export function setupNotifeeForeground(
       return;
     }
 
+    // The in-app ringtone (callNotifications.startInAppDeviceRingtone) is not a chat: tapping it
+    // just brings the app, and its call screen, to the front.
+    if (nData?.type === 'in_app_ringing') return;
+
     // Handle Chat Notifications
     const chatId = (nData?.chatId as string) || detail.notification?.id;
     if (!chatId) return;

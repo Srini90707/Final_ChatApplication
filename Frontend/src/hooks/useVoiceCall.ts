@@ -63,6 +63,8 @@ export function useVoiceCall() {
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
 
   const callStateRef = useRef<CallState>('IDLE');
+  /** Calls already ended on this device, so repeated end/decline signals are ignored. */
+  const endedCallIdsRef = useRef<Set<string>>(new Set());
   const activeCallRef = useRef<CallSignalPayload | null>(null);
   const agoraEngineRef = useRef<IRtcEngine | null>(null);
   const eventHandlerRef = useRef<any>(null);
@@ -395,11 +397,25 @@ export function useVoiceCall() {
 
         case 'CALL_REJECT':
         case 'CALL_END': {
-          const wasCalling = callStateRef.current === 'CALLING';
           if (signal.callId) {
             notifee.cancelNotification(signal.callId).catch(() => {});
+            // A call ends once: repeats of the same signal (older apps send the decline twice,
+            // the server may relay it to several sessions) must not end or alert again.
+            if (endedCallIdsRef.current.has(signal.callId)) break;
+            // A late signal for an earlier call must not hang up the current one.
+            const currentId = activeCallRef.current?.callId;
+            if (currentId && currentId !== signal.callId) break;
+            endedCallIdsRef.current.add(signal.callId);
+            if (endedCallIdsRef.current.size > 20) {
+              const oldest = endedCallIdsRef.current.values().next().value;
+              if (oldest) endedCallIdsRef.current.delete(oldest);
+            }
           }
+          const wasCalling = callStateRef.current === 'CALLING';
           cleanupCall();
+          // cleanupCall's state change reaches callStateRef only after the next render; set it now
+          // so another signal handled before then is not treated as still calling.
+          callStateRef.current = 'IDLE';
           if (signal.type === 'CALL_REJECT' && wasCalling) {
             const reason = (signal as any)?.reason;
             Alert.alert(
@@ -465,7 +481,12 @@ export function useVoiceCall() {
 
     const ringInApp = () => {
       cancelIncomingCallNotification(ringingCallId); // avoid ringing twice
-      callSounds.startRingtone(ringingCallId);
+      const call = activeCallRef.current;
+      callSounds.startRingtone({
+        callId: ringingCallId,
+        callerName: call?.callerName || call?.callerId || 'Incoming call',
+        isVideo: call?.callType === 'VIDEO',
+      });
     };
     const ringViaNotification = () => {
       callSounds.stop();
@@ -801,14 +822,12 @@ export function useVoiceCall() {
         activeCallRef.current ||
         activeCall;
 
-      if (callToReject) {
-        if (callToReject.callId) {
-          notifee.cancelNotification(callToReject.callId).catch(() => {});
-          callService.declineCall(callToReject.callId, 'DECLINED').catch(() => {});
-        }
-        callService.sendCallSignal({
-          ...callToReject,
-          type: 'CALL_REJECT',
+      if (callToReject?.callId) {
+        notifee.cancelNotification(callToReject.callId).catch(() => {});
+        // One decline: the REST call, or the WebSocket signal only if that request fails. Sending
+        // both made the caller see "Call declined" twice.
+        callService.declineCall(callToReject.callId, 'DECLINED').catch(() => {
+          callService.sendCallSignal({ ...callToReject, type: 'CALL_REJECT' });
         });
       }
       cleanupCall();

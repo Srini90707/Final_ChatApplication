@@ -84,6 +84,9 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
     return;
   }
 
+  // The in-app ringtone notification is not a chat (see callNotifications.startInAppDeviceRingtone).
+  if (notificationData?.type === 'in_app_ringing') return;
+
   // CHAT ACTIONS
   const chatId = (notificationData?.chatId as string) || detail.notification?.id;
   if (!chatId) return;

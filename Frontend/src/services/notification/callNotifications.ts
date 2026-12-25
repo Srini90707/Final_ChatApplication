@@ -1,4 +1,5 @@
-import { AndroidCategory, AndroidImportance, AndroidVisibility, notifee } from './notifeeWrapper';
+import { Platform } from 'react-native';
+import { AndroidCategory, AndroidImportance, AndroidVisibility, isExpoGo, notifee } from './notifeeWrapper';
 
 /**
  * Incoming-call notifications (Android), shared by the headless FCM handler (app in background
@@ -150,6 +151,88 @@ export async function displayIncomingCallNotification(call: IncomingCallData): P
       ],
     },
   });
+}
+
+/*
+ * Phone ringtone while the app is open.
+ *
+ * The app's own audio player cannot read the phone's ringtone on many phones (Xiaomi/MIUI among
+ * them), so it fell back to the bundled tone and the phone's ringtone only played when the app was
+ * closed, through the call notification. While the app is open, the same Android notification
+ * sound path plays it: a quiet notification (no pop-up banner; the call screen is already showing)
+ * whose channel sound is the phone's ringtone, looping until it is removed.
+ */
+export const IN_APP_RINGING_CHANNEL_ID = 'in_app_ringing_v1';
+
+let inAppRingingChannelReady: Promise<void> | null = null;
+
+function ensureInAppRingingChannel(): Promise<void> {
+  if (!inAppRingingChannelReady) {
+    inAppRingingChannelReady = notifee
+      .createChannel({
+        id: IN_APP_RINGING_CHANNEL_ID,
+        name: 'Ringtone while the app is open',
+        description: 'Plays your phone ringtone for incoming calls while the app is open',
+        // DEFAULT makes sound without a pop-up banner over the in-app call screen.
+        importance: AndroidImportance.DEFAULT,
+        visibility: AndroidVisibility.PUBLIC,
+        sound: DEVICE_RINGTONE_URI,
+        vibration: false, // the app vibrates itself while ringing
+      })
+      .then(() => undefined)
+      .catch((err) => {
+        inAppRingingChannelReady = null; // retry next time
+        throw err;
+      });
+  }
+  return inAppRingingChannelReady;
+}
+
+/** Notification id of the in-app ringing for a call. */
+export function inAppRingingId(callId: string): string {
+  return `ringing-${callId}`;
+}
+
+/**
+ * Starts ringing with the phone's ringtone while the app is open. Resolves false when that is not
+ * possible (not Android, notifications turned off for the app or this channel): the caller then
+ * plays the bundled ringtone instead.
+ */
+export async function startInAppDeviceRingtone(call: {
+  callId: string;
+  callerName: string;
+  isVideo: boolean;
+}): Promise<boolean> {
+  if (Platform.OS !== 'android' || isExpoGo) return false;
+  const settings = await notifee.getNotificationSettings();
+  if (settings.authorizationStatus !== 1) return false;
+  await ensureInAppRingingChannel();
+  if (await notifee.isChannelBlocked(IN_APP_RINGING_CHANNEL_ID)) return false;
+
+  await notifee.displayNotification({
+    id: inAppRingingId(call.callId),
+    title: call.callerName,
+    body: call.isVideo ? 'Incoming video call' : 'Incoming voice call',
+    // Not "incoming_call": tapping it only opens the app, where the call screen is showing.
+    data: { type: 'in_app_ringing', callId: call.callId },
+    android: {
+      channelId: IN_APP_RINGING_CHANNEL_ID,
+      category: AndroidCategory.CALL,
+      importance: AndroidImportance.DEFAULT,
+      sound: DEVICE_RINGTONE_URI, // Android 7 and older (no channels)
+      loopSound: true, // ring until removed, like a phone call
+      ongoing: true,
+      autoCancel: false,
+      timeoutAfter: RING_TIMEOUT_MS, // never rings on if the app is killed meanwhile
+      pressAction: { id: 'default', launchActivity: 'default' },
+    },
+  });
+  return true;
+}
+
+export async function stopInAppDeviceRingtone(callId: string | undefined): Promise<void> {
+  if (!callId) return;
+  await notifee.cancelNotification(inAppRingingId(callId)).catch(() => {});
 }
 
 export async function cancelIncomingCallNotification(callId: string | undefined): Promise<void> {

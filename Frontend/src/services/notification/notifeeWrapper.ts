@@ -102,6 +102,9 @@ interface INotifee {
   openBatteryOptimizationSettings: () => Promise<void>;
   getPowerManagerInfo: () => Promise<{ manufacturer?: string; activity?: string | null }>;
   openPowerManagerSettings: () => Promise<void>;
+  /** authorizationStatus: 1 = allowed, 0 = denied (Android). */
+  getNotificationSettings: () => Promise<{ authorizationStatus: number }>;
+  isChannelBlocked: (channelId: string) => Promise<boolean>;
 }
 
 const mockNotifee: INotifee = {
@@ -122,6 +125,8 @@ const mockNotifee: INotifee = {
   openBatteryOptimizationSettings: async () => {},
   getPowerManagerInfo: async () => ({ activity: null }),
   openPowerManagerSettings: async () => {},
+  getNotificationSettings: async () => ({ authorizationStatus: 1 }),
+  isChannelBlocked: async (_channelId: string) => false,
 };
 
 const safeNotifee: INotifee = realNotifee || mockNotifee;

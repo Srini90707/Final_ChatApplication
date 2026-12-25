@@ -8,7 +8,7 @@ import {
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Avatar, StatusIndicator } from '@/components/common';
-import { useCall } from '@/context/CallContext';
+import { useCallActions } from '@/context/CallContext';
 import { useMeetSafe } from '@/context/MeetSafeContext';
 import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -45,7 +45,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const router = useRouter();
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const { startCall } = useCall();
+  const { startCall } = useCallActions();
   const { activeSession, openLiveTracking } = useMeetSafe();
   const [isActionsSheetVisible, setActionsSheetVisible] = useState(false);
   const [internalIsMuted, setInternalIsMuted] = useState(false);

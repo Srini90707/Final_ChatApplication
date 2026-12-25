@@ -237,8 +237,9 @@ export default function IncomingCallScreen() {
 
     if (callId) {
       await notifee.cancelNotification(callId);
-      await callService.declineCall(callId, 'DECLINED').catch(() => {});
     }
+    // rejectCall tells the server (once). Declining here as well sent the decline twice, and the
+    // caller saw "Call declined" for each.
     rejectCall(callPayload);
     dismissAndClose();
   };

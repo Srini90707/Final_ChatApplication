@@ -18,7 +18,7 @@ import { chatMuteApi } from '@/services/chat/chatMuteApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { setActiveChatId } from '@/services/notification/activeChatTracker';
 import { useAuth } from '@/hooks/useAuth';
-import { useCall } from '@/context/CallContext';
+import { useCallActions } from '@/context/CallContext';
 import { isCallLogMessage } from '@/utils/callLog';
 import { useMessages } from '@/hooks/useMessages';
 import { useTypingSender } from '@/hooks/useTypingSender';
@@ -287,7 +287,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
   );
 
   // Tapping a call entry calls back with the same type, like the header buttons.
-  const { startCall } = useCall();
+  const { startCall } = useCallActions();
   const isCallBlocked = blockStatus.blocked || blockStatus.blockedByMe || blockStatus.blockedByThem;
   const callTargetId = partner?.mobileNumber || partner?.id || userId;
   const callTargetName = partner?.name || callTargetId;

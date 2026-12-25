@@ -225,10 +225,12 @@ public class CallServiceImpl implements CallService {
     @Override
     @Transactional
     public CallSignalDto declineCall(String callId, String calleePhone, String reason) {
-        CallRecord call = callRecordRepository.findById(callId)
+        // Locked, so declines arriving together (REST and WebSocket, or a retry) are handled one by one.
+        CallRecord call = callRecordRepository.findByIdForUpdate(callId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Call not found: " + callId));
 
-        if (call.getStatus() == CallStatus.RINGING) {
+        boolean firstDecline = call.getStatus() == CallStatus.RINGING;
+        if (firstDecline) {
             call.setStatus("BUSY".equalsIgnoreCase(reason) ? CallStatus.BUSY : CallStatus.DECLINED);
             call.setEndedAt(LocalDateTime.now());
             callRecordRepository.save(call);
@@ -242,6 +244,12 @@ public class CallServiceImpl implements CallService {
                 .channelName(call.getChannelName())
                 .reason(reason != null ? reason : "DECLINED")
                 .build();
+
+        if (!firstDecline) {
+            // Already declined, answered, cancelled or ended: the caller was told once already, and
+            // repeating it showed them "Call declined" several times.
+            return rejectSignal;
+        }
 
         AfterCommit.run(() -> {
             callSignalDispatcher.relaySignalToUser(call.getCallerId(), rejectSignal);
