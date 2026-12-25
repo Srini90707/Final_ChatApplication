@@ -44,15 +44,21 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { toImageUri } from '@/utils/imageUri';
 
 /**
- * Profile photos are uploaded small: 320x320 JPEG (~20-40 KB) instead of the full camera
- * resolution (often 1-2 MB). The server stores them in S3; lists only carry the photo's URL.
+ * Profile photos are uploaded at 1080x1080 JPEG (~150-250 KB) instead of the full camera
+ * resolution (often 3-10 MB). They used to be 320x320, which was blurry when opened full screen
+ * (stretched about 3x across a phone screen). Lists show them small from the on-disk image cache,
+ * so the larger file downloads once per contact. The server stores them in S3; lists only carry
+ * the photo's URL.
  */
-const AVATAR_SIZE_PX = 320;
+const AVATAR_SIZE_PX = 1080;
+const AVATAR_JPEG_QUALITY = 0.82;
 
-async function toAvatarBase64(uri?: string): Promise<string | null> {
-  if (!uri) return null;
-  const result = await manipulateAsync(uri, [{ resize: { width: AVATAR_SIZE_PX, height: AVATAR_SIZE_PX } }], {
-    compress: 0.7,
+async function toAvatarBase64(asset?: { uri: string; width?: number }): Promise<string | null> {
+  if (!asset?.uri) return null;
+  // Never enlarge a smaller photo: that only makes the file bigger, not sharper.
+  const size = asset.width && asset.width > 0 ? Math.min(AVATAR_SIZE_PX, Math.round(asset.width)) : AVATAR_SIZE_PX;
+  const result = await manipulateAsync(asset.uri, [{ resize: { width: size, height: size } }], {
+    compress: AVATAR_JPEG_QUALITY,
     format: SaveFormat.JPEG,
     base64: true,
   });
@@ -294,7 +300,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
-        const avatar = await toAvatarBase64(res.assets[0].uri);
+        const avatar = await toAvatarBase64(res.assets[0]);
         if (avatar) {
           await handleSaveProfileImage(avatar);
         }
@@ -324,7 +330,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ isTab = false }) =
       });
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
-        const avatar = await toAvatarBase64(res.assets[0].uri);
+        const avatar = await toAvatarBase64(res.assets[0]);
         if (avatar) {
           await handleSaveProfileImage(avatar);
         }

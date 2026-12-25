@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   ListRenderItem,
   Platform,
@@ -18,6 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from 'react-native-svg';
 import { AtmosphericBackground, ChatSkeletonList, ErrorView } from '@/components/common';
 import { useAuth } from '@/hooks/useAuth';
+import { ApiError } from '@/services/api/apiError';
 import { connectionApi } from '@/services/connection/connectionApi';
 import { websocketService } from '@/services/websocket/websocketService';
 import { useTheme, useThemedStyles } from '@/theme';
@@ -58,6 +60,32 @@ const FOCUS_REFRESH_MIN_INTERVAL_MS = 10_000;
 const EVENT_RELOAD_DEBOUNCE_MS = 300;
 /** Server search runs once typing pauses this long (no request per keystroke). */
 const SEARCH_DEBOUNCE_MS = 350;
+/**
+ * Waits before retrying a request that failed for a passing reason (timeout, no network, server
+ * busy). One failed request used to show "Couldn't load people" straight away, most often right
+ * after the app started or the phone woke, while its network was still coming up.
+ */
+const RETRY_DELAYS_MS = [800, 2000];
+
+/** Failures worth retrying: no answer, a timeout, a garbled reply or a busy/failing server. */
+const isTransient = (err: unknown) => {
+  if (!ApiError.isApiError(err)) return true;
+  const status = err.statusCode ?? 0;
+  return status === 0 || status === 408 || status === 429 || status >= 500 || err.code === 'INVALID_RESPONSE';
+};
+
+async function withRetry<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length || !isTransient(err)) throw err;
+      // A timeout already waited the full request time: one more try, not two.
+      if (ApiError.isApiError(err) && err.statusCode === 408 && attempt >= 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
 
 const last10 = (value?: string | null) => (value || '').replace(/\D/g, '').slice(-10);
 const samePhone = (a?: string | null, b?: string | null) => {
@@ -116,6 +144,8 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
   const [hasLoaded, setHasLoaded] = useState(Boolean(initial));
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  /** A load is running: after a failure, a loader shows instead of the error while it retries. */
+  const [isLoading, setIsLoading] = useState(false);
   /** Keys (phone number or connection id) of rows whose action is in progress. */
   const [busy, setBusy] = useState<Record<string, boolean>>({});
 
@@ -168,9 +198,9 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
     // just the number of incoming requests, so three requests are enough (previously five).
     const query = serverQueryRef.current;
     const [discoverRes, incomingRes, outgoingRes] = await Promise.allSettled([
-      connectionApi.getDiscoverPage({ page: 0, query }),
-      connectionApi.getIncomingRequests(),
-      connectionApi.getOutgoingRequests(),
+      withRetry(() => connectionApi.getDiscoverPage({ page: 0, query })),
+      withRetry(() => connectionApi.getIncomingRequests()),
+      withRetry(() => connectionApi.getOutgoingRequests()),
     ]);
     if (!mountedRef.current) return;
     if (seq !== mutationSeqRef.current) {
@@ -208,6 +238,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
       rerunRef.current = true;
       return inFlightRef.current;
     }
+    setIsLoading(true);
     const run = (async () => {
       do {
         rerunRef.current = false;
@@ -219,7 +250,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
       } while (rerunRef.current && mountedRef.current);
     })().finally(() => {
       inFlightRef.current = null;
-      if (mountedRef.current) setRefreshing(false);
+      if (mountedRef.current) {
+        setRefreshing(false);
+        setIsLoading(false);
+      }
     });
     inFlightRef.current = run;
     return run;
@@ -321,6 +355,27 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
       if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     };
   }, [loadData, scheduleReload]);
+
+  // After a failed load, try again by itself once the app is back in front or reconnected.
+  const loadFailedRef = useRef(loadFailed);
+  useEffect(() => {
+    loadFailedRef.current = loadFailed;
+  }, [loadFailed]);
+  useEffect(() => {
+    const retryIfFailed = () => {
+      if (loadFailedRef.current && isActiveRef.current && mountedRef.current) loadData();
+    };
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retryIfFailed();
+    });
+    const unsubConnection = websocketService.onConnectionChange((connected) => {
+      if (connected) retryIfFailed();
+    });
+    return () => {
+      appSub.remove();
+      unsubConnection();
+    };
+  }, [loadData]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -760,7 +815,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({ isActive = true, onR
       )}
 
       <View style={styles.container}>
-        {!hasLoaded ? (
+        {!hasLoaded || (loadFailed && !hasAnyData && isLoading) ? (
           <ChatSkeletonList count={7} />
         ) : loadFailed && !hasAnyData ? (
           <ErrorView
