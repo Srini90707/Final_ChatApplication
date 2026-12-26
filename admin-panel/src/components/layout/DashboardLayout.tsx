@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { CommandPalette } from './command-palette/CommandPalette'
 
 export function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
@@ -24,6 +25,8 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+
+      <CommandPalette />
     </div>
   )
 }

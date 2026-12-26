@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo } from 'react'
 import { ColumnDef } from '@tanstack/react-table'
 import { User, Globe, Clock } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -7,13 +7,24 @@ import { useAuditLogs } from '../hooks/useAuditLogs'
 import { AuditLog, PaginationParams } from '@/types'
 import { formatDateTime } from '@/lib/formatters'
 import { useDebounce } from '@/hooks/useDebounce'
+import { ServerFeatureState } from '@/components/common/ServerFeatureState'
 
 const getActionBadgeClass = (action: string): string => {
   const act = action.toUpperCase()
-  if (act.includes('DELETE') || act.includes('BAN') || act.includes('REMOVE') || act.includes('PURGE')) {
+  if (
+    act.includes('DELETE') ||
+    act.includes('BAN') ||
+    act.includes('REMOVE') ||
+    act.includes('PURGE')
+  ) {
     return 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200 dark:border-rose-900/60'
   }
-  if (act.includes('CREATE') || act.includes('ADD') || act.includes('ENABLE') || act.includes('LOGIN')) {
+  if (
+    act.includes('CREATE') ||
+    act.includes('ADD') ||
+    act.includes('ENABLE') ||
+    act.includes('LOGIN')
+  ) {
     return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/60'
   }
   return 'bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400 border-orange-200 dark:border-orange-900/60'
@@ -33,7 +44,7 @@ export const AuditLogsPage: React.FC = () => {
     setParams((prev) => ({ ...prev, search: debouncedSearch, page: 1 }))
   }, [debouncedSearch])
 
-  const { data: logsData, isLoading } = useAuditLogs(params)
+  const { data: logsData, isLoading, error, refetch } = useAuditLogs(params)
 
   const columns = useMemo<ColumnDef<AuditLog>[]>(
     () => [
@@ -89,7 +100,7 @@ export const AuditLogsPage: React.FC = () => {
         cell: ({ row }) => (
           <div className="flex items-center gap-1.5 text-xs text-stone-500 font-mono">
             <Globe className="w-3 h-3 text-stone-400" />
-            <span>{row.original.ipAddress.split(' ')[0]}</span>
+            <span>{row.original.ipAddress ? row.original.ipAddress.split(' ')[0] : '—'}</span>
           </div>
         ),
       },
@@ -111,23 +122,27 @@ export const AuditLogsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Admin Audit Logs"
-        description="Immutable record of administrative actions, account suspensions, configuration updates, and security events."
+        description="Who did what in the admin console, and when."
       />
 
-      <DataTable
-        columns={columns}
-        data={logsData?.items || []}
-        totalItems={logsData?.totalItems || 0}
-        totalPages={logsData?.totalPages || 1}
-        currentPage={params.page}
-        pageSize={params.limit}
-        onPageChange={(page) => setParams((prev) => ({ ...prev, page }))}
-        onPageSizeChange={(limit) => setParams((prev) => ({ ...prev, limit, page: 1 }))}
-        searchValue={searchInput}
-        onSearchChange={setSearchInput}
-        searchPlaceholder="Filter audit logs by admin, action, or target..."
-        isLoading={isLoading}
-      />
+      {error && !logsData ? (
+        <ServerFeatureState feature="Audit logs" error={error} onRetry={() => void refetch()} />
+      ) : (
+        <DataTable
+          columns={columns}
+          data={logsData?.items || []}
+          totalItems={logsData?.totalItems || 0}
+          totalPages={logsData?.totalPages || 1}
+          currentPage={params.page}
+          pageSize={params.limit}
+          onPageChange={(page) => setParams((prev) => ({ ...prev, page }))}
+          onPageSizeChange={(limit) => setParams((prev) => ({ ...prev, limit, page: 1 }))}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          searchPlaceholder="Filter audit logs by admin, action, or target..."
+          isLoading={isLoading}
+        />
+      )}
     </div>
   )
 }

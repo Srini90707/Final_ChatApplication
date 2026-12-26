@@ -1,106 +1,85 @@
 import React from 'react'
-import { Activity, Database, Server, CheckCircle2, ShieldCheck } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Activity, AlertTriangle } from 'lucide-react'
+import { SectionCard } from '@/components/common/SectionCard'
+import { SystemHealth } from '@/types'
+import { formatUptime, percentOf } from '../lib/metrics'
+import { HealthStatusBadge } from './HealthStatusBadge'
+import { HealthMeter, HealthTile } from './HealthParts'
 
 interface HealthCardProps {
-  health?: {
-    apiStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN'
-    dbStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN'
-    lastBackup: string
-    apiLatencyMs: number
-    cpuUsage: number
-    memoryUsage: number
-  }
+  health: SystemHealth
+  roundTripMs: number
 }
 
-export function HealthCard({ health }: HealthCardProps) {
-  if (!health) return null
+/** Live server health. Every value is measured on the server or in this browser. */
+export function HealthCard({ health, roundTripMs }: HealthCardProps) {
+  const { database, pool, jvm } = health
+  const heapPercent = percentOf(jvm.heapUsedMb, jvm.heapMaxMb)
+  const poolPercent = percentOf(pool.active, pool.max)
+  const dbName =
+    [database.product, database.version?.split(' ')[0]].filter(Boolean).join(' ') || 'Database'
 
   return (
-    <Card className="h-full flex flex-col justify-between">
-      <CardHeader className="pb-4 flex flex-row items-center justify-between">
-        <CardTitle className="text-base font-semibold flex items-center gap-2">
-          <Activity className="w-4 h-4 text-orange-500" /> System Infrastructure Health
-        </CardTitle>
-        <Badge variant="success" className="text-xs px-2.5 py-0.5 rounded-full">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 animate-pulse" />
-          All Services Operational
-        </Badge>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-0">
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          {/* Spring Boot REST API Status */}
-          <div className="p-3 rounded-xl border border-border bg-stone-50/50 dark:bg-stone-900/30">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-orange-500" /> REST API (8085)
-              </span>
-              <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" /> 99.98%
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-xs font-medium text-stone-500">Latency</span>
-              <span className="text-xs font-bold text-stone-900 dark:text-stone-100">{health.apiLatencyMs}ms</span>
-            </div>
-          </div>
+    <SectionCard
+      title="System health"
+      description="Checked on every refresh"
+      icon={Activity}
+      className="h-full"
+      action={<HealthStatusBadge status={health.status} />}
+    >
+      {health.issues.length > 0 && (
+        <ul
+          className="mb-4 space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+          role="alert"
+        >
+          {health.issues.map((issue) => (
+            <li key={issue} className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {issue}
+            </li>
+          ))}
+        </ul>
+      )}
 
-          {/* PostgreSQL DB Status */}
-          <div className="p-3 rounded-xl border border-border bg-stone-50/50 dark:bg-stone-900/30">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-orange-500" /> PostgreSQL 16
-              </span>
-              <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" /> Connected
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-xs font-medium text-stone-500">Pool Conn.</span>
-              <span className="text-xs font-bold text-stone-900 dark:text-stone-100">12 / 50</span>
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-2 gap-3">
+        <HealthTile
+          label="API round trip"
+          value={`${roundTripMs} ms`}
+          hint="Measured from this browser"
+        />
+        <HealthTile
+          label={dbName}
+          value={database.latencyMs === null ? 'Unreachable' : `${database.latencyMs} ms`}
+          hint="Query round trip"
+          status={database.status}
+        />
+        <HealthTile
+          label="Uptime"
+          value={formatUptime(jvm.uptimeSeconds)}
+          hint={`Java ${jvm.javaVersion}`}
+        />
+        <HealthTile
+          label="CPU"
+          value={jvm.cpuPercent === null ? 'n/a' : `${jvm.cpuPercent}%`}
+          hint={`${jvm.processors} cores available`}
+        />
+      </div>
 
-        {/* CPU & Memory bars with orange gradient */}
-        <div className="space-y-3.5 pt-1">
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-stone-500 dark:text-stone-400">Server CPU Utilization</span>
-              <span className="font-semibold text-stone-900 dark:text-stone-100">{health.cpuUsage}%</span>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-orange-400 via-orange-500 to-orange-600 rounded-full transition-all duration-500"
-                style={{ width: `${health.cpuUsage}%` }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-stone-500 dark:text-stone-400">JVM Heap Memory</span>
-              <span className="font-semibold text-stone-900 dark:text-stone-100">{health.memoryUsage}% (512MB / 1024MB)</span>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-orange-400 via-orange-500 to-orange-600 rounded-full transition-all duration-500"
-                style={{ width: `${health.memoryUsage}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Backup footer */}
-        <div className="flex items-center justify-between text-xs pt-3 border-t border-border text-stone-500">
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            Last Encrypted Backup
-          </span>
-          <span className="font-medium text-stone-900 dark:text-stone-100">{health.lastBackup}</span>
-        </div>
-      </CardContent>
-    </Card>
+      <div className="mt-4 space-y-3.5">
+        <HealthMeter
+          label="Memory (heap)"
+          percent={heapPercent}
+          detail={`${jvm.heapUsedMb} / ${jvm.heapMaxMb} MB`}
+        />
+        <HealthMeter
+          label="Database connections"
+          percent={poolPercent}
+          detail={
+            pool.max === null
+              ? 'Not reported'
+              : `${pool.active ?? 0} busy of ${pool.max}${pool.waiting ? ` · ${pool.waiting} waiting` : ''}`
+          }
+        />
+      </div>
+    </SectionCard>
   )
 }

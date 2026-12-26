@@ -89,10 +89,12 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
     if (isMuted) {
       // Unmute in 1 step
       if (!targetId) return;
+      // Optimistic: reported at once; chatMuteApi restores the mute if the server refuses.
+      onMuteChange?.(false);
       try {
         await chatMuteApi.unmuteChat(targetId);
-        onMuteChange?.(false);
       } catch {
+        onMuteChange?.(chatMuteApi.isChatMutedLocally(targetId));
         Alert.alert('Error', 'Unable to unmute notifications.');
       }
     } else {
@@ -103,10 +105,11 @@ export const ChatActionsSheet: React.FC<ChatActionsSheetProps> = ({
   const handleConfirmMute = async (duration: MuteDuration) => {
     setShowMuteDurationModal(false);
     if (!targetId) return;
+    onMuteChange?.(true);
     try {
       await chatMuteApi.muteChat(targetId, duration);
-      onMuteChange?.(true);
     } catch {
+      onMuteChange?.(chatMuteApi.isChatMutedLocally(targetId));
       Alert.alert('Error', 'Unable to mute notifications.');
     }
   };

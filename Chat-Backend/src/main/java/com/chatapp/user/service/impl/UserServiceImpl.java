@@ -27,6 +27,7 @@ public class UserServiceImpl implements UserService {
     private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
     private final com.chatapp.security.otp.service.OtpService otpService;
     private final com.chatapp.media.storage.AvatarStorageService avatarStorage;
+    private final com.chatapp.user.service.UserNameCache userNameCache;
 
     @Override
     public AuthResponseDto registerUser(UserDto userDto) {
@@ -134,6 +135,8 @@ public class UserServiceImpl implements UserService {
         }
 
         User updatedUser = userRepository.save(existingUser);
+        // Push titles show the cached name: drop it so the next push uses the new one.
+        userNameCache.evict(updatedUser.getNumber());
         return userMapper.toDto(updatedUser);
     }
 

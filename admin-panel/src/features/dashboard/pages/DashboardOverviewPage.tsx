@@ -1,97 +1,90 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, Sliders } from 'lucide-react'
+import { Bell } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
-import { Loader } from '@/components/common/Loader'
-import { HealthCard } from '../components/HealthCard'
-import { DashboardStatGrid } from '../components/DashboardStatGrid'
-import { FeatureFlagsSummaryCard } from '../components/FeatureFlagsSummaryCard'
-import { LatestBroadcastCard } from '../components/LatestBroadcastCard'
-import { AuditBannerCard } from '../components/AuditBannerCard'
-import { useDashboardStats } from '../hooks/useDashboardStats'
+import { ROUTES } from '@/config/routes'
+import { cn } from '@/lib/utils'
 import { useAppConfig } from '@/features/app-config/hooks/useAppConfig'
 import { useNotifications } from '@/features/notifications/hooks/useNotifications'
-import { ROUTES } from '@/config/routes'
+import { ActivityChart } from '../components/ActivityChart'
+import { CallOutcomesCard } from '../components/CallOutcomesCard'
+import { DashboardError } from '../components/DashboardError'
+import { DashboardSkeleton } from '../components/DashboardSkeleton'
+import { DashboardStatGrid } from '../components/DashboardStatGrid'
+import { DashboardToolbar } from '../components/DashboardToolbar'
+import { FeatureFlagsSummaryCard } from '../components/FeatureFlagsSummaryCard'
+import { HealthCard } from '../components/HealthCard'
+import { LatestBroadcastCard } from '../components/LatestBroadcastCard'
+import { useAutoRefreshPreference, useDashboardRange } from '../hooks/useDashboardControls'
+import { useDashboardStats } from '../hooks/useDashboardStats'
 
 export const DashboardOverviewPage: React.FC = () => {
-  const {
-    data: stats,
-    isLoading: statsLoading,
-    isError: statsError,
-    refetch: refetchStats,
-  } = useDashboardStats(7)
-  const { data: config, isLoading: configLoading } = useAppConfig()
-  const { data: notifications = [], isLoading: notifsLoading } = useNotifications()
+  const { days, setDays } = useDashboardRange()
+  const autoRefresh = useAutoRefreshPreference()
+  const stats = useDashboardStats(days, autoRefresh.enabled)
+  const { data: notifications = [] } = useNotifications()
+  // Only shown where the server provides app configuration.
+  const { data: config } = useAppConfig()
 
-  if (statsLoading || configLoading || notifsLoading) {
-    return <Loader text="Loading system console overview..." />
-  }
-
-  if (statsError || !stats) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
-        <p className="text-base font-semibold text-[#172033] dark:text-stone-100">
-          Unable to load dashboard overview
-        </p>
-        <p className="text-sm text-[#64748B] dark:text-stone-400 mt-1 max-w-md">
-          The server returned an error or your session may have expired. Please try again or sign in again.
-        </p>
-        <Button
-          type="button"
-          onClick={() => refetchStats()}
-          className="mt-4 bg-[#F97316] hover:bg-[#EA580C] text-white"
-        >
-          Retry
-        </Button>
-      </div>
-    )
-  }
-
-  const latestBroadcast = notifications[0]
+  const snapshot = stats.data
+  const refetch = () => void stats.refetch()
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Admin Overview"
-        description="Monitor system health, broadcast announcements, feature flags, and administrative operations."
+        title="Overview"
+        description="Live usage and health of the chat service."
         actions={
-          <div className="flex items-center gap-2">
-            <Link to={ROUTES.APP_CONFIG}>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 border-orange-200 hover:border-orange-300 hover:text-orange-600 dark:border-stone-700 dark:hover:text-orange-400 bg-white dark:bg-card"
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                Configure Features
-              </Button>
-            </Link>
-            <Link to={ROUTES.NOTIFICATIONS}>
-              <Button size="sm" className="gap-1.5 shadow-orange-btn">
-                <Bell className="w-3.5 h-3.5" />
-                New Broadcast
-              </Button>
-            </Link>
-          </div>
+          <Link to={ROUTES.NOTIFICATIONS}>
+            <Button size="sm" className="gap-1.5 shadow-orange-btn">
+              <Bell className="w-3.5 h-3.5" /> New broadcast
+            </Button>
+          </Link>
         }
       />
 
-      <DashboardStatGrid
-        stats={stats}
-        config={config}
-        broadcastCount={notifications.length}
+      <DashboardToolbar
+        days={days}
+        onDaysChange={setDays}
+        updatedAt={stats.dataUpdatedAt}
+        isFetching={stats.isFetching}
+        autoRefresh={autoRefresh.enabled}
+        onToggleAutoRefresh={autoRefresh.toggle}
+        onRefresh={refetch}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <HealthCard health={stats.systemHealth} />
-        <FeatureFlagsSummaryCard config={config} />
-      </div>
+      {!snapshot && stats.isPending && <DashboardSkeleton />}
+      {!snapshot && stats.isError && <DashboardError error={stats.error} onRetry={refetch} />}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <LatestBroadcastCard broadcast={latestBroadcast} />
-        <AuditBannerCard />
-      </div>
+      {snapshot && (
+        <div
+          className={cn(
+            'space-y-6 transition-opacity duration-200',
+            stats.isPlaceholderData && 'opacity-60'
+          )}
+          aria-busy={stats.isPlaceholderData}
+        >
+          {stats.isError && <DashboardError error={stats.error} onRetry={refetch} stale />}
+
+          <DashboardStatGrid stats={snapshot.stats} />
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+            <div className="lg:col-span-2">
+              <ActivityChart daily={snapshot.stats.daily} rangeDays={snapshot.stats.rangeDays} />
+            </div>
+            <CallOutcomesCard outcomes={snapshot.stats.callOutcomes} />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            <HealthCard health={snapshot.stats.health} roundTripMs={snapshot.roundTripMs} />
+            <div className="grid gap-6">
+              <LatestBroadcastCard broadcast={notifications[0]} />
+              {config && <FeatureFlagsSummaryCard config={config} />}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -129,6 +129,21 @@ public class PresenceService {
         if (previous != null) previous.cancel(false);
     }
 
+    /**
+     * Distinct users with at least one live WebSocket session right now (admin dashboard). One user
+     * signed in on two devices, or under two number formats, counts once.
+     */
+    public int onlineUserCount() {
+        Set<String> online = new HashSet<>();
+        userSessions.forEach((principal, sessions) -> {
+            if (!sessions.isEmpty()) {
+                String number = UserIdNormaliser.normalise(principal);
+                online.add(number == null || number.isBlank() ? principal : number);
+            }
+        });
+        return online.size();
+    }
+
     public boolean isOnline(String userId) {
         return !onlinePrincipals(userId).isEmpty();
     }

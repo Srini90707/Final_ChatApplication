@@ -7,7 +7,6 @@ import {
   Modal,
   TouchableOpacity,
   Pressable,
-  Image,
   TextInput,
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -16,6 +15,8 @@ import {
   StyleProp,
   ViewStyle,
 } from 'react-native';
+// expo-image: decoded photos are cached in memory and on disk (no refetch on revisit).
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';

@@ -238,12 +238,98 @@ public class ConnectionServiceImpl implements ConnectionService {
                 .collect(Collectors.toList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserDto> getUnblockedFriends(String currentUserId) {
+        User currentUser = connectionHelper.findUserOrThrow(currentUserId);
+        List<UserConnection> activeConnections = connectionRepository.findAllActiveForUser(currentUser.getNumber());
+        if (activeConnections.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // Partners with a BLOCKED row in either direction, from the same rows (no per-friend query).
+        Set<String> blocked = new HashSet<>();
+        for (UserConnection c : activeConnections) {
+            if (c.getStatus() == ConnectionStatus.BLOCKED) {
+                blocked.add(last10Digits(partnerOf(c, currentUser.getNumber())));
+            }
+        }
+
+        Set<String> friendNumbers = new LinkedHashSet<>();
+        for (UserConnection c : activeConnections) {
+            String other = partnerOf(c, currentUser.getNumber());
+            if (!blocked.contains(last10Digits(other))) {
+                friendNumbers.add(other);
+            }
+        }
+
+        return resolveUsersInOrder(friendNumbers).stream()
+                .filter(u -> !blocked.contains(last10Digits(u.getNumber())))
+                .map(userMapper::toDto)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> getAcceptedPartnerIds(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return Collections.emptySet();
+        }
+        Optional<User> user = userRepository.findByPhoneNormalized(userId);
+        if (user.isEmpty()) {
+            return Collections.emptySet();
+        }
+        String number = user.get().getNumber();
+        Set<String> partners = new HashSet<>();
+        for (UserConnection c : connectionRepository.findAllActiveForUser(number)) {
+            if (c.getStatus() == ConnectionStatus.ACCEPTED) {
+                partners.add(last10Digits(partnerOf(c, number)));
+            }
+        }
+        return partners;
+    }
+
+    private String partnerOf(UserConnection c, String number) {
+        return connectionHelper.isSamePhoneNumber(c.getSenderId(), number) ? c.getReceiverId() : c.getSenderId();
+    }
+
+    /**
+     * Users for numbers that have no exact primary-key match, found by their last 10 digits in ONE
+     * query. Same matching as {@link UserRepository#findByPhoneNormalized} (exact, or both at least
+     * 10 characters with equal last 10), which used to run once per unmatched number.
+     */
+    private Map<String, User> resolveByLast10(Collection<String> unmatched) {
+        Map<String, String> last10ByNumber = new LinkedHashMap<>();
+        for (String num : unmatched) {
+            if (num != null && num.length() >= 10) {
+                last10ByNumber.put(num, num.substring(num.length() - 10));
+            }
+        }
+        Map<String, User> result = new HashMap<>();
+        if (last10ByNumber.isEmpty()) {
+            return result;
+        }
+        Map<String, User> byLast10 = new HashMap<>();
+        for (User u : userRepository.findAllByLast10In(new HashSet<>(last10ByNumber.values()))) {
+            String n = u.getNumber();
+            if (n != null && n.length() >= 10) {
+                byLast10.putIfAbsent(n.substring(n.length() - 10), u);
+            }
+        }
+        last10ByNumber.forEach((num, last10) -> {
+            User u = byLast10.get(last10);
+            if (u != null) {
+                result.put(num, u);
+            }
+        });
+        return result;
+    }
+
     /**
      * Resolves phone numbers to users, preserving input order and de-duplicating by user.
      *
-     * Loads every exact match in ONE query, and only falls back to the format-tolerant per-number
-     * lookup for numbers stored in a different format. Previously this issued one (non-indexed)
-     * query per number.
+     * Loads every exact match in ONE query, and numbers stored in a different format in one more
+     * (by last 10 digits). Previously this issued one query per number.
      */
     /**
      * Number -> user for the Requests / Pending lists in ONE query for exactly-stored numbers
@@ -254,11 +340,10 @@ public class ConnectionServiceImpl implements ConnectionService {
         for (User u : userRepository.findAllById(new HashSet<>(numbers))) {
             byNumber.put(u.getNumber(), u);
         }
-        for (String num : numbers) {
-            if (num != null && !byNumber.containsKey(num)) {
-                userRepository.findByPhoneNormalized(num).ifPresent(u -> byNumber.put(num, u));
-            }
-        }
+        List<String> unmatched = numbers.stream()
+                .filter(num -> num != null && !byNumber.containsKey(num))
+                .toList();
+        byNumber.putAll(resolveByLast10(unmatched));
         return byNumber;
     }
 
@@ -268,12 +353,16 @@ public class ConnectionServiceImpl implements ConnectionService {
             exactMatches.put(u.getNumber(), u);
         }
 
+        Map<String, User> formatMatches = resolveByLast10(numbers.stream()
+                .filter(num -> num != null && !exactMatches.containsKey(num))
+                .toList());
+
         List<User> result = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
         for (String num : numbers) {
             User user = exactMatches.get(num);
             if (user == null) {
-                user = userRepository.findByPhoneNormalized(num).orElse(null);
+                user = formatMatches.get(num);
             }
             if (user != null && seenIds.add(user.getNumber())) {
                 result.add(user);

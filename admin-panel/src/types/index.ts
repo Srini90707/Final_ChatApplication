@@ -1,4 +1,4 @@
-﻿export type AdminRole = 'SUPER_ADMIN' | 'ADMIN' | 'MODERATOR'
+export type AdminRole = 'SUPER_ADMIN' | 'ADMIN' | 'MODERATOR'
 
 export interface AdminUser {
   id: string
@@ -100,13 +100,56 @@ export interface AuditLog {
   createdAt: string
 }
 
-export interface DashboardStats {
-  systemHealth: {
-    apiStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN'
-    dbStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN'
-    lastBackup: string
-    apiLatencyMs: number
-    cpuUsage: number
-    memoryUsage: number
+export type HealthStatus = 'HEALTHY' | 'DEGRADED' | 'DOWN'
+
+export interface ActivityCounts {
+  newUsers: number
+  messages: number
+  calls: number
+}
+
+export interface DailyActivity extends ActivityCounts {
+  /** ISO date (YYYY-MM-DD), server-local day */
+  date: string
+}
+
+export interface SystemHealth {
+  status: HealthStatus
+  /** Why the status is not HEALTHY; empty when it is */
+  issues: string[]
+  database: {
+    status: HealthStatus
+    latencyMs: number | null
+    product: string | null
+    version: string | null
   }
+  pool: {
+    active: number | null
+    idle: number | null
+    total: number | null
+    max: number | null
+    waiting: number | null
+  }
+  jvm: {
+    heapUsedMb: number
+    heapMaxMb: number
+    cpuPercent: number | null
+    uptimeSeconds: number
+    javaVersion: string
+    processors: number
+  }
+  checkedAt: string
+}
+
+/** GET /api/admin/dashboard/stats — every figure is measured by the server. */
+export interface DashboardStats {
+  rangeDays: number
+  generatedAt: string
+  totals: { users: number; messages: number; groups: number; calls: number }
+  current: ActivityCounts
+  previous: ActivityCounts
+  onlineUsers: number
+  daily: DailyActivity[]
+  callOutcomes: { status: string; count: number }[]
+  health: SystemHealth
 }

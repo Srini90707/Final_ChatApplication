@@ -28,13 +28,7 @@ describe('StatCard', () => {
   it('renders negative trend with inverted logic properly', () => {
     // When inverted, -15% latency is a positive (good) outcome
     render(
-      <StatCard
-        title="Latency"
-        value="42ms"
-        trend={-15}
-        trendInverted={true}
-        icon={Activity}
-      />
+      <StatCard title="Latency" value="42ms" trend={-15} trendInverted={true} icon={Activity} />
     )
     const trendBadge = screen.getByText('-15%')
     expect(trendBadge).toBeInTheDocument()
@@ -51,5 +45,19 @@ describe('StatCard', () => {
       />
     )
     expect(screen.getByText('Measured over 30 days')).toBeInTheDocument()
+  })
+
+  it('shows "New" instead of a percentage when there is nothing to compare with', () => {
+    render(
+      <StatCard
+        title="Calls"
+        value="12"
+        trend={null}
+        trendLabel="vs previous 7 days"
+        icon={Activity}
+      />
+    )
+    expect(screen.getByText('New')).toBeInTheDocument()
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   })
 })

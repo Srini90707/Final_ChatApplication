@@ -46,6 +46,12 @@ function parseUntil(until: string): number {
   return Date.parse(until);
 }
 
+/** Device-side expiry shown until the server's exact one arrives; null means "always". */
+function estimateMutedUntil(duration: MuteDuration): string | null {
+  const hours = duration === 'EIGHT_HOURS' ? 8 : duration === 'ONE_WEEK' ? 24 * 7 : null;
+  return hours === null ? null : new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+}
+
 /**
  * The id a conversation is muted under: the group id for groups (that is what the server checks
  * before sending a group push, and the `chatId` of group pushes), the phone number otherwise.
@@ -125,24 +131,77 @@ class ChatMuteApi {
     return parseUntil(until) > Date.now();
   }
 
+  /**
+   * Optimistic: the chat shows as muted (icons, banners, local notification checks) at once, with
+   * an expiry estimated on the device, then the server's exact expiry replaces it. If the server
+   * refuses, the previous state comes back (unless another mute change happened meanwhile) and the
+   * error is rethrown so the caller can tell the user.
+   */
   async muteChat(targetId: string, duration: MuteDuration = 'EIGHT_HOURS'): Promise<MuteStatus> {
-    const res = toMuteStatus(
-      await apiClient.post<ServerMuteStatus>('/api/chats/mute', { targetId, duration })
-    );
-    await this.ready();
-    this.changeSeq += 1;
-    this.localMuteCache.set(normalizeKey(targetId), res.mutedUntil ?? null);
-    this.onCacheChanged();
-    return { ...res, isMuted: true };
+    const key = normalizeKey(targetId);
+    const seq = await this.applyLocal(key, estimateMutedUntil(duration));
+    try {
+      const res = toMuteStatus(
+        await apiClient.post<ServerMuteStatus>('/api/chats/mute', { targetId, duration })
+      );
+      if (seq === this.changeSeq) {
+        this.localMuteCache.set(key, res.mutedUntil ?? null);
+        this.onCacheChanged();
+      }
+      return { ...res, isMuted: true };
+    } catch (err) {
+      this.revertLocal(key, seq);
+      throw err;
+    }
   }
 
+  /** Optimistic, like {@link muteChat}: unmuted at once, re-muted if the server refuses. */
   async unmuteChat(targetId: string): Promise<MuteStatus> {
-    const res = toMuteStatus(await apiClient.post<ServerMuteStatus>('/api/chats/unmute', { targetId }));
+    const key = normalizeKey(targetId);
+    const seq = await this.applyLocal(key, undefined);
+    try {
+      const res = toMuteStatus(await apiClient.post<ServerMuteStatus>('/api/chats/unmute', { targetId }));
+      return { ...res, isMuted: false };
+    } catch (err) {
+      this.revertLocal(key, seq);
+      throw err;
+    }
+  }
+
+  /** Previous value per key, kept while an optimistic change waits for the server. */
+  private pendingPrevious = new Map<string, { seq: number; had: boolean; until: string | null | undefined }>();
+
+  /** Applies a mute (expiry or null) or an unmute (undefined) locally; returns its change number. */
+  private async applyLocal(key: string, until: string | null | undefined): Promise<number> {
     await this.ready();
     this.changeSeq += 1;
-    this.localMuteCache.delete(normalizeKey(targetId));
+    const seq = this.changeSeq;
+    this.pendingPrevious.set(key, {
+      seq,
+      had: this.localMuteCache.has(key),
+      until: this.localMuteCache.get(key),
+    });
+    if (until === undefined) {
+      this.localMuteCache.delete(key);
+    } else {
+      this.localMuteCache.set(key, until);
+    }
     this.onCacheChanged();
-    return { ...res, isMuted: false };
+    return seq;
+  }
+
+  private revertLocal(key: string, seq: number): void {
+    const previous = this.pendingPrevious.get(key);
+    if (previous?.seq === seq) this.pendingPrevious.delete(key);
+    // A newer mute/unmute/sync already replaced this change: leave its state alone.
+    if (seq !== this.changeSeq || !previous) return;
+    this.changeSeq += 1;
+    if (previous.had) {
+      this.localMuteCache.set(key, previous.until ?? null);
+    } else {
+      this.localMuteCache.delete(key);
+    }
+    this.onCacheChanged();
   }
 
   async getMuteStatus(targetId: string): Promise<MuteStatus> {

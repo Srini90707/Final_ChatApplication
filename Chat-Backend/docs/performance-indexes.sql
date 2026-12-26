@@ -57,3 +57,20 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_user
     ON meet_safe_sessions (user_id, status);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_friend
     ON meet_safe_sessions (trusted_friend_id, status);
+
+-- Groups list on every app open: members WHERE user_id = ?
+-- (uk_group_member (group_id, user_id) cannot serve a lookup by user_id alone)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_group_members_user
+    ON group_members (user_id);
+
+-- My QR screen: the user's current (non-revoked) token
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_qr_user_active
+    ON qr_invite_tokens (user_id, is_revoked);
+
+-- Discover People: ORDER BY LOWER(name), number LIMIT n (pages without sorting every user)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_lower_name_number
+    ON users ((lower(name)), number);
+
+-- Admin dashboard: messages per day over the chosen period (WHERE created_at >= ?)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_created
+    ON chat_messages (created_at);

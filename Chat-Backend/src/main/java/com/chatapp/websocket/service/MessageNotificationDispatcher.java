@@ -7,8 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import com.chatapp.chat.entity.ChatGroup;
-import com.chatapp.chat.repository.ChatGroupRepository;
 import com.chatapp.user.entity.User;
 import com.chatapp.user.repository.UserRepository;
 import com.chatapp.chat.service.ChatMuteService;
@@ -36,8 +34,9 @@ public class MessageNotificationDispatcher {
     private final ChatMuteService chatMuteService;
     private final PushNotificationService pushNotificationService;
     private final UserRepository userRepository;
-    private final ChatGroupRepository chatGroupRepository;
     private final com.chatapp.chat.repository.ChatMuteRepository chatMuteRepository;
+    private final com.chatapp.user.service.UserNameCache userNameCache;
+    private final com.chatapp.chat.service.GroupInfoCache groupInfoCache;
 
     @Async
     public void notifyDirectRecipient(ChatMessageDto message) {
@@ -50,8 +49,11 @@ public class MessageNotificationDispatcher {
                 log.debug("Push suppressed: conversation {} -> {} is muted by recipient", message.getSenderId(), receiver);
                 return;
             }
+            // Sender name from memory (was a user query per pushed message); null falls back to
+            // the number inside sendChatNotification.
             pushNotificationService.sendChatNotification(
-                    message.getSenderId(), receiver, message.getText(), message.getMessageType(), message.getId(), null);
+                    message.getSenderId(), receiver, message.getText(), message.getMessageType(), message.getId(), null,
+                    userNameCache.name(message.getSenderId()), null);
         } catch (Exception e) {
             log.warn("Push notification dispatch failed for {}: {}", receiver, e.getMessage());
         }
@@ -60,16 +62,13 @@ public class MessageNotificationDispatcher {
     @Async
     public void notifyGroupMembers(ChatMessageDto message, List<String> memberIds) {
         String groupId = message.getGroupId();
-        // Resolved once per message instead of once per member.
-        String senderName = userRepository.findByPhoneNormalized(message.getSenderId())
-                .map(User::getName)
-                .filter(n -> n != null && !n.isBlank())
-                .orElse(message.getSenderId());
-        String groupName = groupId == null ? null : chatGroupRepository.findById(groupId)
-                .map(ChatGroup::getName)
-                .orElse(null);
-        // Three queries per message regardless of group size (mutes, recipients, and the names
-        // above), then batched FCM requests: previously 2-3 queries and one blocking FCM call per member.
+        // Resolved once per message instead of once per member, and served from memory: names
+        // change rarely (profile edit, group rename), and both evict their cache entry.
+        String cachedSenderName = userNameCache.name(message.getSenderId());
+        String senderName = cachedSenderName != null ? cachedSenderName : message.getSenderId();
+        String groupName = groupId == null ? null : groupInfoCache.name(groupId);
+        // Two queries per message regardless of group size (mutes and recipients; the names above
+        // are cached), then batched FCM requests: previously 2-3 queries and one blocking FCM call per member.
         String sender = UserIdNormaliser.normalise(message.getSenderId());
         Set<String> recipients = new LinkedHashSet<>();
         for (String memberId : memberIds) {

@@ -420,11 +420,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ userId }) => {
             onPress={async () => {
               const targetId = partner?.mobileNumber || partner?.id || userId;
               if (!targetId) return;
+              // Optimistic: the banner goes at once; chatMuteApi re-mutes if the server refuses.
+              setIsChatMuted(false);
               try {
                 await chatMuteApi.unmuteChat(targetId);
-                setIsChatMuted(false);
               } catch {
-                // Keep current state if unmute fails
+                setIsChatMuted(chatMuteApi.isChatMutedLocally(targetId));
               }
             }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

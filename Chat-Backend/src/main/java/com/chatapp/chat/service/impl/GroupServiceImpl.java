@@ -55,6 +55,7 @@ public class GroupServiceImpl implements GroupService {
     private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
     private final ConnectionService connectionService;
     private final GroupMapper groupMapper;
+    private final com.chatapp.chat.service.GroupInfoCache groupInfoCache;
     private final ChatMessageMapper chatMessageMapper;
     private final com.chatapp.media.storage.AvatarStorageService avatarStorage;
 
@@ -79,9 +80,10 @@ public class GroupServiceImpl implements GroupService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one member must be selected to create a group");
         }
 
+        // One connections query for the whole selection (was three queries per selected member).
+        Set<String> acceptedPartners = connectionService.getAcceptedPartnerIds(actorId);
         for (String memberPhone : memberPhoneSet) {
-            boolean isConnected = connectionService.areUsersConnected(actorId, memberPhone);
-            if (!isConnected) {
+            if (!acceptedPartners.contains(memberPhone)) {
                 log.warn("Blocked adding user {} to group: not an accepted connection of {}", memberPhone, actorId);
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
@@ -200,9 +202,9 @@ public class GroupServiceImpl implements GroupService {
             return enrichGroupDto(groupMapper.toDto(group), group);
         }
 
+        Set<String> acceptedPartners = connectionService.getAcceptedPartnerIds(actorId);
         for (String memberPhone : toAdd) {
-            boolean isConnected = connectionService.areUsersConnected(actorId, memberPhone);
-            if (!isConnected) {
+            if (!acceptedPartners.contains(memberPhone)) {
                 log.warn("Blocked adding user {} to group {}: not an accepted friend of {}", memberPhone, groupId, actorId);
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
@@ -218,6 +220,7 @@ public class GroupServiceImpl implements GroupService {
         }
 
         ChatGroup updated = groupRepository.save(group);
+        groupInfoCache.evict(groupId); // new members must receive messages from now on
         // New members must get the group key, and must not get keys of earlier messages.
         groupKeyService.onMembershipChanged(groupId);
         log.info("Added {} new members to group [{}] by admin {}", toAdd.size(), groupId, actorId);
@@ -248,6 +251,7 @@ public class GroupServiceImpl implements GroupService {
         }
 
         groupMemberRepository.deleteByGroupIdAndUserId(groupId, targetId);
+        groupInfoCache.evict(groupId); // stop delivering to the departed member
         // The departed member still holds the current key: messages after this need a new one.
         groupKeyService.onMembershipChanged(groupId);
         log.info("User {} {} group [{}]", targetId, isSelfExit ? "left" : "was removed from", groupId);
@@ -257,8 +261,8 @@ public class GroupServiceImpl implements GroupService {
             groupRepository.deleteById(groupId);
             log.info("Group [{}] deleted as all members have left", groupId);
         } else {
-            boolean hasAdmin = remainingMembers.stream()
-                    .anyMatch(memberId -> groupMemberRepository.existsByGroupIdAndUserIdAndRole(groupId, memberId, GroupRole.ADMIN));
+            // One query (was one query per remaining member).
+            boolean hasAdmin = groupMemberRepository.existsByGroupIdAndRole(groupId, GroupRole.ADMIN);
             if (!hasAdmin) {
                 String newAdminId = remainingMembers.get(0);
                 groupMemberRepository.findByGroupIdAndUserId(groupId, newAdminId).ifPresent(m -> {
@@ -294,6 +298,7 @@ public class GroupServiceImpl implements GroupService {
         }
 
         ChatGroup updated = groupRepository.save(group);
+        groupInfoCache.evict(groupId); // a rename shows in push titles at once
         log.info("Group [{}] updated by admin {}", groupId, actorId);
 
         return enrichGroupDto(groupMapper.toDto(updated), updated);
@@ -307,12 +312,14 @@ public class GroupServiceImpl implements GroupService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }
 
-        List<UserDto> acceptedFriends = connectionService.getAcceptedFriends(actorId);
+        // Friends with no block in either direction, resolved in bulk (was a block check, i.e.
+        // three queries, per friend).
+        List<UserDto> unblockedFriends = connectionService.getUnblockedFriends(actorId);
 
         Set<String> currentMemberIds = new HashSet<>(groupMemberRepository.findUserIdsByGroupId(groupId));
 
-        return acceptedFriends.stream()
-                .filter(friend -> friend.getNumber() != null && !connectionService.isBlocked(actorId, friend.getNumber()) && !currentMemberIds.contains(UserIdNormaliser.normalise(friend.getNumber())))
+        return unblockedFriends.stream()
+                .filter(friend -> friend.getNumber() != null && !currentMemberIds.contains(UserIdNormaliser.normalise(friend.getNumber())))
                 .collect(Collectors.toList());
     }
 

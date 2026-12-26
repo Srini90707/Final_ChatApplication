@@ -1,6 +1,6 @@
 ﻿import React from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, CheckCircle, Sliders } from 'lucide-react'
+import { AlertTriangle, Bell, CheckCircle2, Send } from 'lucide-react'
 import { ROUTES } from '@/config/routes'
 import {
   DropdownMenu,
@@ -8,43 +8,89 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useDashboardStats } from '@/features/dashboard/hooks/useDashboardStats'
+import { DEFAULT_RANGE_DAYS } from '@/features/dashboard/lib/metrics'
+import { useNotifications } from '@/features/notifications/hooks/useNotifications'
+import { formatRelativeTime } from '@/lib/formatters'
+import { sanitizeSnippet } from '@/lib/sanitize'
 
+const RECENT_BROADCASTS = 3
+
+/**
+ * Real events only: server health problems, then the latest broadcasts. The dot appears only
+ * when something needs attention (it used to be permanent, over a made-up backup message).
+ */
 export const NotificationDropdown: React.FC = () => {
+  // Shares the dashboard's cached default-range query: no extra polling from the top bar.
+  const { data: snapshot } = useDashboardStats(DEFAULT_RANGE_DAYS, false)
+  const { data: broadcasts = [] } = useNotifications()
+  const health = snapshot?.stats.health
+  const needsAttention = Boolean(health && health.status !== 'HEALTHY')
+  const recent = broadcasts.slice(0, RECENT_BROADCASTS)
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="p-2 rounded-xl text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-900 transition-colors relative"
-        aria-label="View notifications"
+        aria-label={needsAttention ? 'Notifications: server needs attention' : 'Notifications'}
       >
         <Bell className="h-4.5 w-4.5" />
-        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-background" />
+        {needsAttention && (
+          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background" />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="right" className="w-80 p-2">
-        <div className="flex items-center justify-between px-2 py-1.5">
-          <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-            Notifications
-          </span>
-          <span className="text-[11px] text-orange-600 dark:text-orange-400 font-medium">
-            1 unread
-          </span>
-        </div>
+        <div className="px-2 py-1.5 text-xs font-semibold text-foreground">Notifications</div>
         <DropdownMenuSeparator />
-        <div className="space-y-1 py-1">
-          <div className="p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer transition-colors text-xs">
-            <div className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-              <CheckCircle className="w-3.5 h-3.5" />
-              Automated Database Backup
+
+        {health && (
+          <div className="flex items-start gap-2 rounded-lg p-2 text-xs">
+            {needsAttention ? (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden />
+            )}
+            <div>
+              <div className="font-semibold text-foreground">
+                {needsAttention ? 'Server needs attention' : 'All systems operational'}
+              </div>
+              {health.issues.map((issue) => (
+                <p key={issue} className="mt-0.5 text-muted-foreground">
+                  {issue}
+                </p>
+              ))}
             </div>
-            <p className="text-stone-500 mt-0.5">Snapshot successfully saved to cloud bucket.</p>
-            <span className="text-[10px] text-stone-400 mt-1 block">3h ago</span>
           </div>
-        </div>
+        )}
+
+        {recent.map((b) => (
+          <Link
+            key={b.id}
+            to={ROUTES.NOTIFICATIONS}
+            className="flex items-start gap-2 rounded-lg p-2 text-xs hover:bg-stone-50 dark:hover:bg-stone-800"
+          >
+            <Send className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" aria-hidden />
+            <div className="min-w-0">
+              <div className="truncate font-semibold text-foreground">
+                {sanitizeSnippet(b.title, 48)}
+              </div>
+              <span className="text-[10px] text-muted-foreground">
+                Broadcast · {formatRelativeTime(b.sentAt)}
+              </span>
+            </div>
+          </Link>
+        ))}
+
+        {!health && recent.length === 0 && (
+          <p className="px-2 py-4 text-center text-xs text-muted-foreground">Nothing new.</p>
+        )}
+
         <DropdownMenuSeparator />
         <Link
-          to={ROUTES.APP_CONFIG}
+          to={ROUTES.NOTIFICATIONS}
           className="flex items-center justify-center gap-1 p-1.5 text-xs font-medium text-orange-600 hover:text-orange-700"
         >
-          <Sliders className="w-3 h-3 mr-1" /> Manage App Configuration
+          Open broadcast history
         </Link>
       </DropdownMenuContent>
     </DropdownMenu>

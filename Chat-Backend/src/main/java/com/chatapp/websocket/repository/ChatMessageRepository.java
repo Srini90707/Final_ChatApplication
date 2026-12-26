@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -184,4 +185,12 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
           AND (m.status IS NULL OR m.status != 'READ')
     """)
     int markMessagesAsReadFast(@Param("senderId") String senderId, @Param("receiverId") String receiverId);
+
+    /**
+     * Admin dashboard: messages per calendar day since {@code from}, as [LocalDate, Long] rows.
+     * Served by idx_chat_messages_created (a range scan over the period only).
+     */
+    @Query("SELECT CAST(m.createdAt AS LocalDate), COUNT(m) FROM ChatMessage m WHERE m.createdAt >= :from "
+            + "GROUP BY CAST(m.createdAt AS LocalDate)")
+    List<Object[]> countMessagesPerDay(@Param("from") LocalDateTime from);
 }

@@ -43,6 +43,7 @@ public class MessageServiceImpl implements MessageService {
     private final ChatMessageMapper chatMessageMapper;
     private final GroupMemberRepository groupMemberRepository;
     private final ChatGroupRepository groupRepository;
+    private final com.chatapp.chat.service.GroupInfoCache groupInfoCache;
     private final com.chatapp.user.repository.UserConnectionRepository connectionRepository;
     private final MessageNotificationDispatcher notificationDispatcher;
     private final com.chatapp.chat.e2ee.GroupKeyService groupKeyService;
@@ -156,13 +157,11 @@ public class MessageServiceImpl implements MessageService {
 
         if (saved.getGroupId() != null && !saved.getGroupId().isBlank()) {
             String savedGroupId = saved.getGroupId();
-            List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(savedGroupId);
+            // Member ids from memory (they change far less often than messages are sent).
+            List<String> memberUserIds = groupInfoCache.memberIds(savedGroupId);
 
             try {
-                groupRepository.findById(savedGroupId).ifPresent(group -> {
-                    group.setUpdatedAt(now);
-                    groupRepository.save(group);
-                });
+                groupRepository.touchUpdatedAt(savedGroupId, now);
             } catch (Exception e) {
                 log.debug("Failed to update group timestamp: {}", e.getMessage());
             }
@@ -385,7 +384,7 @@ public class MessageServiceImpl implements MessageService {
             messagingTemplate.convertAndSend(groupTopic, responseDto);
 
             try {
-                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(updated.getGroupId());
+                List<String> memberUserIds = groupInfoCache.memberIds(updated.getGroupId());
                 for (String memberId : memberUserIds) {
                     if (memberId != null) {
                         dispatchToUserQueues(memberId, responseDto);
@@ -569,7 +568,7 @@ public class MessageServiceImpl implements MessageService {
             messagingTemplate.convertAndSend(groupTopic, responseDto);
 
             try {
-                List<String> memberUserIds = groupMemberRepository.findUserIdsByGroupId(updated.getGroupId());
+                List<String> memberUserIds = groupInfoCache.memberIds(updated.getGroupId());
                 for (String memberId : memberUserIds) {
                     if (memberId != null) {
                         dispatchToUserQueues(memberId, responseDto);

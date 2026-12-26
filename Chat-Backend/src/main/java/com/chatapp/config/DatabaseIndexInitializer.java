@@ -111,7 +111,27 @@ public class DatabaseIndexInitializer {
                             + "ON meet_safe_sessions (user_id, status)"),
             new IndexDefinition("idx_meetsafe_friend",
                     "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_meetsafe_friend "
-                            + "ON meet_safe_sessions (trusted_friend_id, status)")
+                            + "ON meet_safe_sessions (trusted_friend_id, status)"),
+            // Groups list on every app open: groups WHERE id IN (members WHERE user_id = ?).
+            // uk_group_member (group_id, user_id) cannot serve a lookup by user_id alone.
+            new IndexDefinition("idx_group_members_user",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_group_members_user "
+                            + "ON group_members (user_id)"),
+            // My QR screen: the user's current token, WHERE user_id = ? AND is_revoked = false
+            new IndexDefinition("idx_qr_user_active",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_qr_user_active "
+                            + "ON qr_invite_tokens (user_id, is_revoked)"),
+            // Discover People: ORDER BY LOWER(name), number LIMIT n. The index returns users already
+            // in that order, so a page stops after n rows instead of sorting every user first.
+            new IndexDefinition("idx_users_lower_name_number",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_lower_name_number "
+                            + "ON users ((lower(name)), number)"),
+            // Admin dashboard: messages per day WHERE created_at >= ?. Scans only the chosen
+            // period instead of every message ever sent. New rows land at the right edge
+            // (created_at only grows), so it adds little to the cost of sending a message.
+            new IndexDefinition("idx_chat_messages_created",
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_messages_created "
+                            + "ON chat_messages (created_at)")
     );
 
     @EventListener(ApplicationReadyEvent.class)

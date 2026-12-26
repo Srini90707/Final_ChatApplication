@@ -56,4 +56,13 @@ public interface CallRecordRepository extends JpaRepository<CallRecord, String> 
             @Param("receiverId") String receiverId,
             @Param("now") LocalDateTime now
     );
+
+    /** Admin dashboard: calls started per calendar day since {@code from}, as [LocalDate, Long] rows. */
+    @Query("SELECT CAST(c.startedAt AS LocalDate), COUNT(c) FROM CallRecord c WHERE c.startedAt >= :from "
+            + "GROUP BY CAST(c.startedAt AS LocalDate)")
+    List<Object[]> countCallsPerDay(@Param("from") LocalDateTime from);
+
+    /** Admin dashboard: how calls since {@code from} ended, as [CallStatus, Long] rows. */
+    @Query("SELECT c.status, COUNT(c) FROM CallRecord c WHERE c.startedAt >= :from GROUP BY c.status")
+    List<Object[]> countCallsByStatus(@Param("from") LocalDateTime from);
 }

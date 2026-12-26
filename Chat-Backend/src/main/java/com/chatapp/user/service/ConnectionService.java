@@ -61,6 +61,18 @@ public interface ConnectionService {
     boolean areUsersConnected(String userA, String userB);
 
     /**
+     * Normalised (last-10-digit) ids of everyone with an ACCEPTED connection to the user, in one
+     * query. The bulk form of {@link #areUsersConnected} for checking many users at once.
+     */
+    java.util.Set<String> getAcceptedPartnerIds(String userId);
+
+    /**
+     * Accepted friends with no block in either direction, in the order of
+     * {@link #getAcceptedFriends}. The bulk form of filtering that list with {@link #isBlocked}.
+     */
+    List<UserDto> getUnblockedFriends(String currentUserId);
+
+    /**
      * Block a target user.
      */
     ConnectionDto blockUser(String currentUserId, String targetNumber);

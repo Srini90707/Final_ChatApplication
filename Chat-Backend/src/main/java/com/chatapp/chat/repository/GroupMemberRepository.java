@@ -25,6 +25,11 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, String
     boolean existsByGroupIdAndUserIdAndRole(String groupId, String userId, GroupRole role);
 
     /**
+     * Check if any member of the group has the given role (one query, whatever the group size).
+     */
+    boolean existsByGroupIdAndRole(String groupId, GroupRole role);
+
+    /**
      * Retrieve the membership record for a specific user in a group.
      */
     Optional<GroupMember> findByGroupIdAndUserId(String groupId, String userId);

@@ -1,4 +1,4 @@
-﻿import {
+import {
   AppConfig,
   AuditLog,
   BroadcastNotification,
@@ -12,6 +12,7 @@ import {
   INITIAL_APP_CONFIG,
   INITIAL_AUDIT_LOGS,
 } from './mock-seeds'
+import { buildMockDashboardStats } from './mock-dashboard'
 
 export { MOCK_ADMIN }
 
@@ -69,17 +70,8 @@ class MockStore {
     this.save()
   }
 
-  public getDashboardStats(_days = 7): DashboardStats {
-    return {
-      systemHealth: {
-        apiStatus: 'HEALTHY',
-        dbStatus: 'HEALTHY',
-        lastBackup: 'Today at 03:00 AM UTC',
-        apiLatencyMs: 38,
-        cpuUsage: 24,
-        memoryUsage: 48,
-      },
-    }
+  public getDashboardStats(days = 7): DashboardStats {
+    return buildMockDashboardStats(days)
   }
 
   public getNotifications(): BroadcastNotification[] {

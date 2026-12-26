@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Keyboard,
   ScrollView,
   Text,
@@ -10,6 +9,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// expo-image: decoded photos are cached in memory and on disk (no refetch on revisit).
+import { Image } from 'expo-image';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -268,6 +269,11 @@ export const SelectGroupMembersScreen: React.FC<SelectGroupMembersScreenProps> =
           data={filteredFriends}
           keyExtractor={(item) => item.number}
           showsVerticalScrollIndicator={false}
+          // Render (and load photos for) roughly one screen of contacts; the rest as it scrolls.
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContainer}
           renderItem={({ item }) => {

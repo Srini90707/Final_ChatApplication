@@ -1,25 +1,10 @@
 import React from 'react'
-import {
-  LayoutDashboard,
-  Bell,
-  Sliders,
-  FileText,
-  Settings,
-} from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { ROUTES } from '@/config/routes'
+import { NAVIGATION_ITEMS } from '@/config/navigation'
 import { useAuthStore } from '@/features/auth/store/useAuthStore'
 import { SidebarBrand } from './sidebar/SidebarBrand'
-import { SidebarNav, NavItem } from './sidebar/SidebarNav'
+import { SidebarNav } from './sidebar/SidebarNav'
 import { SidebarProfile } from './sidebar/SidebarProfile'
-
-const NAVIGATION_ITEMS: NavItem[] = [
-  { name: 'Dashboard', href: ROUTES.DASHBOARD, icon: LayoutDashboard },
-  { name: 'Broadcast', href: ROUTES.NOTIFICATIONS, icon: Bell },
-  { name: 'App Config', href: ROUTES.APP_CONFIG, icon: Sliders },
-  { name: 'Audit Logs', href: ROUTES.AUDIT_LOGS, icon: FileText },
-  { name: 'Settings', href: ROUTES.SETTINGS, icon: Settings },
-]
 
 interface SidebarProps {
   collapsed: boolean
@@ -40,17 +25,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <div className="flex h-full flex-col justify-between">
       <div>
         <SidebarBrand collapsed={collapsed} onMobileClose={onMobileClose} />
-        <SidebarNav
-          items={NAVIGATION_ITEMS}
-          collapsed={collapsed}
-          onItemClick={onMobileClose}
-        />
+        <SidebarNav items={NAVIGATION_ITEMS} collapsed={collapsed} onItemClick={onMobileClose} />
       </div>
-      <SidebarProfile
-        user={user}
-        collapsed={collapsed}
-        onToggleCollapse={onToggleCollapse}
-      />
+      <SidebarProfile user={user} collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
     </div>
   )
 

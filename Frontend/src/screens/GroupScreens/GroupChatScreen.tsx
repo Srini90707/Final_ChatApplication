@@ -3,12 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   FlatList,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  ScrollView,
   Text,
   TouchableOpacity,
   TouchableWithoutFeedback,
@@ -18,6 +16,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image as ExpoImage } from 'expo-image';
 import { DeleteMessageModal, MessageInput, MuteDurationModal, SendMediaParams } from '@/components/chat';
 import { AtmosphericBackground } from '@/components/common';
 import { useAuth } from '@/hooks/useAuth';
@@ -233,19 +232,22 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
 
   const handleConfirmMute = async (duration: MuteDuration) => {
     setShowMuteModal(false);
+    // Optimistic: shown as muted at once; chatMuteApi restores the state if the server refuses.
+    setIsGroupMuted(true);
     try {
       await chatMuteApi.muteChat(groupId, duration);
-      setIsGroupMuted(true);
     } catch {
+      setIsGroupMuted(chatMuteApi.isChatMutedLocally(groupId));
       Alert.alert('Error', 'Unable to mute notifications. Please check your connection and try again.');
     }
   };
 
   const handleUnmute = async () => {
+    setIsGroupMuted(false);
     try {
       await chatMuteApi.unmuteChat(groupId);
-      setIsGroupMuted(false);
     } catch {
+      setIsGroupMuted(chatMuteApi.isChatMutedLocally(groupId));
       Alert.alert('Error', 'Unable to unmute notifications. Please check your connection and try again.');
     }
   };
@@ -631,6 +633,7 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
   const handleUpdateMessage = async (messageId: string, newText: string) => {
     const trimmed = newText.trim();
     if (!trimmed) return;
+    const original = messagesRef.current.find((m) => m.id === messageId);
     try {
       // Optimistic update
       setMessages((prev) =>
@@ -642,17 +645,23 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       );
       setEditingMessage(null);
       // Keep an encrypted attachment's key when only its caption changes.
-      const original = messages.find((m) => m.id === messageId);
       const wireText = original?.mediaKey ? packMediaText(trimmed, original.mediaKey, original.mediaMime) : trimmed;
       await groupCrypto.sendEncrypted(groupId, wireText, (encryptedText) =>
         chatApi.updateMessage(messageId, encryptedText)
       );
     } catch {
+      // The server kept the old text: show it again instead of an edit nobody else sees.
+      if (original) {
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? original : m)));
+      }
       Alert.alert('Error', 'Failed to update message. Please try again.');
     }
   };
 
   const handleDeleteMessage = async (message: Message, deleteType: 'FOR_ME' | 'FOR_EVERYONE' = 'FOR_EVERYONE') => {
+    const snapshot = messagesRef.current;
+    const originalIndex = snapshot.findIndex((m) => m.id === message.id);
+    const original = snapshot[originalIndex];
     try {
       if (editingMessage?.id === message.id) {
         setEditingMessage(null);
@@ -677,6 +686,17 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
       }
       await chatApi.deleteMessage(message.id, deleteType);
     } catch {
+      // Not deleted on the server: put the message back where it was.
+      if (original) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === original.id)) {
+            return prev.map((m) => (m.id === original.id ? original : m));
+          }
+          const next = [...prev];
+          next.splice(Math.min(Math.max(originalIndex, 0), next.length), 0, original);
+          return next;
+        });
+      }
       Alert.alert('Error', 'Failed to delete message. Please try again.');
     }
   };
@@ -691,12 +711,13 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
           text: 'Leave',
           style: 'destructive',
           onPress: async () => {
+            // Optimistic: leave the screen at once; the request finishes in the background.
+            setShowInfoModal(false);
+            router.replace('/(main)' as any);
             try {
               await groupApi.removeMember(groupId, currentUserId);
-              setShowInfoModal(false);
-              router.replace('/(main)' as any);
             } catch (err: any) {
-              Alert.alert('Error', err?.response?.data?.message || 'Failed to leave group');
+              Alert.alert('Could not leave group', err?.response?.data?.message || 'You are still a member. Please try again.');
             }
           },
         },
@@ -807,7 +828,18 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            {/* Virtualized: in a large group only the visible members (and their photos) are
+                rendered; the rest load as the list is scrolled. */}
+            <FlatList
+              data={group?.members ?? []}
+              keyExtractor={(member) => member.id}
+              showsVerticalScrollIndicator={false}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={5}
+              removeClippedSubviews
+              ListHeaderComponent={
+            <>
               {/* Group Profile Card */}
               <View style={styles.groupProfileCard}>
                 <View style={styles.modalGroupAvatar}>
@@ -840,15 +872,19 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
               <Text style={styles.modalSectionTitle}>
                 {group?.members?.length || 0} Participants
               </Text>
-
-              {group?.members?.map((member) => (
-                <View key={member.id} style={styles.memberRow}>
+            </>
+              }
+              renderItem={({ item: member }) => (
+                <View style={styles.memberRow}>
                   {member.profileImage ? (
-                    <Image
-                      source={{
-                        uri: toImageUri(member.profileImage),
-                      }}
+                    // expo-image: memory/disk cached, so reopening Group Info does not refetch.
+                    <ExpoImage
+                      source={{ uri: toImageUri(member.profileImage) }}
                       style={[styles.memberAvatar, { borderRadius: 20 }]}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      recyclingKey={member.id}
+                      transition={0}
                     />
                   ) : (
                     <View style={styles.memberAvatar}>
@@ -866,9 +902,9 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                     </View>
                   )}
                 </View>
-              ))}
-
-              {/* Leave Group Action */}
+              )}
+              ListFooterComponent={
+              /* Leave Group Action */
               <TouchableOpacity
                 style={styles.leaveGroupBtn}
                 onPress={handleLeaveGroup}
@@ -877,7 +913,8 @@ export const GroupChatScreen: React.FC<GroupChatScreenProps> = ({ groupId }) => 
                 <Ionicons name="log-out-outline" size={20} color="#EF4444" />
                 <Text style={styles.leaveGroupText}>Leave Group</Text>
               </TouchableOpacity>
-            </ScrollView>
+              }
+            />
           </View>
         </View>
       </Modal>

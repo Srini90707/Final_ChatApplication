@@ -9,6 +9,11 @@ export const STORAGE_KEYS = {
 } as const
 
 export const CHART_COLORS = {
+  /**
+   * Single-series marks (lines, bars). orange-600: passes the palette checks on both the light
+   * card (#FFFFFF) and the dark card (#292524); orange-500 is too light for the dark band.
+   */
+  series: '#EA580C',
   primary: '#F97316',
   secondary: '#FDBA74',
   tertiary: '#FED7AA',

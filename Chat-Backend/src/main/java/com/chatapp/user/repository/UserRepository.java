@@ -86,4 +86,9 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Transactional
     @Query("UPDATE User u SET u.fcmToken = NULL WHERE u.number = :number")
     int clearFcmTokenForNumber(@Param("number") String number);
+
+    /** Admin dashboard: sign-ups per calendar day since {@code from}, as [LocalDate, Long] rows. */
+    @Query("SELECT CAST(u.createdAt AS LocalDate), COUNT(u) FROM User u WHERE u.createdAt >= :from "
+            + "GROUP BY CAST(u.createdAt AS LocalDate)")
+    List<Object[]> countNewUsersPerDay(@Param("from") java.time.LocalDateTime from);
 }

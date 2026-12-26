@@ -29,7 +29,8 @@ public class NotificationController {
      */
     @PostMapping("/api/admin/notifications")
     public ResponseEntity<Map<String, Object>> sendBroadcast(
-            @Valid @RequestBody BroadcastNotificationRequest request) {
+            @Valid @RequestBody BroadcastNotificationRequest request,
+            java.security.Principal principal) {
 
         log.info("Admin broadcast requested: title='{}', target='{}'", request.getTitle(), request.getTarget());
 
@@ -41,7 +42,8 @@ public class NotificationController {
         record.put("body", request.getBody());
         record.put("target", request.getTarget() != null ? request.getTarget() : "ALL");
         record.put("sentAt", result.getSentAt() != null ? result.getSentAt().toString() : LocalDateTime.now().toString());
-        record.put("sentBy", "Super Admin");
+        // The signed-in admin who sent it (was a fixed "Super Admin" for everyone).
+        record.put("sentBy", principal != null && principal.getName() != null ? principal.getName() : "Admin");
         record.put("deliveredCount", result.getSuccessCount());
         record.put("readCount", 0);
         record.put("recipientsCount", result.getEligibleTokens());

@@ -1,13 +1,9 @@
 import React from 'react'
 import { NavLink } from 'react-router-dom'
-import { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import type { NavItem } from '@/config/navigation'
 
-export interface NavItem {
-  name: string
-  href: string
-  icon: LucideIcon
-}
+export type { NavItem }
 
 interface SidebarNavProps {
   items: NavItem[]
